@@ -1,0 +1,28 @@
+import { ApiError } from './api';
+
+export interface AppConfig {
+  apiBase: string;
+  googleClientId?: string;
+  devLogin?: boolean;
+  brand: { name: string };
+  documentTypes: string[];
+  limits: { maxPages: number; maxFileMb: number };
+  screens: string[];
+  plans?: unknown;
+}
+
+const unreachable = () => new ApiError('service_unreachable', 'The service could not be reached.', true, 0);
+
+/** Reads `${basePath}/config.json` (only {apiBase}), then `GET {apiBase}/public-config`, and merges them. */
+export async function loadConfig(basePath: string, fetchFn: typeof fetch = fetch): Promise<AppConfig> {
+  try {
+    const stat = await fetchFn(`${basePath}/config.json`);
+    if (!stat.ok) throw unreachable();
+    const { apiBase } = (await stat.json()) as { apiBase: string };
+    const pub = await fetchFn(`${apiBase}/public-config`);
+    if (!pub.ok) throw unreachable();
+    return { ...((await pub.json()) as Omit<AppConfig, 'apiBase'>), apiBase };
+  } catch (e) {
+    throw e instanceof ApiError ? e : unreachable();
+  }
+}

@@ -8,9 +8,11 @@
     "build": "next build",
     "test": "vitest run --passWithNoTests",
     "check:out": "node scripts/check-out.mjs",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "mock": "node mock-core/server.mjs --port 8000 --origin http://localhost:3000"
   },
   "dependencies": {
+    "@tanstack/react-query": "5.108.9",
     "next": "16.5.3",
     "react": "19.3.1",
     "react-dom": "19.3.1"
