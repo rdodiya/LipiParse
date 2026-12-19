@@ -43,6 +43,12 @@ describe('mock core', () => {
     expect(result.checks.filter((c) => !c.ok && c.row !== undefined).map((c) => c.row)).toEqual([6]);
   });
 
+  it('GET /me/settings reads what PUT /me/settings wrote', async () => {
+    expect(await (await fetch(`${base}/me/settings`, { headers: auth })).json()).toEqual({ keep_history: true });
+    await fetch(`${base}/me/settings`, { method: 'PUT', headers: auth, body: JSON.stringify({ keep_history: false }) });
+    expect(await (await fetch(`${base}/me/settings`, { headers: auth })).json()).toEqual({ keep_history: false });
+  });
+
   it('request without token returns 401 with {code:"unauthorized"}', async () => {
     const res = await fetch(`${base}/jobs`);
     expect(res.status).toBe(401);

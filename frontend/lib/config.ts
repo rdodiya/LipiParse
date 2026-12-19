@@ -8,6 +8,8 @@ export interface AppConfig {
   documentTypes: string[];
   limits: { maxPages: number; maxFileMb: number };
   screens: string[];
+  /** True when the service can save to the user's Google Drive. Absent means Drive is not offered. */
+  drive?: boolean;
   plans?: unknown;
 }
 

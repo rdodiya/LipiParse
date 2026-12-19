@@ -8,7 +8,7 @@ import type { ApiError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { isActive, type Job } from '@/lib/useJobPoll';
 
-const date = (iso?: string) =>
+export const date = (iso?: string) =>
   iso ? new Date(iso).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '';
 
 /** The latest jobs. Re-checks every 3 s only while one of them is still waiting or running. */

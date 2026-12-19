@@ -11,6 +11,7 @@ const icon = {
   upload: 'M8 11V2.5M4.5 6L8 2.5 11.5 6M2.5 13.5h11',
   file: 'M3.5 1.5h6l3 3v10h-9z M9.5 1.5v3h3',
   search: 'M10.5 10.5L14 14M11.5 7a4.5 4.5 0 11-9 0 4.5 4.5 0 019 0z',
+  settings: 'M2.5 4.5H8M11 4.5h2.5M8 4.5a1.5 1.5 0 103 0 1.5 1.5 0 10-3 0zM2.5 11.5H5M8 11.5h5.5M5 11.5a1.5 1.5 0 103 0 1.5 1.5 0 10-3 0z',
 };
 const Icon = ({ d }: { d: string }) => (
   <svg className="i" viewBox="0 0 16 16" aria-hidden="true">
@@ -59,6 +60,7 @@ export default function WorkspaceLayout({ children }: { children: ReactNode }) {
             </span>
           )}
           {item('/workspace/history/', 'History and search', icon.search, here === '/workspace/history')}
+          {item('/workspace/settings/', 'Settings', icon.settings, here === '/workspace/settings')}
         </nav>
         <p className="side-foot muted small">
           {user?.email}{' '}

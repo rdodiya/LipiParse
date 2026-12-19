@@ -2,7 +2,7 @@
 
 A static website for LipiParse: upload a PDF or scan, follow its status, and (in later tasks) preview the original beside the extracted data, edit and search it, and export. It is built with Next.js `output: 'export'` into plain files in `out/`, served from GitHub Pages. There is no Node server at runtime. The browser talks only to the core API, over HTTPS, with `Authorization: Bearer <token>` (no cookies).
 
-Today the app has: landing page, Google sign-in (and a dev login), a guarded workspace with a sidebar, the upload page (upload box, locked-PDF password prompt, live job status, recent jobs), and the runtime config and API client. The job page (split view, editing, export) is built; history, settings and content pages are placeholders or not yet built (see `docs/superpowers/plans/2026-12-19-lipiparse-frontend.md`).
+Today the app has: landing page, Google sign-in (and a dev login), a guarded workspace with a sidebar, the upload page (upload box, locked-PDF password prompt, live job status, recent jobs), and the runtime config and API client. The job page (split view, editing, export), history with search and party filter, parties and settings are built; content pages are not yet (see `docs/superpowers/plans/2026-12-19-lipiparse-frontend.md`).
 
 ## Stack
 
@@ -15,10 +15,12 @@ app/                    routes
   layout.tsx            html shell, header, <Providers>
   providers.tsx         QueryClient, ConfigProvider, AuthProvider
   page.tsx, login/      public pages
-  workspace/layout.tsx  client-side auth guard + sidebar shell (Upload, Current job, History and search)
-  workspace/page.tsx    upload + recent jobs
+  workspace/layout.tsx  client-side auth guard + sidebar shell (Upload, Current job, History and search, Settings)
+  workspace/page.tsx    upload (with party picker) + recent jobs
   workspace/job/        job page: split view and export (one static route, id comes from ?id=)
-components/             UploadBox, PasswordPrompt, JobStatus, RecentJobs, FilePreview, ResultEditor, ResultGrid, ChecksPanel, Mark, ServiceDown, GoogleSignIn, HeaderControls
+  workspace/history/    history table, search, party filter
+  workspace/settings/   keep-history switch, Google Drive
+components/             UploadBox, PartyPicker, PasswordPrompt, JobStatus, RecentJobs, FilePreview, ResultEditor, ResultGrid, ChecksPanel, Mark, ServiceDown, GoogleSignIn, HeaderControls
 lib/
   config.ts             loadConfig, AppConfig
   configContext.tsx     ConfigProvider, useConfig, RequireConfig
@@ -29,6 +31,7 @@ lib/
   useResultEditor.ts    draft rows, live checks, save, revert, stale-revision conflict, revisions, toast
   useJobPoll.ts         polls GET /jobs/{id} until done or failed
   currentJob.ts         remembers the job id for the sidebar's "Current job"
+  download.ts           saveBlob(blob, fileName): download a blob fetched with the bearer token
 mock-core/server.mjs    in-memory stand-in for the core API (no dependencies)
 public/config.json      {"apiBase": "..."} only
 scripts/check-out.mjs   asserts the generated site in out/
@@ -118,6 +121,14 @@ Compose with `const editor = useResultEditor(jobId)` (`lib/useResultEditor.ts`) 
 - **Row to original**: selecting a row (click, focus or from the check list) highlights the original's matching line (text, CSV and docx previews, matched on the row's longest text cell) and scrolls it into view over 240ms. A PDF or image cannot be searched, so there the row is only selected in the grid. `ResultEditor` takes `onSelectRow` and `footer` props for this.
 - **Export** (Excel, CSV, Markdown): `GET /jobs/{id}/export?format=xlsx|csv|md` through `api.blob`, then a download named `<file name>.<format>`. It always exports the latest saved revision, so unsaved edits are saved as a new revision first; if that save fails (for example a conflict) nothing is exported.
 - The sidebar's "Current job" link is set from this page's `?id=` by `app/workspace/layout.tsx` (`lib/currentJob.ts`).
+
+## History, search, parties and settings
+
+- **Parties.** `<PartyPicker value onChange noneLabel? canCreate? />` lists `GET /parties` and adds one inline with `POST /parties {name}`. The upload page uses it and `UploadBox` sends `party_id` in the form. History uses it as the party filter (`canCreate={false}`, "All parties"). `useParties()` is the shared query. If parties cannot be loaded the upload still works, without one.
+- **History** (`/workspace/history/`): `GET /jobs` (or `GET /jobs?party_id=`), a ruled table of file (opens `/workspace/job/?id=`), party, date, status, with an "Edited by you" label when the job carries `edited_by_user`, and Preview, Download (the original, `GET /jobs/{id}/file`) and Delete (asks first, `DELETE /jobs/{id}`). While any job is queued or running the list re-checks every 3 s.
+- **Search**: the box debounces 300 ms, then one `GET /search?q=`. Hits show job name, party, row and the matched snippet with the word marked, and open the job. With a party chosen only that party's hits show. Empty and failed searches say what happened and what to do.
+- **Settings** (`/workspace/settings/`): `GET /me/settings` gives `{keep_history, drive_connected?}`. Turning keep history off opens the warning (kept 7 days, then deleted and not recoverable, switch back on within 7 days to cancel) and sends `PUT /me/settings {keep_history: false}` only after "Turn history off". Turning it on sends the PUT at once. The page also says files are kept 30 days and are not encrypted at rest.
+- **Google Drive** is shown only as far as the service offers it. `public-config` must include `"drive": true`; otherwise Settings says it is not available yet, and History has no Drive column. When it is on: Connect (`POST /me/drive/connect`), Disconnect (`DELETE /me/drive`), a Drive column with `drive_status` (`pending|done|failed`) per job, and Retry on a failed one (`POST /jobs/{id}/drive/retry`). The mock core has no Drive, so none of this can be tried there; the Drive status and retry endpoint names are the frontend's assumption until the core defines them.
 
 ## Deploy
 

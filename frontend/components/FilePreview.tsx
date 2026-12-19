@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ApiError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import { saveBlob } from '@/lib/download';
 import { previewKind } from '@/lib/preview';
 
 const MAX_TEXT = 200_000; // characters shown; the full file is a download away
@@ -64,12 +65,7 @@ export default function FilePreview({ jobId, fileName, contentType }: { jobId: s
   async function download() {
     try {
       const blob = await api.blob(`/jobs/${encodeURIComponent(jobId)}/file`);
-      const href = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = href;
-      a.download = fileName;
-      a.click();
-      URL.revokeObjectURL(href);
+      saveBlob(blob, fileName);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'The file could not be downloaded.');
     }

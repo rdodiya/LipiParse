@@ -98,10 +98,10 @@ export function createMockCore({ origin }) {
   };
   const fail = (res, status, code, message, retryable = false) => send(res, status, { code, message, retryable });
 
-  const publicJob = ({ id, name, party_id, created, error, polls }) => {
+  const publicJob = ({ id, name, party_id, created, error, polls, revisions }) => {
     const done = polls >= 3 || Date.now() - created >= 3000;
     const status = error ? (done ? 'failed' : polls >= 2 ? 'running' : 'queued') : done ? 'done' : polls >= 2 ? 'running' : 'queued';
-    return { id, status, name, party_id, created_at: new Date(created).toISOString(), ...(status === 'failed' && { error }) };
+    return { id, status, name, party_id, created_at: new Date(created).toISOString(), edited_by_user: revisions.length > 1, ...(status === 'failed' && { error }) };
   };
 
   const latest = (job) => job.revisions[job.revisions.length - 1];
@@ -155,6 +155,8 @@ export function createMockCore({ origin }) {
         }
       }
 
+      // The mock has no Google Drive: public-config sets no `drive`, and there are no /me/drive routes.
+      if (req.method === 'GET' && path === '/me/settings') return send(res, 200, settings);
       if (req.method === 'PUT' && path === '/me/settings') {
         Object.assign(settings, JSON.parse((await readBody(req)).toString() || '{}'));
         return send(res, 200, settings);

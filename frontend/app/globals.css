@@ -189,7 +189,8 @@ main { padding: var(--s8); max-width: 1480px; width: 100%; flex: 1; }
 .btn-quiet { background: transparent; border-color: var(--line2); }
 .btn[disabled] { opacity: 0.5; cursor: not-allowed; }
 .field { display: flex; flex-direction: column; gap: var(--s1); font-size: 13px; color: var(--ink2); }
-.field input { font: inherit; font-size: 15px; min-height: 40px; padding: 0 var(--s3); background: var(--surface); color: var(--ink); border: 1px solid var(--line2); border-radius: var(--r); }
+.field input, .field select { font: inherit; font-size: 15px; min-height: 40px; padding: 0 var(--s3); background: var(--surface); color: var(--ink); border: 1px solid var(--line2); border-radius: var(--r); }
+.mono { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-size: 0.93em; }
 table.plain { border-collapse: collapse; width: 100%; }
 .plain th, .plain td { text-align: left; padding: var(--s3) var(--s4); vertical-align: middle; border-top: 1px solid var(--line); }
 .plain thead th { font-weight: 500; color: var(--ink2); font-size: 13px; border-top: 0; border-bottom: 2px solid var(--line2); }
@@ -318,6 +319,36 @@ button.chk-btn:hover { background: var(--surface2); }
   .job.is-editor .checks-pane { grid-column: auto; }
   .job-orig { order: 2; position: static; } /* reading order: data, checks, original */
 }
+
+/* ---- party picker, history, settings ---- */
+.party-picker { display: flex; flex-wrap: wrap; gap: var(--s3); align-items: flex-end; }
+.party-new { display: flex; flex-wrap: wrap; gap: var(--s3); align-items: flex-end; width: 100%; }
+.party-new .msg-fail { width: 100%; }
+.hist-controls { display: flex; flex-wrap: wrap; gap: var(--s6); align-items: flex-end; margin-bottom: var(--s6); }
+.hist-controls .search { flex: 1 1 280px; }
+.hist-note { margin-bottom: var(--s4); }
+.hist td { white-space: nowrap; }
+.hist td:first-child { white-space: normal; overflow-wrap: anywhere; }
+.row-acts { display: flex; flex-wrap: wrap; gap: var(--s3); align-items: baseline; justify-content: flex-end; }
+.row-acts a { color: inherit; }
+.hits { list-style: none; padding: 0; margin: 0; display: grid; }
+.hits li { padding: var(--s3) var(--s2); border-top: 1px solid var(--line); }
+.hits li:first-child { border-top: 0; }
+.hits p { margin-top: var(--s1); overflow-wrap: anywhere; }
+/* The matched word: weight and underline as well as tint, so it does not rest on colour alone. */
+.hits mark { background: var(--row-sel); color: inherit; font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
+.settings-wall { display: grid; gap: var(--gap); max-width: 720px; }
+.settings-wall .pane { display: grid; gap: var(--s3); justify-items: start; }
+.pane-h { font-size: 1.125rem; line-height: 1.55; letter-spacing: 0; }
+.switch { position: relative; display: inline-flex; align-items: center; gap: var(--s3); min-height: 40px; cursor: pointer; }
+.switch input { position: absolute; inset-block: 8px; inset-inline-start: 0; width: 40px; height: 24px; margin: 0; opacity: 0; cursor: pointer; }
+.switch-ui { position: relative; flex: none; width: 40px; height: 24px; border: 1px solid var(--line2); border-radius: var(--r-pill); background: var(--surface2); transition: background-color var(--t-feedback) var(--ease), border-color var(--t-feedback) var(--ease); }
+.switch-ui::after { content: ''; position: absolute; inset-block-start: 3px; inset-inline-start: 3px; width: 16px; height: 16px; border-radius: 50%; background: var(--ink2); transition: transform var(--t-feedback) var(--ease), background-color var(--t-feedback) var(--ease); }
+.switch input:checked + .switch-ui { background: var(--accent); border-color: var(--accent); }
+.switch input:checked + .switch-ui::after { transform: translateX(16px); background: var(--accent-ink); }
+.switch input:focus-visible + .switch-ui { outline: 2px solid var(--focus); outline-offset: 2px; }
+.switch input:disabled + .switch-ui { opacity: 0.5; }
+.switch-state { color: var(--ink2); font-size: 13px; } /* On or Off in words, beside the position of the knob */
 
 @media (forced-colors: active) {
   .brand-mark::after { border-color: CanvasText; }

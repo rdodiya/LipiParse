@@ -12,6 +12,10 @@ export interface Job {
   party_id?: string;
   name?: string;
   created_at?: string;
+  /** True once the user has saved a revision of their own. */
+  edited_by_user?: boolean;
+  /** Google Drive save: only present when the user has Drive connected. */
+  drive_status?: 'pending' | 'done' | 'failed';
 }
 
 export const isActive = (j: Pick<Job, 'status'> | undefined) => j?.status === 'queued' || j?.status === 'running';

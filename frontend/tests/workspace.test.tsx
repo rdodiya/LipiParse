@@ -69,6 +69,7 @@ describe('workspace shell', () => {
     const side = await screen.findByRole('navigation', { name: 'Workspace' });
     expect(within(side).getByRole('link', { name: 'Upload' }).getAttribute('aria-current')).toBe('page');
     expect(within(side).getByRole('link', { name: 'History and search' }).getAttribute('aria-current')).toBeNull();
+    expect(within(side).getByRole('link', { name: 'Settings' }).getAttribute('href')).toMatch(/\/workspace\/settings\/?$/);
     // no job yet: Current job is not a link
     expect(within(side).queryByRole('link', { name: 'Current job' })).toBeNull();
     expect(within(side).getByText('Current job').getAttribute('aria-disabled')).toBe('true');

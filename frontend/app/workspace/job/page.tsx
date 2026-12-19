@@ -9,6 +9,7 @@ import JobStatus from '@/components/JobStatus';
 import ResultEditor from '@/components/ResultEditor';
 import { ApiError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import { saveBlob } from '@/lib/download';
 import { useJobPoll, type Job } from '@/lib/useJobPoll';
 import { useResultEditor } from '@/lib/useResultEditor';
 
@@ -113,12 +114,7 @@ function DoneJob({ job }: { job: Job }) {
     try {
       if (editor.dirty && !(await editor.save())) return;
       const blob = await api.blob(`/jobs/${encodeURIComponent(job.id)}/export?format=${format}`);
-      const href = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = href;
-      a.download = `${name.replace(/\.[^.]+$/, '')}.${format}`;
-      a.click();
-      URL.revokeObjectURL(href);
+      saveBlob(blob, `${name.replace(/\.[^.]+$/, '')}.${format}`);
     } catch (e) {
       editor.notify(e instanceof ApiError ? e.message : 'The export failed. Try again.');
     } finally {
