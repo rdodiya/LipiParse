@@ -6,7 +6,7 @@ Today the app has: landing page, Google sign-in (and a dev login), a guarded wor
 
 ## Stack
 
-Next.js (App Router, static export) with React and TypeScript, Tailwind CSS v4 (design tokens in `app/globals.css`, see `DESIGN.md`), TanStack Query for fetching and polling, Vitest with React Testing Library for tests, Playwright for end-to-end tests (script present, specs come with the job page task).
+Next.js (App Router, static export) with React and TypeScript, Tailwind CSS v4 (design tokens in `app/globals.css`, see `DESIGN.md`), TanStack Query for fetching and polling, Vitest with React Testing Library for tests, Playwright for end-to-end tests (`e2e/`).
 
 ## Folder map
 
@@ -40,7 +40,11 @@ lib/
   download.ts           saveBlob(blob, fileName): download a blob fetched with the bearer token
 mock-core/server.mjs    in-memory stand-in for the core API (no dependencies)
 public/config.json      {"apiBase": "..."} only
-scripts/check-out.mjs   asserts the generated site in out/
+scripts/check-out.mjs   asserts the generated site in out/ (checkOut(dir) is exported; check-out.test.mjs covers it)
+scripts/serve-out.mjs   serves out/ like Pages does (base path, 404.html), for Playwright
+lib/csp.ts              buildCsp, API_ORIGIN: the Content-Security-Policy for the root layout's meta tag
+e2e/                    Playwright specs (job-flow, session, security) and fixtures.ts
+playwright.config.ts    starts the mock core and serve-out as web servers
 tests/                  Vitest specs (mock-core/server.test.mjs lives beside the mock)
 ```
 
@@ -53,9 +57,9 @@ Run from `frontend/`.
 | `npm run dev` | Next dev server on http://localhost:3000 |
 | `npm run build` | Static export into `out/` |
 | `npm test` | Vitest, all unit and component tests |
-| `npm run check:out` | Fails unless `out/` has `index.html`, `404.html`, `config.json`, `workspace/job/index.html`, `sitemap.xml`, `robots.txt`, `privacy/index.html` (saying "kept for 30 days" and "not encrypted at rest"), a sitemap that lists the privacy page, `convert/*/index.html` with a title, description and canonical, `config.json` holds only `apiBase`, and no file contains `client_secret` |
+| `npm run check:out` | Fails unless `out/` has `index.html`, `404.html`, `config.json`, `workspace/job/index.html`, `sitemap.xml`, `robots.txt`, `privacy/index.html` (saying "kept for 30 days" and "not encrypted at rest"), a sitemap that lists the privacy page, `convert/*/index.html` with a title, description and canonical, `config.json` holds only `apiBase`, every `.html` has the CSP meta tag (no `unsafe-eval`, and `connect-src` allows the `apiBase` origin), no file contains `client_secret`, a private-key header, `artifactory` or `navaera`, and the scripts `index.html` loads stay under 250 KB gzip |
 | `npm run mock` | Mock core on http://localhost:8000, CORS allowed for http://localhost:3000 |
-| `npm run e2e` | Playwright (no specs yet) |
+| `npm run e2e` | Playwright against the built `out/` and the mock core (see End-to-end tests) |
 
 ## Environment
 
@@ -117,7 +121,7 @@ Rendering is native, chosen after checking the Open File Viewer packages on npm 
 | md, txt | plain text in a `<pre>` (never parsed as HTML), first 200,000 characters | browser |
 | xlsx and anything else | "No preview, download only" and a Download button | none: no MIT spreadsheet parser was vetted; the extracted rows are in the result grid (Task 6) |
 
-When the CSP meta tag is added (Task 11) it needs `frame-src blob:` and `img-src blob: data:`.
+The CSP allows exactly this: `frame-src blob:` and `img-src blob: data:` (checked in a real browser: the PDF viewer renders under `object-src 'none'`).
 
 ## Result grid, checks and revisions
 
@@ -158,6 +162,48 @@ The PRD names no endpoints for these, so the frontend assumed the shapes below. 
 - **Plans** (`/workspace/plans/`): prices come only from `public-config.plans`: `{currency?: "INR", packs?: [{id, pages, price}], annual?: {price}}`. With none, the page says "Plans and prices are not available yet." Trial pages left come from `GET /me/plan` as `{trial_pages_left?: number}`. There is no buy button yet (payment is a later step); the page says buying online is not open.
 - **`trial_exhausted`**: the upload box adds a "See plans" link to that error when the plans screen is on (`PlansLink`).
 
+## Security headers (CSP) and hardening
+
+GitHub Pages cannot set response headers, so the Content-Security-Policy is a `<meta http-equiv>` tag in `app/layout.tsx`, built by `lib/csp.ts` (`buildCsp`, unit-tested in `tests/csp.test.ts`). A meta CSP cannot carry `frame-ancestors`, `report-uri` or `sandbox`, so none are used; clickjacking protection needs a host that sets headers.
+
+| Directive | Allows | Why |
+| --- | --- | --- |
+| `default-src` | `'self'` | everything not listed below |
+| `script-src` | `'self'`, `'unsafe-inline'`, `https://accounts.google.com/gsi/client` | Next's inline bootstrap, the theme pre-paint script, Google sign-in |
+| `style-src` | `'self'`, `'unsafe-inline'`, `https://fonts.googleapis.com`, `https://accounts.google.com/gsi/style` | React `style` attributes, the Google Fonts `<link>`, Google's button |
+| `font-src` | `https://fonts.gstatic.com` | Google Fonts files |
+| `img-src` | `'self'`, `blob:`, `data:` | image preview from an object URL |
+| `connect-src` | `'self'`, the API origin, `https://accounts.google.com/gsi/` | `config.json`, the core API, Google sign-in |
+| `frame-src` | `blob:`, `https://accounts.google.com/gsi/` | PDF preview iframe, Google's button |
+| `object-src`, `base-uri`, `form-action` | `'none'`, `'self'`, `'self'` | no plugins, no `<base>` hijack, no off-site form posts |
+
+- **Known limit: `script-src 'unsafe-inline'`.** A static host cannot issue per-request nonces and Next's export inlines small scripts, so inline scripts are allowed. This weakens the policy against injected inline script. The main defence there is that nothing renders HTML from user data (file names and cells are React text; Markdown is rendered without raw HTML; `e2e/security.spec.ts` pins the script-tag case). Tighten with script hashes if the build ever emits them.
+- **API origin.** The meta tag is fixed at build time, so the origin the site may call comes from `NEXT_PUBLIC_API_ORIGIN` (default `http://localhost:8000`, the same as `public/config.json`). To point the site at a real API, change both `public/config.json` `apiBase` and `NEXT_PUBLIC_API_ORIGIN` (in CI, the repository variable `NEXT_PUBLIC_API_ORIGIN`, read by the build step in `pages.yml`). `npm run check:out` fails when they disagree, so a mismatch is caught at build, not by users. Any HTTPS origin is fine; the value is reduced to its origin, and an invalid one fails the build.
+- **Dev server.** `next dev` adds `'unsafe-eval'` and `ws://localhost:*` (React debugging and hot reload). The production build never has them, and `check:out` rejects `unsafe-eval`.
+- **Google sign-in** is the only third party besides the fonts: `accounts.google.com`. If Google changes the hosts its button needs, loosen only `accounts.google.com`, nothing else.
+- **No secrets.** `config.json` holds only `apiBase`; the Google client id is public and comes from `/public-config`. `check:out` fails on `client_secret`, a private-key header, the private registry host and client company names anywhere in `out/`. There is no `clients/` folder in this repository, so there is no client-value scan.
+- **No cookies, no document content in logs.** The bearer token is in `sessionStorage` only (an e2e test asserts no cookies and nothing token-like in `localStorage`); the app never logs file names, cells or results.
+- **404.** `app/not-found.tsx` becomes `404.html`; GitHub Pages serves it with status 404 for unknown paths, and `scripts/serve-out.mjs` does the same.
+- **Bundle budget.** `check:out` fails when the scripts `index.html` loads exceed 250 KB gzip.
+
+## End-to-end tests
+
+`e2e/` holds the Playwright specs. They run against the built `out/` (the files that get deployed) served by `scripts/serve-out.mjs` under the same base path as the build, and the mock core on :8000, both started by `playwright.config.ts` (ports 3000 and 8000 must be free; the mock allows CORS only from http://localhost:3000). Specs share one mock core, so they run one at a time and each uses its own file names.
+
+```
+env NEXT_PUBLIC_BASE_PATH=/LipiParse npm run build     # same base path as the e2e run (default /LipiParse)
+npx playwright install chromium                        # once
+npm run e2e
+env PW_CHANNEL=msedge npm run e2e                      # no Chromium download: use the installed Edge (or chrome)
+```
+
+- `job-flow.spec.ts`: dev login, upload, job done, fix row 7's balance so the check clears, save revision 2, export Excel; history and search; a failed job's message.
+- `session.spec.ts`: refresh and deep link on `/workspace/job/?id=`; a signed-out deep link returns to the same job after sign-in; an expired token (401) goes to login and back to the same page; the API down shows "Service unreachable" and Retry recovers; unknown address gives 404.
+- `security.spec.ts`: every page carries the CSP; a script-tag file name renders as text; during the job flow the browser contacts only the page, the API origin and Google; the token is not in a cookie or `localStorage`.
+- `fixtures.ts` makes every spec fail if the browser reports a CSP violation, blocks Google Fonts (runs need no internet), and on a failed test attaches the browser console, failed requests and DOM as `browser-log`.
+
+Local note (Windows): Next 16.5 writes its route-segment files in folders (`__next.workspace/__PAGE__.txt`) on Windows but as `__next.workspace.__PAGE__.txt` on Linux, which is what the browser asks for. The 404 made soft navigation flaky in local runs, so `serve-out.mjs` maps the request to the folder form when the file is missing. A Linux build (CI, Pages) is not affected.
+
 ## Deploy
 
-`.github/workflows/pages.yml` runs on every push to `main` that touches `frontend/**`: `npm ci`, `npm test`, `npm run build` (with `NEXT_PUBLIC_BASE_PATH=/<repo name>`), `npm run check:out`, then uploads `frontend/out` and deploys it with GitHub Pages. Pages must be set to the "GitHub Actions" source once in the repository settings. Before a real deploy, point `public/config.json` at the real API.
+`.github/workflows/pages.yml` runs on every push to `main` that touches `frontend/**`. Job `build`: `npm ci`, `npm test`, `npm run build` (with `NEXT_PUBLIC_BASE_PATH=/<repo name>`), `npm run check:out`, then uploads `frontend/out`. Job `deploy` (needs `build`) publishes it with GitHub Pages. Job `e2e` (needs `build`, runs beside `deploy`) installs Playwright's Chromium, rebuilds the same way and runs `npm run e2e`; on failure it uploads the report. `e2e` is deliberately not a dependency of `deploy`: a flaky browser run must not block a release whose unit tests and `check:out` passed. Make it required by adding `e2e` to `deploy.needs` once it has been stable. Pages must be set to the "GitHub Actions" source once in the repository settings. Before a real deploy, point `public/config.json` at the real API and set the `NEXT_PUBLIC_API_ORIGIN` variable to its origin.

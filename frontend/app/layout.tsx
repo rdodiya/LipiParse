@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ModeSwitch, ThemeSwitch } from '@/components/HeaderControls';
 import PublicOnly from '@/components/PublicOnly';
+import { API_ORIGIN, buildCsp } from '@/lib/csp';
 import { PUBLIC_NAV } from '@/lib/site';
 import Providers from './providers';
 import './globals.css';
@@ -34,11 +35,15 @@ const prePaint = `(function () {
 const fonts =
   'https://fonts.googleapis.com/css2?family=Anek+Latin:wght@400;500;600&family=Anek+Gujarati:wght@400;500;600&family=Anek+Devanagari:wght@400;500;600&display=swap';
 
+const csp = buildCsp({ apiOrigin: API_ORIGIN, dev: process.env.NODE_ENV !== 'production' });
+
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     // suppressHydrationWarning: the pre-paint script adds data-theme / data-mode before React hydrates.
     <html lang="en" suppressHydrationWarning>
       <head>
+        {/* CSP as a meta tag: Pages cannot set headers. 'unsafe-inline' for scripts is a known limit, see lib/csp.ts. */}
+        <meta httpEquiv="Content-Security-Policy" content={csp} />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link rel="stylesheet" href={fonts} />

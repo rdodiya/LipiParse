@@ -52,10 +52,56 @@ jobs:
       - run: npm run build
         env:
           NEXT_PUBLIC_BASE_PATH: /${{ github.event.repository.name }}
+          # Origin of the core API, for the CSP's connect-src. Must match apiBase in public/config.json (check:out verifies).
+          # Unset means http://localhost:8000.
+          NEXT_PUBLIC_API_ORIGIN: ${{ vars.NEXT_PUBLIC_API_ORIGIN }}
       - run: npm run check:out
       - uses: actions/upload-pages-artifact@v3
         with:
           path: frontend/out
+
+  # Browser tests against the built site and the mock core. Deliberately NOT a dependency of `deploy`: a browser or runner
+  # hiccup must not stop a deploy whose unit tests and check:out passed. A red e2e job still shows on the commit and in the run.
+  e2e:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Check out (plain git, SHA-256 repo)
+        working-directory: .
+        run: |
+          git clone "https://github.com/${GITHUB_REPOSITORY}.git" .
+          git checkout --detach "${GITHUB_SHA}"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install (npm ci)
+        run: |
+          npm ci > /tmp/npm-ci.log 2>&1 || {
+            echo "::error title=npm ci failed::$(tail -n 25 /tmp/npm-ci.log | tr '\n' ' ' | cut -c1-1500)"
+            exit 1
+          }
+      - run: npx playwright install --with-deps chromium
+      # Built with the same base path as the deployed site; the e2e web servers serve out/ and the mock core.
+      - run: npm run build
+        env:
+          NEXT_PUBLIC_BASE_PATH: /${{ github.event.repository.name }}
+      - run: npm run e2e
+        env:
+          NEXT_PUBLIC_BASE_PATH: /${{ github.event.repository.name }}
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: |
+            frontend/playwright-report
+            frontend/test-results
+          retention-days: 7
 
   deploy:
     needs: build

@@ -1,0 +1,81 @@
+// Tests for scripts/check-out.mjs: builds a tiny valid site in a temp folder, then breaks one thing at a time.
+import { randomBytes } from 'node:crypto';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { checkOut } from './check-out.mjs';
+
+const CSP = "default-src 'self'; script-src 'self' 'unsafe-inline'; connect-src 'self' http://localhost:8000";
+const page = (title, csp = CSP) =>
+  `<!DOCTYPE html><html><head><meta http-equiv="Content-Security-Policy" content="${csp.replaceAll("'", '&#x27;')}"/>` +
+  `<title>${title}</title><meta name="description" content="d"/><link rel="canonical" href="https://x.test/"/></head><body>${title}</body></html>`;
+
+let dir;
+const put = (rel, body) => {
+  mkdirSync(dirname(join(dir, rel)), { recursive: true });
+  writeFileSync(join(dir, rel), body);
+};
+const site = () => {
+  dir = mkdtempSync(join(tmpdir(), 'check-out-'));
+  put('index.html', page('Home'));
+  put('404.html', page('Not found'));
+  put('config.json', '{"apiBase":"http://localhost:8000"}');
+  put('workspace/job/index.html', page('Job'));
+  put('sitemap.xml', '<urlset><url><loc>https://x.test/privacy/</loc></url></urlset>');
+  put('robots.txt', 'Sitemap: https://x.test/sitemap.xml');
+  put('privacy/index.html', page('Privacy: kept for 30 days, not encrypted at rest'));
+  put('convert/pdf-to-excel/index.html', page('Convert'));
+};
+afterEach(() => dir && rmSync(dir, { recursive: true, force: true }));
+
+describe('checkOut', () => {
+  it('passes a valid site', () => {
+    site();
+    expect(checkOut(dir)).toEqual([]);
+  });
+
+  it('fails when index.html or 404.html has no CSP meta tag', () => {
+    site();
+    put('index.html', '<html><head><title>Home</title></head></html>');
+    put('404.html', '<html><head></head></html>');
+    const errors = checkOut(dir).join('\n');
+    expect(errors).toMatch(/index\.html.*Content-Security-Policy/);
+    expect(errors).toMatch(/404\.html.*Content-Security-Policy/);
+  });
+
+  it('fails when the CSP does not allow the apiBase origin, or allows eval', () => {
+    site();
+    put('config.json', '{"apiBase":"https://api.example.org"}');
+    expect(checkOut(dir).join('\n')).toMatch(/connect-src.*api\.example\.org.*NEXT_PUBLIC_API_ORIGIN/);
+    site();
+    put('index.html', page('Home', `${CSP}; script-src 'unsafe-eval'`));
+    expect(checkOut(dir).join('\n')).toMatch(/unsafe-eval/);
+  });
+
+  it('fails when config.json holds more than apiBase', () => {
+    site();
+    put('config.json', '{"apiBase":"http://localhost:8000","googleClientId":"x"}');
+    expect(checkOut(dir).join('\n')).toMatch(/only apiBase/);
+  });
+
+  it.each([
+    ['client_secret', 'var a = "client_secret";'],
+    ['a private key header', '-----BEGIN RSA PRIVATE KEY-----'],
+    ['a private registry host', 'https://artifactory.example.com/x'],
+    ['a client company name', 'Navaera Software'],
+  ])('fails when a file contains %s', (_name, body) => {
+    site();
+    put('_next/static/chunks/a.js', body);
+    expect(checkOut(dir).join('\n')).toMatch(/forbidden text/);
+  });
+
+  it('fails when the first-load JS of / is over budget', () => {
+    site();
+    // Random bytes do not gzip, so this is over 250 KB compressed.
+    const noise = randomBytes(300 * 1024);
+    put('_next/static/chunks/big.js', noise);
+    put('index.html', page('Home').replace('</head>', '<script src="/_next/static/chunks/big.js" async=""></script></head>'));
+    expect(checkOut(dir).join('\n')).toMatch(/first-load JS.*budget/);
+  });
+});

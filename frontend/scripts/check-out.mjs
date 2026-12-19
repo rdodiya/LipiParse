@@ -1,59 +1,109 @@
-// Asserts the generated static site in out/. Run after `next build`.
+// Asserts the generated static site in out/. Run after `next build`. Also imported by check-out.test.mjs.
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { gzipSync } from 'node:zlib';
 
-const out = join(dirname(fileURLToPath(import.meta.url)), '..', 'out');
-const errors = [];
-
-if (!existsSync(out)) {
-  console.error('FAIL: out/ is missing (run `npm run build` first)');
-  process.exit(1);
-}
-
-for (const f of ['index.html', '404.html', 'config.json', 'workspace/job/index.html']) {
-  if (!existsSync(join(out, f))) errors.push(`missing out/${f}`);
-}
-
-for (const f of ['sitemap.xml', 'robots.txt', 'privacy/index.html']) {
-  if (!existsSync(join(out, f))) errors.push(`missing out/${f}`);
-}
-
-const read = (f) => (existsSync(join(out, f)) ? readFileSync(join(out, f), 'utf8') : '');
-const privacy = read('privacy/index.html');
-for (const s of ['kept for 30 days', 'not encrypted at rest']) {
-  if (!privacy.includes(s)) errors.push(`privacy/index.html must say "${s}"`);
-}
-if (!/<loc>[^<]*\/privacy\/<\/loc>/.test(read('sitemap.xml'))) errors.push('sitemap.xml must list the privacy page');
-if (!/^Sitemap: https?:\/\//m.test(read('robots.txt'))) errors.push('robots.txt must point at the sitemap');
-
-// Every content page needs a non-empty <title> and a <meta name="description">; at least one convert page must exist.
-const convert = existsSync(join(out, 'convert')) ? readdirSync(join(out, 'convert')).filter((n) => existsSync(join(out, 'convert', n, 'index.html'))) : [];
-if (!convert.length) errors.push('no convert/*/index.html');
-for (const n of convert) {
-  const html = read(`convert/${n}/index.html`);
-  if (!/<title>[^<]+<\/title>/.test(html)) errors.push(`convert/${n}: empty or missing <title>`);
-  if (!/<meta name="description" content="[^"]+"/.test(html)) errors.push(`convert/${n}: missing <meta name="description">`);
-  if (!/<link rel="canonical" href="https?:\/\/[^"]+"/.test(html)) errors.push(`convert/${n}: missing canonical link`);
-}
-
-try {
-  const keys = Object.keys(JSON.parse(readFileSync(join(out, 'config.json'), 'utf8')));
-  if (keys.length !== 1 || keys[0] !== 'apiBase') errors.push(`config.json keys must be only apiBase, got [${keys}]`);
-} catch (e) {
-  errors.push(`config.json unreadable: ${e.message}`);
-}
+const BUDGET_KB = 250; // first-load JS of "/", gzip
+// Text that must never be in a public site: OAuth secrets, key material, the private registry host, client names (PRD 8.4).
+const FORBIDDEN = [/client_secret/i, /-----BEGIN [A-Z ]*PRIVATE KEY-----/, /artifactory/i, /navaera/i];
 
 const walk = (d) => readdirSync(d).flatMap((n) => {
   const p = join(d, n);
   return statSync(p).isDirectory() ? walk(p) : [p];
 });
-for (const p of walk(out)) {
-  if (readFileSync(p).includes('client_secret')) errors.push(`client_secret found in ${p}`);
+
+/** The CSP in the page's <meta http-equiv>, or null. React writes ' as &#x27;. */
+function cspOf(html) {
+  const tag = /<meta\b[^>]*http-equiv="Content-Security-Policy"[^>]*>/i.exec(html)?.[0];
+  const content = tag && /content="([^"]*)"/i.exec(tag)?.[1];
+  return content == null ? null : content.replaceAll('&#x27;', "'").replaceAll('&quot;', '"').replaceAll('&amp;', '&');
 }
 
-if (errors.length) {
-  console.error('FAIL:\n- ' + errors.join('\n- '));
-  process.exit(1);
+/** Returns a list of problems with the site in `out` (empty when it is fine). */
+export function checkOut(out) {
+  const errors = [];
+  const read = (f) => (existsSync(join(out, f)) ? readFileSync(join(out, f), 'utf8') : '');
+
+  for (const f of ['index.html', '404.html', 'config.json', 'workspace/job/index.html', 'sitemap.xml', 'robots.txt', 'privacy/index.html']) {
+    if (!existsSync(join(out, f))) errors.push(`missing out/${f}`);
+  }
+
+  const privacy = read('privacy/index.html');
+  for (const s of ['kept for 30 days', 'not encrypted at rest']) {
+    if (!privacy.includes(s)) errors.push(`privacy/index.html must say "${s}"`);
+  }
+  if (!/<loc>[^<]*\/privacy\/<\/loc>/.test(read('sitemap.xml'))) errors.push('sitemap.xml must list the privacy page');
+  if (!/^Sitemap: https?:\/\//m.test(read('robots.txt'))) errors.push('robots.txt must point at the sitemap');
+
+  // Every content page needs a non-empty <title> and a <meta name="description">; at least one convert page must exist.
+  const convert = existsSync(join(out, 'convert')) ? readdirSync(join(out, 'convert')).filter((n) => existsSync(join(out, 'convert', n, 'index.html'))) : [];
+  if (!convert.length) errors.push('no convert/*/index.html');
+  for (const n of convert) {
+    const html = read(`convert/${n}/index.html`);
+    if (!/<title>[^<]+<\/title>/.test(html)) errors.push(`convert/${n}: empty or missing <title>`);
+    if (!/<meta name="description" content="[^"]+"/.test(html)) errors.push(`convert/${n}: missing <meta name="description">`);
+    if (!/<link rel="canonical" href="https?:\/\/[^"]+"/.test(html)) errors.push(`convert/${n}: missing canonical link`);
+  }
+
+  let apiBase;
+  try {
+    const config = JSON.parse(read('config.json'));
+    const keys = Object.keys(config);
+    if (keys.length !== 1 || keys[0] !== 'apiBase') errors.push(`config.json must hold only apiBase, got [${keys}]`);
+    apiBase = config.apiBase;
+  } catch (e) {
+    errors.push(`config.json unreadable: ${e.message}`);
+  }
+
+  // Security: every page carries the CSP (a page without one is unprotected), and it lets the page reach the configured API.
+  const files = existsSync(out) ? walk(out) : [];
+  for (const p of files.filter((f) => f.endsWith('.html'))) {
+    const rel = p.slice(out.length + 1).replaceAll('\\', '/');
+    const csp = cspOf(readFileSync(p, 'utf8'));
+    if (csp === null) {
+      errors.push(`${rel}: missing <meta http-equiv="Content-Security-Policy">`);
+      continue;
+    }
+    if (csp.includes('unsafe-eval')) errors.push(`${rel}: CSP must not allow 'unsafe-eval'`);
+    if (rel === 'index.html' && typeof apiBase === 'string') {
+      const connect = /(?:^|;)\s*connect-src ([^;]*)/.exec(csp)?.[1].split(/\s+/) ?? [];
+      let origin;
+      try { origin = new URL(apiBase).origin; } catch { errors.push(`config.json apiBase is not a URL: ${apiBase}`); }
+      if (origin && !connect.includes(origin)) {
+        errors.push(`CSP connect-src does not allow apiBase ${origin}; build with NEXT_PUBLIC_API_ORIGIN=${origin}`);
+      }
+    }
+  }
+
+  for (const p of files) {
+    const text = readFileSync(p).toString('latin1');
+    for (const re of FORBIDDEN) {
+      if (re.test(text)) errors.push(`forbidden text ${re} found in ${p.slice(out.length + 1)}`);
+    }
+  }
+
+  // Bundle budget: the scripts that index.html loads, compressed.
+  let bytes = 0;
+  for (const [, src] of read('index.html').matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g)) {
+    const i = src.indexOf('/_next/');
+    const file = i === -1 ? null : join(out, src.slice(i + 1));
+    if (file && existsSync(file)) bytes += gzipSync(readFileSync(file)).length;
+  }
+  if (bytes > BUDGET_KB * 1024) errors.push(`first-load JS of / is ${(bytes / 1024).toFixed(0)} KB gzip, over the ${BUDGET_KB} KB budget`);
+  return errors;
 }
-console.log('PASS: out/ is a valid static site');
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+  const out = join(dirname(fileURLToPath(import.meta.url)), '..', 'out');
+  if (!existsSync(out)) {
+    console.error('FAIL: out/ is missing (run `npm run build` first)');
+    process.exit(1);
+  }
+  const errors = checkOut(out);
+  if (errors.length) {
+    console.error('FAIL:\n- ' + errors.join('\n- '));
+    process.exit(1);
+  }
+  console.log('PASS: out/ is a valid static site');
+}

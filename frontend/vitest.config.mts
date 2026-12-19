@@ -5,7 +5,7 @@ export default defineConfig({
   plugins: [react()],
   test: {
     environment: 'jsdom',
-    include: ['tests/**/*.test.{ts,tsx}', 'mock-core/**/*.test.mjs'],
+    include: ['tests/**/*.test.{ts,tsx}', 'mock-core/**/*.test.mjs', 'scripts/**/*.test.mjs'],
   },
   resolve: { tsconfigPaths: true },
 });
