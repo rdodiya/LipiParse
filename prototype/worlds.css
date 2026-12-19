@@ -1,0 +1,90 @@
+/* Working paper. Two independent switches:
+   data-theme = colour (a hue and a chroma, nothing else)  ->  green (default), blue, buff, plum
+   data-mode  = light | dark
+   Every surface, line and ink is derived from --hue and --c with oklch(), so a new colour theme is two lines. */
+:root { --r: 2px; --r-pill: 999px; --gap: 16px; --wallbg: transparent; }
+
+/* ---- colour themes: add a theme by adding one block ---- */
+:root                      { --hue: 155; --c: 0.02; }   /* green analysis pad (default) */
+:root[data-theme="blue"]   { --hue: 258; --c: 0.02; }   /* blue ledger */
+:root[data-theme="buff"]   { --hue: 85;  --c: 0.035; }  /* buff legal pad */
+:root[data-theme="plum"]   { --hue: 335; --c: 0.02; }   /* plum register */
+
+/* ---- light ---- */
+:root, :root[data-mode="light"] {
+  --bg: oklch(0.945 calc(var(--c) * 1.2) var(--hue));
+  --surface: oklch(0.985 var(--c) var(--hue));
+  --surface2: oklch(0.955 calc(var(--c) * 1.1) var(--hue));
+  --ink: oklch(0.22 0.03 var(--hue));
+  --ink2: oklch(0.42 0.03 var(--hue));
+  --ink3: oklch(0.48 0.025 var(--hue));
+  --line: oklch(0.9 calc(var(--c) * 1.2) var(--hue));
+  --line2: oklch(0.72 0.05 var(--hue));
+  --accent: oklch(0.38 0.09 var(--hue)); --accent-ink: #fff; --accent-hover: oklch(0.31 0.09 var(--hue));
+  --focus: oklch(0.45 0.14 var(--hue));
+  --ok: oklch(0.52 0.12 155); --ok-ink: oklch(0.45 0.11 155);
+  --fail: oklch(0.5 0.19 27); --fail-ink: oklch(0.47 0.18 27); --warn-ink: oklch(0.45 0.1 75);
+  --row-sel: oklch(0.91 0.035 var(--hue));
+  --fail-tint: oklch(0.5 0.19 27 / 0.07); --ok-tint: oklch(0.52 0.12 155 / 0.12);
+  --sel-bg: oklch(0.85 0.06 var(--hue)); --sel-ink: oklch(0.22 0.03 var(--hue));
+  color-scheme: light;
+}
+/* ---- dark ---- */
+:root[data-mode="dark"] {
+  --bg: oklch(0.19 var(--c) var(--hue));
+  --surface: oklch(0.23 var(--c) var(--hue));
+  --surface2: oklch(0.27 var(--c) var(--hue));
+  --ink: oklch(0.94 0.01 var(--hue));
+  --ink2: oklch(0.78 0.015 var(--hue));
+  --ink3: oklch(0.67 0.015 var(--hue));
+  --line: oklch(0.31 var(--c) var(--hue));
+  --line2: oklch(0.47 0.025 var(--hue));
+  --accent: oklch(0.86 0.1 var(--hue)); --accent-ink: oklch(0.2 0.03 var(--hue)); --accent-hover: oklch(0.93 0.08 var(--hue));
+  --focus: oklch(0.8 0.12 var(--hue));
+  --ok: oklch(0.78 0.14 155); --ok-ink: oklch(0.82 0.13 155);
+  --fail: oklch(0.76 0.14 25); --fail-ink: oklch(0.78 0.13 25); --warn-ink: oklch(0.82 0.12 80);
+  --row-sel: oklch(0.31 0.05 var(--hue));
+  --fail-tint: oklch(0.76 0.14 25 / 0.14); --ok-tint: oklch(0.78 0.14 155 / 0.16);
+  --sel-bg: oklch(0.4 0.07 var(--hue)); --sel-ink: #fff;
+  color-scheme: dark;
+}
+body { scrollbar-color: var(--line2) var(--bg); }
+
+/* ---- the working paper itself ---- */
+.w-audit .top { background: var(--surface); border-bottom: 3px double var(--line2); }
+.w-audit .pane { border: 1px solid var(--line2); }
+.w-audit .brand-mark { border: 2px solid var(--ink); }
+.w-audit .brand-mark::after { content: ""; position: absolute; left: 5px; top: 1px; width: 5px; height: 10px; border: solid var(--ok); border-width: 0 2px 2px 0; transform: rotate(40deg); }
+.w-audit .btn { border: 1px solid var(--ink); border-radius: var(--r); background: var(--surface); color: var(--ink); }
+.w-audit .btn:hover { background: var(--surface2); }
+.w-audit .btn-quiet { background: transparent; border-color: var(--line2); }
+.w-audit .btn-primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.w-audit .btn-primary:hover { background: var(--accent-hover); }
+.w-audit .side { border-right: 1px solid var(--line2); background: var(--surface); }
+.w-audit .grid th, .w-audit .grid td { border-left: 1px solid var(--line); }
+.w-audit .grid tbody tr { border-bottom: 1px solid var(--line); }
+.w-audit .grid thead tr { border-bottom: 2px solid var(--line2); }
+.w-audit .grid .c-mk, .w-audit .grid th.c-mk { border-left: 0; }
+.w-audit .grid tr.is-fail td { background: var(--fail-tint); }
+.w-audit .grid tr.is-sel td { background: var(--row-sel); }
+.w-audit .grid td.cell-fail { box-shadow: inset 0 0 0 1.5px var(--fail); border-radius: 8px; font-weight: 500; }
+.w-audit .grid tr.is-changed td[data-f] { background: var(--ok-tint); }
+.w-audit .mk-ok { color: var(--ok); }
+.w-audit .mk-fail { color: var(--fail); border: 1.5px solid var(--fail); border-radius: 50%; }
+.w-audit .plain tbody tr { border-top: 1px solid var(--line); }
+.w-audit .plain thead tr { border-bottom: 2px solid var(--line2); }
+.w-audit .jobs td, .w-audit .jobs th { border-left: 1px solid var(--line); }
+.w-audit .jobs td:first-child, .w-audit .jobs th:first-child { border-left: 0; }
+.w-audit .chk.is-fail { border-bottom: 1px dashed var(--fail); }
+.w-audit .doc, .w-audit .orig-strip { box-shadow: 0 0 0 4px var(--surface2); }
+
+/* ---- header controls: colour swatches + light/dark ---- */
+.theme-switch { display: inline-flex; gap: var(--s2); align-items: center; }
+.theme-switch button { width: 24px; height: 24px; padding: 0; border-radius: 50%; border: 2px solid transparent; background: transparent; cursor: pointer; display: grid; place-items: center; }
+.theme-switch button[aria-pressed="true"] { border-color: var(--ink); }
+.theme-switch .sw { width: 14px; height: 14px; border-radius: 50%; background: oklch(0.45 0.12 var(--h)); border: 1px solid var(--line2); }
+.mode-switch { display: inline-flex; border: 1px solid var(--line2); border-radius: var(--r); overflow: hidden; }
+.mode-switch button { font: inherit; font-size: 13px; padding: var(--s1) var(--s3); background: transparent; color: var(--ink2); border: 0; cursor: pointer; }
+.mode-switch button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+
+@media (forced-colors: active) { .mk-fail, .mk-ok { border: 1px solid CanvasText; } }

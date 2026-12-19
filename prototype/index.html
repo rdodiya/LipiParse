@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LipiParse: checked Excel from PDFs and scans</title>
+<meta name="description" content="Upload a PDF or scan, see the original beside the extracted data, fix what OCR got wrong, then export to Excel, CSV or Markdown.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Anek+Latin:wght@400;500;600&family=Anek+Gujarati:wght@400;500;600&family=Anek+Devanagari:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="worlds.css">
+<script>
+  // Set theme and mode before first paint. Mode follows the system until the user picks one.
+  (function () {
+    var p = new URLSearchParams(location.search), s = {};
+    try { s = { t: localStorage.getItem('lp-theme'), m: localStorage.getItem('lp-mode') }; } catch (e) {}
+    var t = p.get('theme') || s.t || 'green';
+    var m = p.get('mode') || s.m || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+    document.documentElement.dataset.theme = t; document.documentElement.dataset.mode = m;
+  })();
+</script>
+</head>
+<body class="w-audit">
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-tick" viewBox="0 0 16 16"><path d="M2.5 8.5l3.5 3.5 7.5-8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-cross" viewBox="0 0 16 16"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 16 16"><path d="M8 11V2.5M4.5 6L8 2.5 11.5 6M2.5 13.5h11" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-search" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10.5 10.5L14 14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+    <symbol id="i-download" viewBox="0 0 16 16"><path d="M8 2.5V11M4.5 7.5L8 11l3.5-3.5M2.5 13.5h11" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 16 16"><path d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><circle cx="8" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.5"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 16 16"><path d="M2.5 4.5h11M6 4.5V2.5h4v2M4 4.5l.7 9h6.6l.7-9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-file" viewBox="0 0 16 16"><path d="M3.5 1.5h6l3 3v10h-9z M9.5 1.5v3h3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 16 16"><path d="M3 6.5h6.5a3.5 3.5 0 010 7H6M3 6.5L5.5 4M3 6.5L5.5 9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  </defs>
+</svg>
+
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <a class="brand" href="#/" aria-label="LipiParse home">
+    <span class="brand-mark" aria-hidden="true"></span>
+    <span class="brand-name">LipiParse</span>
+  </a>
+  <nav class="pub-nav" aria-label="Product">
+    <a href="#/bank">Bank statements</a>
+    <a href="#/invoice">Invoices</a>
+    <a href="#/ledger">Audit ledger</a>
+    <a href="#/pricing">Pricing</a>
+  </nav>
+  <div class="top-right">
+    <div class="theme-switch" role="group" aria-label="Colour theme">
+      <button type="button" data-theme-btn="green" aria-pressed="true" aria-label="Green pad" title="Green pad"><span class="sw" style="--h:155"></span></button>
+      <button type="button" data-theme-btn="blue" aria-pressed="false" aria-label="Blue ledger" title="Blue ledger"><span class="sw" style="--h:258"></span></button>
+      <button type="button" data-theme-btn="buff" aria-pressed="false" aria-label="Buff pad" title="Buff pad"><span class="sw" style="--h:85"></span></button>
+      <button type="button" data-theme-btn="plum" aria-pressed="false" aria-label="Plum register" title="Plum register"><span class="sw" style="--h:335"></span></button>
+    </div>
+    <div class="mode-switch" role="group" aria-label="Light or dark">
+      <button type="button" data-mode-btn="light" aria-pressed="true">Light</button>
+      <button type="button" data-mode-btn="dark" aria-pressed="false">Dark</button>
+    </div>
+    <a class="link-quiet" href="#/login">Sign in</a>
+    <a class="btn btn-primary" href="#/upload">Upload a file</a>
+  </div>
+</header>
+
+<div class="shell">
+  <aside class="side" aria-label="Workspace">
+    <nav>
+      <a href="#/upload" data-nav="upload"><svg class="i"><use href="#i-upload"/></svg>Upload</a>
+      <a href="#/job" data-nav="job"><svg class="i"><use href="#i-file"/></svg>Current job</a>
+      <a href="#/history" data-nav="history"><svg class="i"><use href="#i-search"/></svg>History and search</a>
+    </nav>
+    <div class="side-foot">
+      <p class="muted small">Free trial</p>
+      <p class="trial"><span class="num">4</span> of 6 pages left</p>
+      <p class="muted small">2 scans, up to 3 pages each</p>
+    </div>
+  </aside>
+
+  <main id="main">
+
+    <!-- HOME -->
+    <section data-view="home">
+      <div class="hero wall">
+        <div class="hero-copy pane">
+          <h1>PDFs and scans in. Checked Excel out.</h1>
+          <p class="lead">LipiParse reads Gujarati, Hindi and English documents, checks every row against its own totals, and lets you fix mistakes before you export.</p>
+          <div class="cta-row">
+            <a class="btn btn-primary btn-lg" href="#/upload"><svg class="i"><use href="#i-upload"/></svg>Upload a file</a>
+            <a class="btn btn-quiet btn-lg" href="#/job">See a sample</a>
+          </div>
+          <p class="muted small">Free trial: 2 scans, up to 3 pages each. Sign in with Google.</p>
+          <ul class="legend" aria-label="Check marks">
+            <li><span class="mk mk-ok"><svg class="i"><use href="#i-tick"/></svg></span>Agrees with the original</li>
+            <li><span class="mk mk-fail"><svg class="i"><use href="#i-cross"/></svg></span>Differs, needs review</li>
+          </ul>
+        </div>
+        <div class="sample pane" aria-label="Live sample">
+          <div class="sample-head">
+            <p class="strong">Sample bank statement</p>
+            <p class="muted small">Sample data. Edit the highlighted balance to clear the check.</p>
+          </div>
+          <div class="orig-strip" id="orig-strip" aria-label="Original line"></div>
+          <div id="mini-grid"></div>
+          <p class="sample-foot" id="mini-status" role="status"></p>
+        </div>
+      </div>
+
+      <div class="band two">
+        <h2>How a job runs</h2>
+        <ol class="steps">
+          <li><strong>Upload.</strong> A PDF, scan or phone photo. Locked PDFs ask for the password once and never store it.</li>
+          <li><strong>Preview.</strong> Your original sits on the left, the extracted rows on the right.</li>
+          <li><strong>Edit and search.</strong> Fix any cell. The original is never overwritten: your changes are saved as a new revision.</li>
+          <li><strong>Export.</strong> Excel, CSV or Markdown, from the latest revision.</li>
+        </ol>
+      </div>
+
+      <div class="band two">
+        <h2>What gets checked</h2>
+        <table class="plain" aria-label="Checks by document type">
+          <thead><tr><th>Document</th><th>Check</th><th>Status</th></tr></thead>
+          <tbody>
+            <tr><td>Bank statement</td><td>Each balance equals the previous balance plus credits minus debits</td><td>First release</td></tr>
+            <tr><td>GST invoice</td><td>GSTIN format and check digit. Totals equal line items plus tax</td><td>Planned</td></tr>
+            <tr><td>Investment statement</td><td>Quantity times price equals value. Totals add up</td><td>Planned</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="band scripts-band">
+        <h2>Your script, read as written</h2>
+        <div class="script-row" aria-label="Same word in three scripts">
+          <p lang="gu">ભાડું</p>
+          <p lang="hi">किराया</p>
+          <p lang="en">Rent</p>
+        </div>
+        <p class="muted">Gujarati and Hindi narrations stay in their own script in the grid and in the Excel file.</p>
+      </div>
+
+      <div class="band two">
+        <h2>Where your files live</h2>
+        <div>
+          <p>Files are kept for 30 days on our server, then deleted. They are not encrypted at rest. Switch history off and they are deleted after a 7-day grace period, or save results to a <span class="mono">LipiParse/</span> folder in your own Google Drive.</p>
+          <p><a href="#/privacy">Read the privacy notes</a></p>
+        </div>
+      </div>
+
+      <div class="band closing">
+        <h2>Try it on one statement</h2>
+        <a class="btn btn-primary btn-lg" href="#/upload"><svg class="i"><use href="#i-upload"/></svg>Upload a file</a>
+      </div>
+    </section>
+
+    <!-- LOGIN -->
+    <section data-view="login" hidden>
+      <div class="narrow wall">
+        <div class="pane login-pane">
+          <h1>Sign in</h1>
+          <p class="muted">Use your Google account. The free trial includes 2 scans of up to 3 pages each.</p>
+          <a class="btn btn-primary btn-lg" href="#/upload">Continue with Google</a>
+          <p class="muted small">Prototype: this button goes straight to the workspace.</p>
+        </div>
+        <div class="pane login-aside">
+          <p class="strong">What we keep</p>
+          <p class="muted">Your Google email, and the files and results of your jobs for 30 days. You can delete any job at once from History.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- PRODUCT PAGES (rendered by app.js) -->
+    <section data-view="bank" hidden></section>
+    <section data-view="invoice" hidden></section>
+    <section data-view="ledger" hidden></section>
+    <section data-view="pricing" hidden></section>
+    <section data-view="privacy" hidden></section>
+
+    <!-- UPLOAD -->
+    <section data-view="upload" hidden>
+      <h1 class="view-title">Upload</h1>
+      <div class="wall up-wall">
+        <div class="pane drop-pane">
+          <label class="drop" for="file" id="drop">
+            <svg class="i i-lg"><use href="#i-upload"/></svg>
+            <span class="drop-title">Drop a PDF, image or Word file here</span>
+            <span class="muted">or choose a file. Up to 3 pages on the free trial.</span>
+            <input id="file" type="file" accept=".pdf,.jpg,.jpeg,.png,.docx">
+          </label>
+          <p id="drop-msg" class="muted small" role="status">No file chosen.</p>
+        </div>
+        <div class="pane form-pane">
+          <label class="field">Party
+            <select id="party">
+              <option>Patel &amp; Co</option>
+              <option>Mehta Textiles</option>
+              <option>Shah Brothers</option>
+              <option>No party</option>
+            </select>
+          </label>
+          <label class="field">Output
+            <select><option>Excel (.xlsx)</option><option>CSV</option><option>Markdown</option></select>
+          </label>
+          <p class="muted small">If the PDF is locked we will ask for its password. It is used once and never saved.</p>
+          <a class="btn btn-primary" href="#/job">Start the sample job</a>
+        </div>
+      </div>
+      <h2 class="sub">Recent jobs</h2>
+      <div id="recent"></div>
+    </section>
+
+    <!-- JOB -->
+    <section data-view="job" hidden>
+      <div class="job-head">
+        <div>
+          <h1 class="view-title">Sample bank statement, April 2026.pdf</h1>
+          <p class="muted small">Party: Patel &amp; Co. Sample data.</p>
+        </div>
+        <div class="job-actions">
+          <div class="seg" role="group" aria-label="View">
+            <button type="button" data-mode="split" aria-pressed="true">Split view</button>
+            <button type="button" data-mode="editor" aria-pressed="false">Editor</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="statusbar" id="statusbar" role="status"></div>
+
+      <div class="job wall" id="job">
+        <div class="pane orig-pane" id="orig-pane">
+          <div class="pane-title"><p class="strong">Original</p><p class="muted small">Read only</p></div>
+          <div class="doc" id="doc" tabindex="0" aria-label="Original statement"></div>
+        </div>
+        <div class="pane data-pane">
+          <div class="toolbar">
+            <label class="search"><svg class="i"><use href="#i-search"/></svg><span class="sr">Search rows</span><input id="q" type="search" placeholder="Search"></label>
+            <div class="tb-actions">
+              <button class="btn btn-quiet" id="revert" type="button"><svg class="i"><use href="#i-undo"/></svg>Revert to original</button>
+              <button class="btn" id="save" type="button">Save revision</button>
+            </div>
+          </div>
+          <div class="grid-wrap"><div id="grid"></div></div>
+          <div class="export-row">
+            <span class="muted small">Export the latest saved revision</span>
+            <button class="btn" type="button" data-export="Excel"><svg class="i"><use href="#i-download"/></svg>Excel</button>
+            <button class="btn" type="button" data-export="CSV"><svg class="i"><use href="#i-download"/></svg>CSV</button>
+            <button class="btn" type="button" data-export="Markdown"><svg class="i"><use href="#i-download"/></svg>Markdown</button>
+          </div>
+        </div>
+        <div class="pane checks-pane">
+          <div class="pane-title"><p class="strong">Checks</p><p class="muted small" id="check-count"></p></div>
+          <ul class="checks" id="checks"></ul>
+          <div class="revs" id="revs">
+            <p class="strong">Revisions</p>
+            <ol id="rev-list"></ol>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- HISTORY -->
+    <section data-view="history" hidden>
+      <h1 class="view-title">History and search</h1>
+      <div class="wall hist-top">
+        <div class="pane">
+          <label class="search wide"><svg class="i"><use href="#i-search"/></svg><span class="sr">Search inside your documents</span><input id="hq" type="search" placeholder="Search inside your documents"></label>
+          <label class="field inline">Party
+            <select id="hparty"><option value="">All parties</option><option>Patel &amp; Co</option><option>Mehta Textiles</option><option>Shah Brothers</option></select>
+          </label>
+        </div>
+        <div class="pane settings">
+          <label class="switch"><input type="checkbox" id="keep" checked><span class="switch-ui" aria-hidden="true"></span><span>Keep history</span></label>
+          <p class="muted small" id="keep-note">Files and results are kept 30 days.</p>
+          <p class="drive"><span class="strong">Google Drive</span> <span class="muted small">Not connected</span> <button class="btn btn-quiet" type="button" id="drive">Connect</button></p>
+        </div>
+      </div>
+      <div id="hist"></div>
+    </section>
+
+  </main>
+</div>
+
+<footer class="foot">
+  <p>LipiParse. Files are kept for 30 days and are not encrypted at rest. <a href="#/privacy">Privacy</a></p>
+  <p class="muted small">Prototype with sample data. No real customer documents.</p>
+</footer>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="app.js"></script>
+</body>
+</html>
