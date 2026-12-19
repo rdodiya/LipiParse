@@ -1,0 +1,6 @@
+# The module's identity. app.py serves this at GET /manifest; contract_version is fixed by contracts/.
+name: ocr_liteparse
+kind: ocr
+version: 0.1.0
+contract_version: ca-extract/1
+capabilities: [en, hi, gu]  # languages; the ?lang= hint takes these (combine with + or ,)

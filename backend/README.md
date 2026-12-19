@@ -34,6 +34,13 @@ modules/<name>/
 `modules/_template/` is a working example (`/health` and `/manifest`). `tests/test_module_layout.py` fails when a
 module folder deviates from this layout.
 
+### Modules
+
+| Module | Kind | Port | Notes |
+|---|---|---|---|
+| `_template` | (ocr) | 8190 | example layout, `/health` and `/manifest` only |
+| `ocr_liteparse` | ocr | 8101 | LiteParse (PDF text layer + bundled Tesseract; OCRia-nano opt-in), en/hi/gu; see its `context.md` |
+
 ### Add a module
 
 1. `cp -r modules/_template modules/<name>`; replace `modules._template` with `modules.<name>` in the imports.
