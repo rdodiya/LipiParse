@@ -1,0 +1,44 @@
+# One module process. Instance = the module's folder under backend/modules/: lipiparse-module@ocr_liteparse.service.
+# ONE templated unit for all four shipped modules (they differ only in port, memory limit and a few variables, which
+# live in a drop-in: deploy/modules/<name>.conf, installed as lipiparse-module@<name>.service.d/10-module.conf).
+# Modules are shared by every client on the VM: stateless, and one OCR process is all 1 GB can afford.
+[Unit]
+Description=LipiParse module %i
+After=network.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=lipiparse
+Group=lipiparse
+WorkingDirectory=/opt/lipiparse/backend
+Environment=PYTHONDONTWRITEBYTECODE=1
+# PORT comes from the module's drop-in. 127.0.0.1 only; no access log (request lines are not needed and must stay clean).
+ExecStart=/opt/lipiparse/venv/bin/python -m uvicorn --factory modules.%i.app:create_app --host 127.0.0.1 --port ${PORT} --no-access-log
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=30
+# Default for a small module; the drop-in sets the real number per module.
+MemoryMax=96M
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+UMask=0077
+# Modules only talk to the core on loopback; this also stops Tesseract or anything else from phoning out.
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+[Install]
+WantedBy=multi-user.target

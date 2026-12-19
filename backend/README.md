@@ -53,6 +53,16 @@ module folder deviates from this layout.
 4. Write the module's tests in `tests/` first, then make them pass.
 5. Run it and the contract suite against it (below). A module is accepted when the suite passes.
 
+## Deploy (B11)
+
+A client is a folder of config under `clients/<id>/` (`clients/example-client/README.md` explains every setting; real
+bundles stay outside the repo, and `clients/*/core.env` and `clients/*/secrets/` are git-ignored). `deploy/` holds
+`install_client.sh` (validates, then installs users, code, venv, config, systemd units and the retention timer; `--dry-run`
+previews), the templated systemd units, the Caddyfile and `RUNBOOK.md`, the exact steps for the Oracle VM, the VM benchmark
+and the verification checklist. On the VM the code is in `/opt/lipiparse` with its own venv, not `backend/.venv`.
+`tests/test_two_clients.py` and `deploy/test_two_clients.sh` check the bundles and deploy files locally; the VM steps are
+not covered by any test.
+
 ## Layering rule
 
 **`core/` must never import `modules/`.** The core talks to modules over HTTP only, so any module (in any language)

@@ -1,0 +1,7 @@
+{
+  "brand": { "name": "Example Firm" },
+  "googleClientId": "REPLACE_ME.apps.googleusercontent.com",
+  "documentTypes": ["table"],
+  "limits": { "maxPages": 50, "maxFileMb": 10 },
+  "screens": ["upload", "history", "settings"]
+}

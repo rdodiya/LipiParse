@@ -1,0 +1,12 @@
+[Unit]
+Description=LipiParse retention, daily (%i)
+
+[Timer]
+OnCalendar=*-*-* 02:15:00
+# A run missed because the VM was off happens at the next boot.
+Persistent=true
+# Two clients on one VM do not start at the same second.
+RandomizedDelaySec=300
+
+[Install]
+WantedBy=timers.target

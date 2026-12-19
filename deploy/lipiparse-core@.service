@@ -1,0 +1,44 @@
+# The core of one client. Instance = client id (the folder name in clients/): lipiparse-core@acme.service.
+# Installed by deploy/install_client.sh. Reads /etc/lipiparse/%i/{core.env,service.env,modules.yaml,public-config.json}.
+[Unit]
+Description=LipiParse core (%i)
+After=network-online.target lipiparse-module@ocr_liteparse.service lipiparse-module@doc_table.service lipiparse-module@export_xlsx.service lipiparse-module@policy_demo.service
+Wants=network-online.target lipiparse-module@ocr_liteparse.service
+ConditionPathExists=/etc/lipiparse/%i/core.env
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=lipiparse-%i
+Group=lipiparse-%i
+WorkingDirectory=/opt/lipiparse/backend
+EnvironmentFile=/etc/lipiparse/%i/service.env
+Environment=CORE_ENV=/etc/lipiparse/%i/core.env MODULES_FILE=/etc/lipiparse/%i/modules.yaml PUBLIC_CONFIG_FILE=/etc/lipiparse/%i/public-config.json DATA_DIR=/var/lib/lipiparse/%i PYTHONDONTWRITEBYTECODE=1
+# 127.0.0.1 only: Caddy is the one public door. --no-access-log: access lines carry query strings (search terms).
+# --no-proxy-headers: the core itself reads X-Forwarded-For, and only from TRUSTED_PROXIES (core/identity.py).
+ExecStart=/opt/lipiparse/venv/bin/python -m uvicorn --factory core.app:create_app --host 127.0.0.1 --port ${CORE_PORT} --no-access-log --no-proxy-headers
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=30
+# Ceiling, not a reservation. Idle FastAPI is 40 to 70 MB (PRD 8.1); headroom for an upload and a result in memory.
+MemoryMax=128M
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+UMask=0077
+ReadWritePaths=/var/lib/lipiparse/%i
+
+[Install]
+WantedBy=multi-user.target

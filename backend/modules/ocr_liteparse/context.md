@@ -57,3 +57,21 @@ Hence `?lang=` always adds English as the primary language.
 - The 1 GB Linux VM: these are laptop numbers. Repeat in B11 with the same command.
 - Committed tests use only a Latin text-layer PDF: no OFL font (Noto Devanagari/Gujarati) is on this machine, and the
   Windows Nirmala UI font may not be committed or used in CI. The Hindi/Gujarati runs above are local only.
+
+## VM benchmark (B11): TODO, not run yet
+
+Fill from `deploy/RUNBOOK.md` step 9 on the 1 GB Oracle VM (same samples, same command). No VM number below has been measured.
+
+| Measure | Laptop (above) | VM |
+|---|---|---|
+| Seconds per page, all 20 pages | 0.61 | TODO |
+| Seconds per page, PNG scan en / hi / gu | 1.26 to 1.35 / 1.09 to 1.11 / 0.69 to 0.76 | TODO |
+| Pages per hour, one OCR worker (3600 / s per page) | derive from 0.61 | TODO |
+| OCR peak RSS (bench) / `MemoryPeak` under the unit | 166 MB (bench) | TODO |
+| Idle RSS: ocr / core / worker / doc_table / export / policy | not measured | TODO |
+| Idle RSS: Caddy; `free -m` used and swap used, all running | not measured | TODO |
+| OCR module stayed under `MemoryMax=320M`? | n/a | TODO |
+| Everything fit in 1 GB (else merge modules, RUNBOOK step 12)? | n/a | TODO |
+
+Provisional `MemoryMax` (deploy/): ocr 320M, core 128M, worker 128M, export 128M, doc_table 96M, policy 64M.
+Tesseract traineddata SHA-256 (the laptop files used for the numbers above): RUNBOOK step 6.

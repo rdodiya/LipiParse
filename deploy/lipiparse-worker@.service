@@ -1,0 +1,40 @@
+# The job worker of one client: one process, one job at a time (PRD 8.1). Instance = client id.
+[Unit]
+Description=LipiParse worker (%i)
+After=network-online.target lipiparse-core@%i.service lipiparse-module@ocr_liteparse.service lipiparse-module@doc_table.service lipiparse-module@export_xlsx.service lipiparse-module@policy_demo.service
+Wants=lipiparse-core@%i.service lipiparse-module@ocr_liteparse.service
+ConditionPathExists=/etc/lipiparse/%i/core.env
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=lipiparse-%i
+Group=lipiparse-%i
+WorkingDirectory=/opt/lipiparse/backend
+Environment=CORE_ENV=/etc/lipiparse/%i/core.env MODULES_FILE=/etc/lipiparse/%i/modules.yaml PUBLIC_CONFIG_FILE=/etc/lipiparse/%i/public-config.json DATA_DIR=/var/lib/lipiparse/%i PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/lipiparse/venv/bin/python -m core.worker
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=30
+# Holds one upload (at most maxFileMb) and the OCR JSON of up to 50 pages while a job runs.
+MemoryMax=128M
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+UMask=0077
+ReadWritePaths=/var/lib/lipiparse/%i
+
+[Install]
+WantedBy=multi-user.target

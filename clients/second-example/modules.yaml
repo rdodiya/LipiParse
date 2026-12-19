@@ -1,0 +1,9 @@
+# EXAMPLE second client: same module names, different URLs and a policy. Its document.table is another build of the
+# `document` contract (any language) on its own port; the core and the frontend do not change.
+modules:
+  ocr: http://127.0.0.1:8101
+  document.table: http://127.0.0.1:8105   # not shipped here: whoever runs it must listen on this port
+  export: http://127.0.0.1:8103
+  policy: http://127.0.0.1:8104           # modules/policy_demo: 2 free scans per user, 3 pages
+pipelines:
+  table: [ocr, document.table, export]

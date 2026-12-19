@@ -1,0 +1,30 @@
+# Nightly retention for one client: deletes jobs past their lifetime (core/retention.py). Started by the timer.
+# No flock needed: systemd never runs one instance of a oneshot unit twice at the same time.
+[Unit]
+Description=LipiParse retention (%i)
+ConditionPathExists=/etc/lipiparse/%i/core.env
+
+[Service]
+Type=oneshot
+User=lipiparse-%i
+Group=lipiparse-%i
+WorkingDirectory=/opt/lipiparse/backend
+Environment=CORE_ENV=/etc/lipiparse/%i/core.env MODULES_FILE=/etc/lipiparse/%i/modules.yaml PUBLIC_CONFIG_FILE=/etc/lipiparse/%i/public-config.json DATA_DIR=/var/lib/lipiparse/%i PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/lipiparse/venv/bin/python -m core.retention
+MemoryMax=96M
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+UMask=0077
+ReadWritePaths=/var/lib/lipiparse/%i

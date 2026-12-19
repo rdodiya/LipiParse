@@ -1,0 +1,8 @@
+# EXAMPLE: a private firm. Modules run on this VM, shared by every client on it (deploy/modules/*.conf holds the ports).
+# `policy` is absent, so every action is allowed (a flat-fee client has no demo limits).
+modules:
+  ocr: http://127.0.0.1:8101
+  document.table: http://127.0.0.1:8102   # modules/doc_table
+  export: http://127.0.0.1:8103           # modules/export_xlsx; the name must be `export`
+pipelines:
+  table: [ocr, document.table, export]

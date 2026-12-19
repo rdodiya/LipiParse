@@ -1,0 +1,54 @@
+# LipiParse API on the VM: Caddy terminates TLS (automatic certificates) and proxies to the core on loopback.
+# API ONLY. The frontend is on GitHub Pages. Placeholders: replace api.example.invalid and the ACME email; use the
+# same domain as NEXT_PUBLIC_API_ORIGIN and public/config.json apiBase (deploy/RUNBOOK.md, step 10).
+#
+# Check before reloading:  caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+#
+# One site block per client: copy it, change the domain and the port to that client's CORE_PORT (clients/<id>/service.env).
+{
+	email admin@example.invalid
+}
+
+api.example.invalid {
+	encode zstd gzip
+
+	# Upload ceiling. The client's limits.maxFileMb is 10, so 12MB covers the file plus the multipart envelope and the
+	# password field. Raise it together with maxFileMb in the client's public-config.json (the OCR module refuses
+	# anything over 20 MB, so never above 21MB). The core enforces maxFileMb itself; this only stops oversized bodies early.
+	request_body {
+		max_size 12MB
+	}
+
+	# A JSON API: nothing here should be framed, sniffed, cached or run. NO CORS here: the core allows exactly one
+	# origin (CORS_ORIGIN) and answers 403 forbidden_origin to any other; two layers would drift.
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		Content-Security-Policy "default-src 'none'; frame-ancestors 'none'"
+		Cache-Control "no-store"
+		-Server
+	}
+
+	# X-Forwarded-For: Caddy does not trust a client-supplied header (no `trusted_proxies` is configured), so it sets
+	# it to the real peer address. The core then reads it only because core.env says TRUSTED_PROXIES=127.0.0.1 (Caddy's
+	# address as the core sees it). If a CDN is ever put in front of Caddy, list the CDN in the global block's
+	# `servers { trusted_proxies ... }`; TRUSTED_PROXIES in core.env stays 127.0.0.1.
+	reverse_proxy 127.0.0.1:8000
+
+	# Access log: method, path, status, size, time, client address. No query string (search terms), no bodies (Caddy
+	# never logs bodies), no credentials. Rolled by Caddy itself.
+	log {
+		output file /var/log/caddy/lipiparse-access.log {
+			roll_size 10MiB
+			roll_keep 5
+		}
+		format filter {
+			wrap json
+			request>uri regexp \?.* ""
+			request>headers>Authorization delete
+			request>headers>Cookie delete
+		}
+	}
+}
