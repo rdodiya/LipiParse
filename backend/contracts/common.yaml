@@ -1,0 +1,56 @@
+openapi: 3.1.0
+info:
+  title: LipiParse module contract, common part
+  version: ca-extract/1
+  description: |
+    What every module implements, in any language (PRD 8.2): `GET /health`, `GET /manifest`, one error shape.
+    Modules bind 127.0.0.1 only and never log document content. The core refuses a module whose
+    `contract_version` it does not support, and retries only errors with `retryable: true`.
+paths:
+  /health:
+    get:
+      operationId: health
+      summary: 200 when the module is ready
+      responses:
+        "200":
+          description: Ready
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Health" }
+  /manifest:
+    get:
+      operationId: manifest
+      summary: Who the module is and which contract it speaks
+      responses:
+        "200":
+          description: The manifest
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Manifest" }
+components:
+  schemas:
+    Health:
+      type: object
+      required: [status]
+      properties:
+        status: { const: ok }
+    Manifest:
+      type: object
+      required: [name, kind, version, contract_version, capabilities]
+      properties:
+        name: { type: string, minLength: 1, description: "Module name, for example ocr_liteparse" }
+        kind: { enum: [ocr, document, export, policy, compare] }
+        version: { type: string, minLength: 1, description: "The module's own version" }
+        contract_version: { const: ca-extract/1 }
+        capabilities:
+          type: array
+          items: { type: string }
+          description: "ocr: languages; document: document types; export: formats; policy: actions; compare: ledger kinds"
+    Error:
+      type: object
+      required: [code, message, retryable]
+      additionalProperties: false
+      properties:
+        code: { type: string, minLength: 1, description: "Stable machine code, for example corrupt_file" }
+        message: { type: string, minLength: 1, description: "Human readable; never contains document content" }
+        retryable: { type: boolean, description: "The core retries only when true" }

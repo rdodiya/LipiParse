@@ -1,0 +1,60 @@
+openapi: 3.1.0
+info:
+  title: LipiParse ocr module
+  version: ca-extract/1
+  description: Kind `ocr`. Swapping OCRia-nano for Tesseract is a module swap behind this contract (PRD 9).
+x-kind: ocr
+paths:
+  /extract:
+    post:
+      operationId: extract
+      summary: File bytes in, pages with text blocks and positions out
+      parameters:
+        - name: lang
+          in: query
+          required: false
+          schema: { type: string, examples: [en, hi, gu] }
+          description: Language hint
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary }
+      responses:
+        "200":
+          description: Extracted pages
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ExtractResult" }
+        "4XX":
+          description: "Errors: empty_file, corrupt_file, unsupported_type (all retryable false)"
+          content:
+            application/json:
+              schema: { $ref: "common.yaml#/components/schemas/Error" }
+components:
+  schemas:
+    Block:
+      type: object
+      required: [text, bbox]
+      properties:
+        text: { type: string }
+        bbox:
+          type: array
+          minItems: 4
+          maxItems: 4
+          items: { type: number }
+          description: "[x0, y0, x1, y1] in page units, origin top left"
+        confidence: { type: number, minimum: 0, maximum: 1 }
+    Page:
+      type: object
+      required: [page, width, height, blocks]
+      properties:
+        page: { type: integer, minimum: 1 }
+        width: { type: number }
+        height: { type: number }
+        blocks: { type: array, items: { $ref: "#/components/schemas/Block" } }
+    ExtractResult:
+      type: object
+      required: [pages]
+      properties:
+        pages: { type: array, minItems: 1, items: { $ref: "#/components/schemas/Page" } }

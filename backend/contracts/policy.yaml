@@ -1,0 +1,94 @@
+openapi: 3.1.0
+info:
+  title: LipiParse policy module
+  version: ca-extract/1
+  description: |
+    Kind `policy` (optional). Everything that varies with the business model lives here: demo limits, quotas, plans.
+    The core calls `authorize` before a job and `usage` after; when no policy is configured the core allows.
+x-kind: policy
+paths:
+  /authorize:
+    post:
+      operationId: authorize
+      summary: May this caller do this action?
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AuthorizeRequest" }
+      responses:
+        "200":
+          description: The decision. A denial is a normal 200 with allow false and a reason (for example trial_exhausted)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthorizeResult" }
+        "4XX":
+          description: Error
+          content:
+            application/json:
+              schema: { $ref: "common.yaml#/components/schemas/Error" }
+  /usage:
+    post:
+      operationId: usage
+      summary: Record what was used after a job
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UsageRequest" }
+      responses:
+        "200":
+          description: Recorded
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UsageResult" }
+        "4XX":
+          description: Error
+          content:
+            application/json:
+              schema: { $ref: "common.yaml#/components/schemas/Error" }
+components:
+  schemas:
+    Caller:
+      type: object
+      required: [client_id, user_id]
+      properties:
+        client_id: { type: string, minLength: 1 }
+        user_id: { type: string, minLength: 1 }
+        email: { type: string }
+        ip: { type: string }
+    AuthorizeRequest:
+      type: object
+      required: [caller, action]
+      properties:
+        caller: { $ref: "#/components/schemas/Caller" }
+        action: { type: string, minLength: 1, description: "For example scan, export, compare" }
+        pages: { type: integer, minimum: 0 }
+    AuthorizeResult:
+      type: object
+      required: [allow]
+      properties:
+        allow: { type: boolean }
+        reason: { type: [string, "null"], description: "Required when allow is false: a code such as trial_exhausted" }
+        limits:
+          type: object
+          description: "For example max_pages, max_rows, watermark; the core passes them to the other modules"
+      if:
+        properties: { allow: { const: false } }
+      then:
+        required: [reason]
+        properties:
+          reason: { type: string, minLength: 1 }
+    UsageRequest:
+      type: object
+      required: [caller, action, pages]
+      properties:
+        caller: { $ref: "#/components/schemas/Caller" }
+        action: { type: string, minLength: 1 }
+        pages: { type: integer, minimum: 0 }
+        job_id: { type: string }
+    UsageResult:
+      type: object
+      required: [ok]
+      properties:
+        ok: { const: true }

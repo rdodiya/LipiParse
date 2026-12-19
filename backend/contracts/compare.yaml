@@ -1,0 +1,77 @@
+openapi: 3.1.0
+info:
+  title: LipiParse compare module
+  version: ca-extract/1
+  description: |
+    Kind `compare` (Audit Ledger compare, PRD Task 15). Two parsed ledgers in, four lists out.
+    Rows are matched by date and amount: equal date and amount is `matched`; equal date with a different amount
+    (and no exact match) is `amount_differs`; the rest is `only_in_1` or `only_in_2`.
+x-kind: compare
+paths:
+  /compare:
+    post:
+      operationId: compare
+      summary: Compare two ledgers
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CompareRequest" }
+      responses:
+        "200":
+          description: Four lists and warnings
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CompareResult" }
+        "4XX":
+          description: "Errors: invalid_request (retryable false)"
+          content:
+            application/json:
+              schema: { $ref: "common.yaml#/components/schemas/Error" }
+components:
+  schemas:
+    LedgerRow:
+      type: object
+      required: [date, amount]
+      properties:
+        date: { type: string, pattern: "^\\d{4}-\\d{2}-\\d{2}$", description: ISO date }
+        amount: { type: number }
+        narration: { type: string }
+    Ledger:
+      type: object
+      required: [rows]
+      properties:
+        period:
+          type: object
+          required: [from, to]
+          properties:
+            from: { type: string, pattern: "^\\d{4}-\\d{2}-\\d{2}$" }
+            to: { type: string, pattern: "^\\d{4}-\\d{2}-\\d{2}$" }
+        rows: { type: array, items: { $ref: "#/components/schemas/LedgerRow" } }
+    CompareRequest:
+      type: object
+      required: [ledger_1, ledger_2]
+      properties:
+        ledger_1: { $ref: "#/components/schemas/Ledger" }
+        ledger_2: { $ref: "#/components/schemas/Ledger" }
+    Pair:
+      type: object
+      required: [ledger_1, ledger_2]
+      properties:
+        ledger_1: { $ref: "#/components/schemas/LedgerRow" }
+        ledger_2: { $ref: "#/components/schemas/LedgerRow" }
+    Warning:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string, description: "period_mismatch when the two periods differ" }
+        message: { type: string }
+    CompareResult:
+      type: object
+      required: [matched, only_in_1, only_in_2, amount_differs, warnings]
+      properties:
+        matched: { type: array, items: { $ref: "#/components/schemas/Pair" } }
+        only_in_1: { type: array, items: { $ref: "#/components/schemas/LedgerRow" } }
+        only_in_2: { type: array, items: { $ref: "#/components/schemas/LedgerRow" } }
+        amount_differs: { type: array, items: { $ref: "#/components/schemas/Pair" } }
+        warnings: { type: array, items: { $ref: "#/components/schemas/Warning" } }

@@ -1,0 +1,98 @@
+openapi: 3.1.0
+info:
+  title: LipiParse document module
+  version: ca-extract/1
+  description: Kind `document`. Turns OCR output into rows and checks them. Bank, GST and generic-table modules share this contract.
+x-kind: document
+paths:
+  /parse:
+    post:
+      operationId: parse
+      summary: OCR output in, structured rows out
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ParseRequest" }
+      responses:
+        "200":
+          description: Columns and rows
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ParseResult" }
+        "4XX":
+          description: "Errors: invalid_request, unsupported_document_type (retryable false)"
+          content:
+            application/json:
+              schema: { $ref: "common.yaml#/components/schemas/Error" }
+  /validate:
+    post:
+      operationId: validate
+      summary: Rows in, validation checks out (pass/fail, message, row)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ValidateRequest" }
+      responses:
+        "200":
+          description: Checks
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ValidateResult" }
+        "4XX":
+          description: Error
+          content:
+            application/json:
+              schema: { $ref: "common.yaml#/components/schemas/Error" }
+components:
+  schemas:
+    Column:
+      type: object
+      required: [field, header]
+      properties:
+        field: { type: string, minLength: 1 }
+        header: { type: string }
+    Row:
+      type: object
+      additionalProperties:
+        type: [string, number, "null"]
+      description: Keys are `Column.field`
+    ParseRequest:
+      type: object
+      required: [ocr, document_type]
+      properties:
+        ocr:
+          type: object
+          required: [pages]
+          description: The `ocr` module's ExtractResult
+          properties:
+            pages: { type: array }
+        document_type: { type: string, description: "One of the manifest capabilities" }
+    ParseResult:
+      type: object
+      required: [columns, rows]
+      properties:
+        columns: { type: array, items: { $ref: "#/components/schemas/Column" } }
+        rows: { type: array, items: { $ref: "#/components/schemas/Row" } }
+    ValidateRequest:
+      type: object
+      required: [columns, rows]
+      properties:
+        columns: { type: array, items: { $ref: "#/components/schemas/Column" } }
+        rows: { type: array, items: { $ref: "#/components/schemas/Row" } }
+        document_type: { type: string }
+    Check:
+      type: object
+      required: [id, ok, message]
+      properties:
+        id: { type: string, minLength: 1 }
+        ok: { type: boolean }
+        message: { type: string }
+        row: { type: integer, minimum: 0, description: "0-based row index the check refers to" }
+        field: { type: string }
+    ValidateResult:
+      type: object
+      required: [checks]
+      properties:
+        checks: { type: array, items: { $ref: "#/components/schemas/Check" } }

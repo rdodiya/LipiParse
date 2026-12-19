@@ -1,0 +1,52 @@
+openapi: 3.1.0
+info:
+  title: LipiParse export module
+  version: ca-extract/1
+  description: Kind `export`. Rows in, file bytes out. Watermark and row limits arrive as options; the policy module decides their values.
+x-kind: export
+paths:
+  /render:
+    post:
+      operationId: render
+      summary: Structured rows in, file bytes out
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RenderRequest" }
+      responses:
+        "200":
+          description: "The file. Content type: xlsx application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, csv text/csv, md text/markdown"
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "4XX":
+          description: "Errors: invalid_request, unsupported_format (retryable false)"
+          content:
+            application/json:
+              schema: { $ref: "common.yaml#/components/schemas/Error" }
+components:
+  schemas:
+    RenderRequest:
+      type: object
+      required: [rows, columns, format]
+      properties:
+        columns:
+          type: array
+          items:
+            type: object
+            required: [field, header]
+            properties:
+              field: { type: string, minLength: 1 }
+              header: { type: string }
+        rows:
+          type: array
+          items:
+            type: object
+            additionalProperties: { type: [string, number, "null"] }
+        format: { type: string, description: "xlsx, csv or md; manifest capabilities lists them. A module may add more (later tally)" }
+        options:
+          type: object
+          properties:
+            watermark: { type: string, description: "Text to stamp on the output when present" }
+            max_rows: { type: integer, minimum: 0, description: "Output at most this many data rows" }
