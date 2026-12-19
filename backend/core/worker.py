@@ -1,0 +1,81 @@
+"""The worker: one process, one job at a time, tenants served round-robin (`Store.claim_next_job`).
+
+Run from backend/:  python -m core.worker       (same `core.env` / environment as the core)
+A failed job never stops the worker; the uploaded file is never deleted by a failure.
+"""
+import logging
+import time
+from pathlib import Path
+
+from .config import load_config
+from .pipeline import PipelineError, Step, run_pipeline
+from .registry import Registry, load_registry
+from .store import Job, Store
+
+log = logging.getLogger("core.worker")
+
+
+def build_steps(registry: Registry, names: list[str]) -> list[Step]:
+    """Resolve the pipeline's module names against a fresh registry check; a missing or broken module fails early."""
+    registry.check()
+    steps = []
+    for name in names:
+        try:
+            url = registry.url(name)
+        except LookupError as e:
+            raise PipelineError("module_refused", f"The {name} module is not accepted by this core: {e}")
+        status = registry.statuses.get(name)
+        if url is None or status is None:
+            raise PipelineError("pipeline_misconfigured", f"The {name} module is not configured.")
+        if status.status == "down":
+            raise PipelineError("module_unavailable", f"The {name} module is not reachable. Try again later.")
+        steps.append(Step(name, status.kind or "", url))
+    return steps
+
+
+def process(store: Store, registry: Registry, job: Job, **options) -> None:
+    # ponytail: uploads carry no document type yet, so every job uses the first pipeline in modules.yaml.
+    doc_type, names = next(iter(registry.pipelines.items()), (None, None))
+    try:
+        if not names:
+            raise PipelineError("pipeline_misconfigured", "No pipeline is configured.")
+        data = store.read_file(job.client_id, job.id)
+        if data is None:
+            raise PipelineError("file_missing", "The uploaded file is no longer stored.")
+        result = run_pipeline(job, build_steps(registry, names), data, document_type=doc_type, **options)
+        store.save_result(job.client_id, job.id, result)
+        store.finish_job(job.id, "done")
+    except PipelineError as e:
+        store.finish_job(job.id, "failed", e.code, e.message)
+    except Exception as e:  # a bug must not stop the queue; log the type only, the message could hold content
+        log.error("job %s crashed: %s", job.id, type(e).__name__)
+        store.finish_job(job.id, "failed", "internal_error", "Something went wrong while reading this file.")
+    log.info("job %s finished", job.id)
+
+
+def run_once(store: Store, registry: Registry, **options) -> bool:
+    """Take the next queued job and run it to done or failed. False when the queue is empty.
+    `options` go to run_pipeline (attempts, backoff, sleep, timeout)."""
+    job = store.claim_next_job()
+    if job is None:
+        return False
+    process(store, registry, job, **options)
+    return True
+
+
+def main(poll_seconds: float = 2.0) -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
+    config = load_config()
+    store = Store(str(Path(config.data_dir) / "core.db"), str(Path(config.data_dir) / "files"))
+    registry = load_registry(config.modules_file)
+    log.info("worker started")
+    try:
+        while True:
+            if not run_once(store, registry):
+                time.sleep(poll_seconds)
+    except KeyboardInterrupt:
+        log.info("worker stopped")
+
+
+if __name__ == "__main__":
+    main()

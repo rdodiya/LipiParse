@@ -2,6 +2,7 @@
 
 The one deliberate exception is `claim_next_job`: the worker serves all tenants, round-robin.
 """
+import json
 import re
 import sqlite3
 import uuid
@@ -9,6 +10,8 @@ from contextlib import closing, contextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
+
+from .results import JobResult
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS jobs (
@@ -26,6 +29,13 @@ CREATE TABLE IF NOT EXISTS jobs (
 );
 CREATE INDEX IF NOT EXISTS jobs_by_client ON jobs (client_id, seq);
 CREATE INDEX IF NOT EXISTS jobs_by_status ON jobs (status, seq);
+CREATE TABLE IF NOT EXISTS results (
+    job_id TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    body TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (job_id, revision)
+);
 CREATE TABLE IF NOT EXISTS queue_turns (client_id TEXT PRIMARY KEY, turn INTEGER NOT NULL);
 """
 
@@ -105,6 +115,8 @@ class Store:
         with self._db() as db:
             deleted = db.execute("DELETE FROM jobs WHERE client_id = ? AND id = ?", (client_id, job_id)).rowcount
         if deleted:
+            with self._db() as db:
+                db.execute("DELETE FROM results WHERE job_id = ?", (job_id,))
             self._file(client_id, job_id).unlink(missing_ok=True)
         return bool(deleted)
 
@@ -127,3 +139,31 @@ class Store:
                 db.execute("ROLLBACK")
                 raise
         return replace(Job.of(row), status="running") if row else None
+
+    def finish_job(self, job_id: str, status: str, error_code: str | None = None, error_message: str | None = None) -> None:
+        """Worker only (cross-tenant, like `claim_next_job`): mark a running job `done` or `failed`. The file stays."""
+        if status not in ("done", "failed"):
+            raise ValueError(f"cannot finish a job as {status!r}")
+        with self._db() as db:
+            db.execute("UPDATE jobs SET status = ?, error_code = ?, error_message = ? WHERE id = ?",
+                       (status, error_code, error_message, job_id))
+
+    def save_result(self, client_id: str, job_id: str, result: JobResult) -> None:
+        """Insert one revision. A revision that exists is never overwritten (sqlite3.IntegrityError)."""
+        if not self.get_job(client_id, job_id):
+            raise LookupError("no such job")
+        body = json.dumps({"columns": result.columns, "rows": result.rows, "checks": result.checks})
+        with self._db() as db:
+            db.execute("INSERT INTO results (job_id, revision, body, created_at) VALUES (?, ?, ?, ?)",
+                       (job_id, result.revision, body, datetime.now(timezone.utc).isoformat()))
+
+    def get_result(self, client_id: str, job_id: str, revision: int | None = None) -> JobResult | None:
+        """The given revision, or the latest; None when the job is not this tenant's or has no such revision."""
+        if not self.get_job(client_id, job_id):
+            return None
+        with self._db() as db:
+            row = db.execute("SELECT revision, body FROM results WHERE job_id = ? AND (? IS NULL OR revision = ?) "
+                             "ORDER BY revision DESC LIMIT 1", (job_id, revision, revision)).fetchone()
+        if not row:
+            return None
+        return JobResult(**json.loads(row["body"]), revision=row["revision"], edited_by_user=row["revision"] > 1)

@@ -93,6 +93,19 @@ def delete_job(job_id: str, who: Caller = Depends(caller), store: Store = Depend
     return Response(status_code=204)
 
 
+@router.get("/jobs/{job_id}/result")
+def get_result(job_id: str, revision: int | None = None, who: Caller = Depends(caller), store: Store = Depends(store_of)):
+    job = owned_job(job_id, who, store)
+    if job.status == "failed":
+        raise ApiError(409, "job_failed", job.error_message or "The job failed.")
+    if job.status != "done":
+        raise ApiError(409, "not_ready", "The job has not finished.", retryable=True)
+    result = store.get_result(who.client_id, job_id, revision)
+    if result is None:
+        raise ApiError(404, "not_found", "No such revision.")
+    return result.to_dict()
+
+
 @router.get("/jobs/{job_id}/file")
 def get_file(job_id: str, who: Caller = Depends(caller), store: Store = Depends(store_of)):
     job = owned_job(job_id, who, store)

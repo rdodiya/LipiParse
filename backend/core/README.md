@@ -10,6 +10,9 @@ types or business rules and never imports `modules/`; it reaches modules over HT
 | `app.py` | `create_app(config=None) -> FastAPI`: error shape, CORS, `/public-config`, `/status`, mounts the job routes |
 | `jobs.py` | `/jobs` routes (thin), `ApiError`, the `caller` auth dependency, `public_job()` (the JSON the frontend reads) |
 | `store.py` | `Store` and `Job`: the only code that touches SQLite and the tenant file folders; every tenant query takes `client_id` |
+| `pipeline.py` | `run_pipeline(job, steps, data) -> JobResult`: runs the steps over HTTP, retries only `retryable` errors |
+| `worker.py` | `run_once(store, registry)` and the `python -m core.worker` loop: one job at a time |
+| `results.py` | `JobResult`: `{revision, edited_by_user, columns, rows, checks}` (what `GET /jobs/{id}/result` returns) |
 | `registry.py` | `load_registry(path) -> Registry`, `Registry.check() -> dict[str, ModuleStatus]`, `Registry.url(name)` |
 | `policy_client.py` | `PolicyClient.authorize(...) -> Decision`: allow when no `policy` module is configured |
 | `config.py` | `Config`, `load_config()`: reads `core.env`, then the environment |
@@ -49,7 +52,7 @@ modules:                                  # name -> base URL; names are free, th
   document.bank: http://127.0.0.1:8102
   export: http://127.0.0.1:8104
   policy: http://127.0.0.1:8105           # optional; absent means every action is allowed
-pipelines:                                # used from B3: document type -> steps in order
+pipelines:                                # document type -> steps in order (the worker uses the first one for now)
   bank_statement: [ocr, document.bank, export]
 ```
 
@@ -71,12 +74,42 @@ Errors are always `{code, message, retryable}`.
 | `GET /jobs/{id}` | Bearer | `{id, status, name, party_id, created_at, edited_by_user, error?}`; another tenant's job is `404` |
 | `DELETE /jobs/{id}` | Bearer | `204`; removes the row and the file; another tenant's job is `404` |
 | `GET /jobs/{id}/file` | Bearer | The original upload as an attachment |
+| `GET /jobs/{id}/result?revision=` | Bearer | `JobResult` of the latest (or the given) revision. `409 not_ready` (retryable) while `queued`/`running`, `409 job_failed` with the job's message when failed, `404` for another tenant's job or an unknown revision |
 
-Job status: `queued`, `running`, `done`, `failed`. Nothing runs a job yet; the worker (B3) takes jobs with
-`Store.claim_next_job()`, which serves tenants round-robin (the tenant served longest ago goes next).
+Job status: `queued`, `running`, `done`, `failed`. The worker takes jobs with `Store.claim_next_job()`, which serves
+tenants round-robin (the tenant served longest ago goes next), and ends each with `Store.finish_job()`.
+
+## Pipeline and worker
+
+Run the worker as its own process next to the core, from `backend/`, with the same `core.env` and `DATA_DIR`:
+
+```
+python -m core.worker
+```
+
+For each job the worker re-checks the registry, then runs the pipeline's steps in order:
+
+| Step kind | Call | Output |
+|---|---|---|
+| `ocr` | `POST /extract` with the file bytes | pages with blocks |
+| `document` | `POST /parse` then `POST /validate` | `columns`, `rows`, `checks` |
+| `export` | none: rendered on demand from the latest revision (B6) | |
+
+The result is saved as revision 1 (`Store.save_result`; an existing revision is never overwritten) and the job becomes
+`done`. A pipeline without a `document` step fails with `pipeline_misconfigured`.
+
+- **Retries:** only errors whose body has `retryable: true` are retried: 3 attempts, pauses of `backoff`, `2*backoff`
+  seconds (default 0.5). Any other error fails the job at once with the module's own `code` and `message`.
+- **Module down, slow or unreadable:** the job fails (`module_unavailable`, `module_timeout`, `module_error`,
+  `module_refused`) with a message naming the module. The uploaded file is never touched, so nothing is lost.
+- **A crash inside the worker** fails that one job (`internal_error`, generic message) and the loop carries on.
+- **Logs** carry job ids, codes and exception types, never document content or module messages.
+- The pipeline used is the first one in `modules.yaml`: uploads carry no document type yet.
+- `run_once(store, registry, sleep=..., backoff=..., attempts=..., timeout=...)` runs a single job and returns `False`
+  when the queue is empty; tests call it directly.
 
 ## Test
 
 ```
-python -m pytest tests/test_tenancy.py -q
+python -m pytest tests/test_tenancy.py tests/test_pipeline.py -q
 ```
