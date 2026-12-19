@@ -133,6 +133,21 @@ main { padding: var(--s8); max-width: 1480px; width: 100%; flex: 1; }
 }
 .service-down h2 { color: var(--fail-ink); }
 
+/* ---- login: two flat ruled panes, as in the prototype ---- */
+.small { font-size: 13px; }
+.strong { font-weight: 500; }
+.wall { display: grid; gap: var(--gap); }
+.pane { background: var(--surface); border: 1px solid var(--line2); padding: var(--s6); min-width: 0; }
+.narrow { max-width: 880px; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); margin-top: var(--s12); }
+.login-pane { display: flex; flex-direction: column; gap: var(--s4); align-items: flex-start; padding: var(--s10); }
+.login-aside { display: flex; flex-direction: column; gap: var(--s2); justify-content: flex-end; }
+@media (max-width: 720px) { .narrow { grid-template-columns: minmax(0, 1fr); } .login-pane { padding: var(--s6) var(--s5); } }
+
+/* ---- workspace account line ---- */
+.account { display: flex; justify-content: flex-end; align-items: baseline; gap: var(--s2); margin-bottom: var(--s4); }
+.link-quiet { font: inherit; color: var(--ink2); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; }
+.link-quiet:hover { color: var(--ink); }
+
 @media (forced-colors: active) { .brand-mark::after { border-color: CanvasText; } }
 
 /* Reduced motion: no transitions, no smooth scroll. State is carried by marks and text. */

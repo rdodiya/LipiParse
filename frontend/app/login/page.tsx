@@ -1,0 +1,69 @@
+'use client';
+
+import { useRouter, useSearchParams } from 'next/navigation';
+import { Suspense, useEffect, useState } from 'react';
+import GoogleSignIn from '@/components/GoogleSignIn';
+import { safeNext, useAuth } from '@/lib/auth';
+import { RequireConfig, useConfig } from '@/lib/configContext';
+
+function SignInOptions() {
+  const config = useConfig();
+  const { signIn } = useAuth();
+  const [gsiFailed, setGsiFailed] = useState(false);
+  if (!config) return null; // RequireConfig guarantees it; narrows the type
+  if (!config.googleClientId && !config.devLogin) {
+    return <p className="muted">Sign-in is not set up on this server yet.</p>;
+  }
+  return (
+    <>
+      {config.googleClientId && (
+        <GoogleSignIn clientId={config.googleClientId} onCredential={signIn} onError={() => setGsiFailed(true)} />
+      )}
+      {gsiFailed && (
+        <p role="alert" className="muted small">Google sign-in could not be loaded. Check your connection and reload the page.</p>
+      )}
+      {config.devLogin && (
+        <button type="button" className="btn btn-primary btn-lg" onClick={() => signIn('dev-token')}>
+          Continue as dev user
+        </button>
+      )}
+    </>
+  );
+}
+
+function Login() {
+  const router = useRouter();
+  const next = safeNext(useSearchParams().get('next')) ?? '/workspace/';
+  const { ready, token } = useAuth();
+  // Covers both a fresh sign-in and arriving here already signed in.
+  useEffect(() => {
+    if (ready && token) router.replace(next);
+  }, [ready, token, next, router]);
+
+  return (
+    <div className="narrow wall">
+      <div className="pane login-pane">
+        <h1>Sign in</h1>
+        <p className="muted">Use your Google account. The free trial includes 2 scans of up to 3 pages each.</p>
+        <RequireConfig>
+          <SignInOptions />
+        </RequireConfig>
+      </div>
+      <div className="pane login-aside">
+        <p className="strong">What we keep</p>
+        <p className="muted">
+          Your Google email, and the files and results of your jobs for 30 days. You can delete any job at once from History.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+export default function LoginPage() {
+  // useSearchParams needs a Suspense boundary in a static export.
+  return (
+    <Suspense>
+      <Login />
+    </Suspense>
+  );
+}
