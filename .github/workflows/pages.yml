@@ -22,7 +22,13 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
+      # actions/checkout cannot fetch from a SHA-256 repository (this repo uses SHA-256
+      # object ids), so clone with plain git, which detects the hash format itself.
+      - name: Check out (plain git, SHA-256 repo)
+        working-directory: .
+        run: |
+          git clone "https://github.com/${GITHUB_REPOSITORY}.git" .
+          git checkout --detach "${GITHUB_SHA}"
       - uses: actions/setup-node@v4
         with:
           node-version: 'lts/*'
