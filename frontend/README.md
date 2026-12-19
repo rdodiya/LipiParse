@@ -22,8 +22,9 @@ app/                    routes
   workspace/job/        job page: split view and export (one static route, id comes from ?id=)
   workspace/history/    history table, search, party filter
   workspace/settings/   keep-history switch, Google Drive
+  workspace/templates/, compare/, plans/   optional screens, shown only when public-config.screens lists them
 content/                markdown pages with front matter (title, description, optional cta and ctaHref)
-components/             LandingDemo, Markdown, PublicOnly, UploadBox, PartyPicker, PasswordPrompt, JobStatus, RecentJobs, FilePreview, ResultEditor, ResultGrid, ChecksPanel, Mark, ServiceDown, GoogleSignIn, HeaderControls
+components/             RequireScreen, SaveTemplate, LandingDemo, Markdown, PublicOnly, UploadBox, PartyPicker, PasswordPrompt, JobStatus, RecentJobs, FilePreview, ResultEditor, ResultGrid, ChecksPanel, Mark, ServiceDown, GoogleSignIn, HeaderControls
 lib/
   content.ts            allPages, getPage: read content/**/*.md at build time (gray-matter); a missing title or description fails the build
   site.ts               SITE_ORIGIN, BASE_PATH, absUrl, PUBLIC_NAV (canonical, Open Graph and sitemap URLs)
@@ -97,6 +98,7 @@ Open http://localhost:3000/login/ and choose "Continue as dev user" (the mock se
 - A job reaches `done` on its third status check or after 3 seconds.
 - A file name containing `locked` asks for a password; the right one is `secret` (a wrong one gets `password_wrong`).
 - A file name containing `fail` ends as a failed job.
+- `npm run mock -- --screens upload,history` sets `public-config.screens` (default: all six); `--plans none` leaves `plans` out. Names containing `other` or `may` give the compare screen ledgers that differ (see Templates, compare and plans below). The plan prices in the mock are sample numbers, not real prices.
 
 `public/config.json` points at `http://localhost:8000`, so no other setup is needed.
 
@@ -144,6 +146,17 @@ Compose with `const editor = useResultEditor(jobId)` (`lib/useResultEditor.ts`) 
 - **Search**: the box debounces 300 ms, then one `GET /search?q=`. Hits show job name, party, row and the matched snippet with the word marked, and open the job. With a party chosen only that party's hits show. Empty and failed searches say what happened and what to do.
 - **Settings** (`/workspace/settings/`): `GET /me/settings` gives `{keep_history, drive_connected?}`. Turning keep history off opens the warning (kept 7 days, then deleted and not recoverable, switch back on within 7 days to cancel) and sends `PUT /me/settings {keep_history: false}` only after "Turn history off". Turning it on sends the PUT at once. The page also says files are kept 30 days and are not encrypted at rest.
 - **Google Drive** is shown only as far as the service offers it. `public-config` must include `"drive": true`; otherwise Settings says it is not available yet, and History has no Drive column. When it is on: Connect (`POST /me/drive/connect`), Disconnect (`DELETE /me/drive`), a Drive column with `drive_status` (`pending|done|failed`) per job, and Retry on a failed one (`POST /jobs/{id}/drive/retry`). The mock core has no Drive, so none of this can be tried there; the Drive status and retry endpoint names are the frontend's assumption until the core defines them.
+
+## Templates, compare and plans
+
+These three screens are optional. `<RequireScreen name>` (`components/RequireScreen.tsx`) renders a page only when `public-config.screens` lists it; the sidebar links (Templates, Compare ledgers, Plans) follow the same list. Visiting a disabled one shows "This screen is not available on this service" with a link to Upload. The core screens (upload, history, settings) are not gated.
+
+The PRD names no endpoints for these, so the frontend assumed the shapes below. The mock core implements them; the core must match, or these names change here first.
+
+- **Templates** (`/workspace/templates/`): `GET /templates?party_id=` lists the party's templates (without `party_id`, those saved with no party), `POST /templates {name, party_id, mapping}` saves one (`mapping` is column field to header, taken from the job's columns), `DELETE /templates/{id}` (the page asks first). The page also filters by party in the browser. "Save as template" sits under the export buttons on the job page when `templates` is listed. Applying a template to a new job is the service's work.
+- **Compare** (`/workspace/compare/`): pick two finished jobs from `GET /jobs`, then `POST /compare {job_id_1, job_id_2}` returns `{matched, only_in_1, only_in_2, amount_differs, period_mismatch?}`. Entries are `{date, narration, amount}`; `amount_differs` entries are `{date, narration, amount_1, amount_2}`. Four labelled groups with counts, a ruled table each (amounts right-aligned, Indian grouping), a tick on Matched and a cross on Amount differs, "None in this group" for an empty one, and a bordered warning when `period_mismatch` is true.
+- **Plans** (`/workspace/plans/`): prices come only from `public-config.plans`: `{currency?: "INR", packs?: [{id, pages, price}], annual?: {price}}`. With none, the page says "Plans and prices are not available yet." Trial pages left come from `GET /me/plan` as `{trial_pages_left?: number}`. There is no buy button yet (payment is a later step); the page says buying online is not open.
+- **`trial_exhausted`**: the upload box adds a "See plans" link to that error when the plans screen is on (`PlansLink`).
 
 ## Deploy
 

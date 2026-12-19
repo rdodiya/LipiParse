@@ -3,6 +3,7 @@
 import { useId, useState, type DragEvent } from 'react';
 import Mark from '@/components/Mark';
 import PasswordPrompt from '@/components/PasswordPrompt';
+import { PlansLink } from '@/components/RequireScreen';
 import { ApiError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import type { AppConfig } from '@/lib/config';
@@ -50,7 +51,7 @@ export default function UploadBox({
   onStarted: (job: Job) => void;
 }) {
   const { api } = useAuth();
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ text: string; trial?: boolean } | null>(null);
   const [locked, setLocked] = useState<{ file: File; wrong: boolean } | null>(null); // the file waits; the password never does
   const [busy, setBusy] = useState(false);
   const [over, setOver] = useState(false);
@@ -73,7 +74,7 @@ export default function UploadBox({
       } else {
         setLocked(null);
         const msg = e instanceof Error ? e.message : 'The upload failed.';
-        setNotice(e instanceof ApiError && e.retryable ? `${msg} Try again in a moment.` : msg);
+        setNotice({ text: e instanceof ApiError && e.retryable ? `${msg} Try again in a moment.` : msg, trial: e instanceof ApiError && e.code === 'trial_exhausted' });
       }
     } finally {
       setBusy(false);
@@ -83,10 +84,10 @@ export default function UploadBox({
   function choose(files: FileList | File[] | null | undefined) {
     const list = files ? Array.from(files) : [];
     if (list.length === 0) return;
-    if (list.length > 1) return setNotice('Upload one file at a time. Choose the file you want to read first.');
+    if (list.length > 1) return setNotice({ text: 'Upload one file at a time. Choose the file you want to read first.' });
     const file = list[0];
     const check = validateUpload(file, limits);
-    if (!check.ok) return setNotice(uploadMessage(check.reason, file, limits));
+    if (!check.ok) return setNotice({ text: uploadMessage(check.reason, file, limits) });
     setLocked(null);
     void send(file);
   }
@@ -124,7 +125,7 @@ export default function UploadBox({
       </label>
       <div id={msgId}>
         {busy && <p className="muted small" role="status">Uploading</p>}
-        {notice && <p className="msg-fail small" role="alert"><Mark kind="fail" />{notice}</p>}
+        {notice && <p className="msg-fail small" role="alert"><Mark kind="fail" />{notice.text}{notice.trial && <PlansLink />}</p>}
       </div>
       {locked && (
         <PasswordPrompt

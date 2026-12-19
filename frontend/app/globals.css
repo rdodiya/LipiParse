@@ -286,8 +286,8 @@ table.plain { border-collapse: collapse; width: 100%; }
   .unsaved-pill, .status-line { opacity: 0; transform: translateY(4px); }
   .revs li { opacity: 0; transform: translateY(8px); }
 }
-.conflict { display: flex; flex-direction: column; gap: var(--s2); padding: var(--s4); background: var(--surface); border: 1px solid var(--warn-ink); border-radius: var(--r); }
-.conflict .strong { color: var(--warn-ink); }
+.conflict, .warn { display: flex; flex-direction: column; gap: var(--s2); padding: var(--s4); background: var(--surface); border: 1px solid var(--warn-ink); border-radius: var(--r); }
+.conflict .strong, .warn .strong { color: var(--warn-ink); }
 .result-msg { display: flex; flex-direction: column; gap: var(--s3); align-items: flex-start; }
 .data-pane { display: flex; flex-direction: column; gap: var(--s4); }
 .toolbar { display: flex; justify-content: space-between; gap: var(--s3); flex-wrap: wrap; align-items: center; }
@@ -382,6 +382,10 @@ button.chk-btn:hover { background: var(--surface2); }
 .hits p { margin-top: var(--s1); overflow-wrap: anywhere; }
 /* The matched word: weight and underline as well as tint, so it does not rest on colour alone. */
 .hits mark { background: var(--row-sel); color: inherit; font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
+/* ---- ledger compare: four ruled groups; figures right-aligned in tabular numerals ---- */
+.lead-note { max-width: 62ch; margin: calc(var(--s3) * -1) 0 var(--s6); color: var(--ink2); }
+.compare { display: grid; gap: var(--gap); margin-top: var(--s6); }
+.plain .num { text-align: right; font-variant-numeric: tabular-nums; }
 .settings-wall { display: grid; gap: var(--gap); max-width: 720px; }
 .settings-wall .pane { display: grid; gap: var(--s3); justify-items: start; }
 .pane-h { font-size: 1.125rem; line-height: 1.55; letter-spacing: 0; }

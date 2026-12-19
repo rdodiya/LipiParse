@@ -10,7 +10,15 @@ export interface AppConfig {
   screens: string[];
   /** True when the service can save to the user's Google Drive. Absent means Drive is not offered. */
   drive?: boolean;
-  plans?: unknown;
+  /** Prices and pack sizes, set by the service. The site holds none of its own. Absent means no plans are offered yet. */
+  plans?: Plans;
+}
+
+export interface Plans {
+  /** ISO 4217 code, default INR. */
+  currency?: string;
+  packs?: { id: string; pages: number; price: number }[];
+  annual?: { price: number };
 }
 
 const unreachable = () => new ApiError('service_unreachable', 'The service could not be reached.', true, 0);

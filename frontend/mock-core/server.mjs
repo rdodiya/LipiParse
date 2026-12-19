@@ -1,5 +1,5 @@
 // Stand-in for the LipiParse core API, for frontend development, tests and Playwright. Node `http` only, in-memory.
-// Usage: node mock-core/server.mjs --port 8000 --origin http://localhost:3000
+// Usage: node mock-core/server.mjs --port 8000 --origin http://localhost:3000 [--screens upload,history,templates] [--plans none]
 // Dev conventions: token `dev-token`; a file whose name contains "locked" needs password `secret`;
 // a file whose name contains "fail" ends in a failed job.
 import { createServer } from 'node:http';
@@ -82,12 +82,48 @@ function parseMultipart(buf, contentType) {
   return out;
 }
 
+// Sample values for developing the plans screen only. They are not real prices: none are set (PRODUCT.md).
+const SAMPLE_PLANS = { currency: 'INR', packs: [{ id: 'pack-s', pages: 100, price: 100 }, { id: 'pack-m', pages: 500, price: 400 }], annual: { price: 1000 } };
+const ALL_SCREENS = ['upload', 'history', 'settings', 'templates', 'compare', 'plans'];
+
+/** A job's rows as a ledger: signed amount (credit minus debit) per entry. */
+const ledgerOf = (job) => {
+  let rows = latest(job).rows.map((r) => ({ date: r.date, narration: r.narration, amount: (Number(r.credit) || 0) - (Number(r.debit) || 0) }));
+  // Mock conventions: a name with "other" differs from the sample in all three ways; one with "may" is a May ledger.
+  if (job.name.includes('other')) {
+    rows = rows.slice(0, -1).map((r) => (r.narration === 'GST payment, CGST' ? { ...r, amount: -9540 } : r));
+    rows.push({ date: '28 Apr', narration: 'Bank charges', amount: -118 });
+  }
+  return job.name.includes('may') ? rows.map((r) => ({ ...r, date: r.date.replace('Apr', 'May') })) : rows;
+};
+const latest = (job) => job.revisions[job.revisions.length - 1];
+
+/** Matches by date and narration; the same entry with the same amount is matched, with another amount it differs. */
+function compareLedgers(l1, l2) {
+  const out = { matched: [], only_in_1: [], only_in_2: [], amount_differs: [] };
+  const rest = [...l2];
+  for (const a of l1) {
+    const i = rest.findIndex((b) => b.date === a.date && b.narration === a.narration);
+    if (i === -1) out.only_in_1.push(a);
+    else {
+      const [b] = rest.splice(i, 1);
+      if (a.amount === b.amount) out.matched.push(a);
+      else out.amount_differs.push({ date: a.date, narration: a.narration, amount_1: a.amount, amount_2: b.amount });
+    }
+  }
+  out.only_in_2 = rest;
+  const months = (l) => [...new Set(l.map((r) => r.date.split(' ')[1]))].sort().join();
+  return { ...out, period_mismatch: months(l1) !== months(l2) };
+}
+
 const MIME = { pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', csv: 'text/csv', md: 'text/markdown', txt: 'text/plain' };
 const ext = (name) => name.split('.').pop().toLowerCase();
 
-export function createMockCore({ origin }) {
+/** `screens` and `plans` are what public-config reports; pass `plans: null` for a service with no plan data. */
+export function createMockCore({ origin, screens = ALL_SCREENS, plans = SAMPLE_PLANS }) {
   const jobs = new Map(); // id -> job
   const parties = [];
+  const templates = [];
   const settings = { keep_history: true };
   let seq = 100;
 
@@ -104,7 +140,6 @@ export function createMockCore({ origin }) {
     return { id, status, name, party_id, created_at: new Date(created).toISOString(), edited_by_user: revisions.length > 1, ...(status === 'failed' && { error }) };
   };
 
-  const latest = (job) => job.revisions[job.revisions.length - 1];
   const resultOf = (job, rev) => {
     const r = job.revisions[rev - 1];
     return { revision: rev, edited_by_user: rev > 1, columns: COLUMNS, rows: r.rows, checks: runChecks(r.rows) };
@@ -138,7 +173,8 @@ export function createMockCore({ origin }) {
           devLogin: true,
           documentTypes: ['bank_statement', 'invoice'],
           limits: { maxPages: 3, maxFileMb: 10 },
-          screens: ['upload', 'history', 'settings'],
+          screens,
+          ...(plans && { plans }),
         });
       }
 
@@ -160,6 +196,36 @@ export function createMockCore({ origin }) {
       if (req.method === 'PUT' && path === '/me/settings') {
         Object.assign(settings, JSON.parse((await readBody(req)).toString() || '{}'));
         return send(res, 200, settings);
+      }
+
+      if (req.method === 'GET' && path === '/me/plan') return send(res, 200, { trial_pages_left: 6 });
+
+      // Templates are scoped by party: GET /templates?party_id=p1 lists p1's; without party_id, those saved with no party.
+      if (path === '/templates') {
+        if (req.method === 'GET') return send(res, 200, templates.filter((t) => (t.party_id ?? null) === (q.get('party_id') ?? null)));
+        if (req.method === 'POST') {
+          const { name, party_id, mapping } = JSON.parse((await readBody(req)).toString() || '{}');
+          if (!name || !mapping || typeof mapping !== 'object') return fail(res, 422, 'invalid', 'A template needs a name and a column mapping.');
+          const template = { id: `t${templates.length + 1}`, name, party_id: party_id ?? null, mapping };
+          templates.push(template);
+          return send(res, 200, template);
+        }
+      }
+      const tm = /^\/templates\/([^/]+)$/.exec(path);
+      if (tm && req.method === 'DELETE') {
+        const i = templates.findIndex((t) => t.id === tm[1]);
+        if (i === -1) return fail(res, 404, 'not_found', 'No such template.');
+        templates.splice(i, 1);
+        return send(res, 204, '');
+      }
+
+      if (req.method === 'POST' && path === '/compare') {
+        const { job_id_1, job_id_2 } = JSON.parse((await readBody(req)).toString() || '{}');
+        if (job_id_1 === job_id_2) return fail(res, 422, 'invalid', 'Choose two different ledgers.');
+        const pair = [job_id_1, job_id_2].map((id) => jobs.get(id));
+        if (pair.some((j) => !j)) return fail(res, 404, 'not_found', 'No such job.');
+        if (pair.some((j) => publicJob(j).status !== 'done')) return fail(res, 409, 'not_ready', 'A job has not finished.', true);
+        return send(res, 200, compareLedgers(...pair.map(ledgerOf)));
       }
 
       if (req.method === 'GET' && path === '/search') {
@@ -271,5 +337,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   };
   const port = Number(arg('port', '8000'));
   const origin = arg('origin', 'http://localhost:3000');
-  createMockCore({ origin }).listen(port, () => console.log(`mock core on http://localhost:${port}, CORS origin ${origin}, token ${TOKEN}`));
+  const screens = arg('screens', '') ? arg('screens', '').split(',') : undefined; // e.g. --screens upload,history
+  const plans = arg('plans', '') === 'none' ? null : undefined; // --plans none: public-config has no plans
+  createMockCore({ origin, screens, plans }).listen(port, () => console.log(`mock core on http://localhost:${port}, CORS origin ${origin}, token ${TOKEN}`));
 }

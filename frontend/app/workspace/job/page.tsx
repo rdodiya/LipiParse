@@ -6,7 +6,9 @@ import { useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import FilePreview from '@/components/FilePreview';
 import JobStatus from '@/components/JobStatus';
+import { useScreen } from '@/components/RequireScreen';
 import ResultEditor from '@/components/ResultEditor';
+import SaveTemplate from '@/components/SaveTemplate';
 import { ApiError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { saveBlob } from '@/lib/download';
@@ -84,6 +86,7 @@ function DoneJob({ job }: { job: Job }) {
   const [mode, setMode] = useViewMode();
   const [selected, setSelected] = useState<number | null>(null);
   const [exporting, setExporting] = useState(false);
+  const templatesOn = useScreen('templates');
   const orig = useRef<HTMLDivElement>(null);
   const name = job.name ?? 'original';
 
@@ -150,7 +153,18 @@ function DoneJob({ job }: { job: Job }) {
         <div className="job-orig" ref={orig} hidden={mode === 'editor'}>
           <FilePreview jobId={job.id} fileName={name} />
         </div>
-        <ResultEditor editor={editor} onSelectRow={setSelected} footer={exportRow} />
+        <ResultEditor
+          editor={editor}
+          onSelectRow={setSelected}
+          footer={
+            <>
+              {exportRow}
+              {templatesOn && editor.result && (
+                <SaveTemplate partyId={job.party_id} partyName={party} columns={editor.result.columns} onSaved={editor.notify} />
+              )}
+            </>
+          }
+        />
       </div>
     </>
   );
