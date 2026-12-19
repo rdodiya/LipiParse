@@ -40,6 +40,7 @@ module folder deviates from this layout.
 |---|---|---|---|
 | `_template` | (ocr) | 8190 | example layout, `/health` and `/manifest` only |
 | `ocr_liteparse` | ocr | 8101 | LiteParse (PDF text layer + bundled Tesseract; OCRia-nano opt-in), en/hi/gu; see its `context.md` |
+| `doc_table` | document | 8102 | generic table: rebuilds rows and columns from OCR boxes, checks `empty_table`, `ragged_row`, `blank_row` |
 
 ### Add a module
 

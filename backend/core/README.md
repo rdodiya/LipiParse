@@ -49,10 +49,12 @@ at `http://localhost:8000`.
 ```yaml
 modules:                                  # name -> base URL; names are free, the kind comes from /manifest
   ocr: http://127.0.0.1:8101
-  document.bank: http://127.0.0.1:8102
+  document.table: http://127.0.0.1:8102   # modules/doc_table, document type `table`
+  document.bank: http://127.0.0.1:8103    # a later module
   export: http://127.0.0.1:8104
   policy: http://127.0.0.1:8105           # optional; absent means every action is allowed
 pipelines:                                # document type -> steps in order (the worker uses the first one for now)
+  table: [ocr, document.table, export]
   bank_statement: [ocr, document.bank, export]
 ```
 

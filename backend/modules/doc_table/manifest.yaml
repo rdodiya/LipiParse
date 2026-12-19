@@ -1,0 +1,6 @@
+# The module's identity. app.py serves this at GET /manifest; contract_version is fixed by contracts/.
+name: doc_table
+kind: document
+version: 0.1.0
+contract_version: ca-extract/1
+capabilities: [table]  # document types; `document_type` of /parse must be one of these
