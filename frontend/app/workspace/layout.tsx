@@ -1,28 +1,73 @@
 'use client';
 
+import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, type ReactNode } from 'react';
 import { useAuth } from '@/lib/auth';
 import { RequireConfig } from '@/lib/configContext';
+import { setCurrentJob, useCurrentJob } from '@/lib/currentJob';
+
+const icon = {
+  upload: 'M8 11V2.5M4.5 6L8 2.5 11.5 6M2.5 13.5h11',
+  file: 'M3.5 1.5h6l3 3v10h-9z M9.5 1.5v3h3',
+  search: 'M10.5 10.5L14 14M11.5 7a4.5 4.5 0 11-9 0 4.5 4.5 0 019 0z',
+};
+const Icon = ({ d }: { d: string }) => (
+  <svg className="i" viewBox="0 0 16 16" aria-hidden="true">
+    <path d={d} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
+
+const trim = (p: string) => p.replace(/\/+$/, '');
 
 /** Client-side guard (static export has no middleware). Sends signed-out users to login and back to the same page. */
 export default function WorkspaceLayout({ children }: { children: ReactNode }) {
   const { ready, token, user, signOut } = useAuth();
   const router = useRouter();
   const path = usePathname();
+  const currentJob = useCurrentJob();
 
   useEffect(() => {
     if (ready && !token) router.replace('/login?next=' + encodeURIComponent(path + window.location.search));
   }, [ready, token, path, router]);
 
+  // Opening a job (also by deep link or refresh) makes it the current one.
+  useEffect(() => {
+    const id = trim(path) === '/workspace/job' ? new URLSearchParams(window.location.search).get('id') : null;
+    if (token && id) setCurrentJob(id);
+  }, [token, path]);
+
   if (!ready || !token) return null; // nothing of the workspace renders for a signed-out visitor
+
+  const here = trim(path);
+  const item = (href: string, label: string, d: string, active: boolean) => (
+    <Link href={href} aria-current={active ? 'page' : undefined} className={active ? 'on' : undefined}>
+      <Icon d={d} />{label}
+    </Link>
+  );
+
   return (
-    <>
-      <p className="muted small account">
-        {user?.email}{' '}
-        <button type="button" className="link-quiet" onClick={signOut}>Sign out</button>
-      </p>
-      <RequireConfig>{children}</RequireConfig>
-    </>
+    <div className="shell">
+      <aside className="side" aria-label="Workspace">
+        <nav aria-label="Workspace">
+          {item('/workspace/', 'Upload', icon.upload, here === '/workspace')}
+          {currentJob ? (
+            item(`/workspace/job/?id=${encodeURIComponent(currentJob)}`, 'Current job', icon.file, here === '/workspace/job')
+          ) : (
+            <span className="nav-off" aria-disabled="true" title="Upload a file to start a job">
+              <Icon d={icon.file} />Current job
+            </span>
+          )}
+          {item('/workspace/history/', 'History and search', icon.search, here === '/workspace/history')}
+        </nav>
+        <p className="side-foot muted small">
+          {user?.email}{' '}
+          <button type="button" className="link-quiet" onClick={signOut}>Sign out</button>
+        </p>
+      </aside>
+      <div className="shell-main">
+        <RequireConfig>{children}</RequireConfig>
+      </div>
+    </div>
   );
 }

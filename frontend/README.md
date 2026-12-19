@@ -1,0 +1,84 @@
+# LipiParse frontend
+
+A static website for LipiParse: upload a PDF or scan, follow its status, and (in later tasks) preview the original beside the extracted data, edit and search it, and export. It is built with Next.js `output: 'export'` into plain files in `out/`, served from GitHub Pages. There is no Node server at runtime. The browser talks only to the core API, over HTTPS, with `Authorization: Bearer <token>` (no cookies).
+
+Today the app has: landing page, Google sign-in (and a dev login), a guarded workspace with a sidebar, the upload page (upload box, locked-PDF password prompt, live job status, recent jobs), and the runtime config and API client. The job page, history, settings and content pages are placeholders or not yet built (see `docs/superpowers/plans/2026-12-19-lipiparse-frontend.md`).
+
+## Stack
+
+Next.js (App Router, static export) with React and TypeScript, Tailwind CSS v4 (design tokens in `app/globals.css`, see `DESIGN.md`), TanStack Query for fetching and polling, Vitest with React Testing Library for tests, Playwright for end-to-end tests (script present, specs come with the job page task).
+
+## Folder map
+
+```
+app/                    routes
+  layout.tsx            html shell, header, <Providers>
+  providers.tsx         QueryClient, ConfigProvider, AuthProvider
+  page.tsx, login/      public pages
+  workspace/layout.tsx  client-side auth guard + sidebar shell (Upload, Current job, History and search)
+  workspace/page.tsx    upload + recent jobs
+  workspace/job/        job page (placeholder; one static route, id comes from ?id=)
+components/             UploadBox, PasswordPrompt, JobStatus, RecentJobs, Mark, ServiceDown, GoogleSignIn, HeaderControls
+lib/
+  config.ts             loadConfig, AppConfig
+  configContext.tsx     ConfigProvider, useConfig, RequireConfig
+  api.ts                createApi, ApiError
+  auth.tsx              AuthProvider, useAuth, safeNext
+  useJobPoll.ts         polls GET /jobs/{id} until done or failed
+  currentJob.ts         remembers the job id for the sidebar's "Current job"
+mock-core/server.mjs    in-memory stand-in for the core API (no dependencies)
+public/config.json      {"apiBase": "..."} only
+scripts/check-out.mjs   asserts the generated site in out/
+tests/                  Vitest specs (mock-core/server.test.mjs lives beside the mock)
+```
+
+## Scripts
+
+Run from `frontend/`.
+
+| Script | What it does |
+| --- | --- |
+| `npm run dev` | Next dev server on http://localhost:3000 |
+| `npm run build` | Static export into `out/` |
+| `npm test` | Vitest, all unit and component tests |
+| `npm run check:out` | Fails unless `out/` has `index.html`, `404.html`, `config.json`, `workspace/job/index.html`, `config.json` holds only `apiBase`, and no file contains `client_secret` |
+| `npm run mock` | Mock core on http://localhost:8000, CORS allowed for http://localhost:3000 |
+| `npm run e2e` | Playwright (no specs yet) |
+
+## Environment
+
+`NEXT_PUBLIC_BASE_PATH` is read at build time. Use `/LipiParse` for `github.io/<repo>`, leave it empty on a custom domain. It becomes Next's `basePath`, and `lib/configContext.tsx` uses it to fetch `config.json`. Because it is baked in at build, build with it set when you want to check a Pages build:
+
+```
+NEXT_PUBLIC_BASE_PATH=/LipiParse npm run build && npm run check:out
+```
+
+(On Windows shells without inline env, use `env NEXT_PUBLIC_BASE_PATH=/LipiParse npm run build`.)
+
+## Configuration: `config.json` and `/public-config`
+
+The site is built once and works for any client, so settings are read at runtime in two steps (`loadConfig`):
+
+1. `config.json` next to the site (`public/config.json`) holds only `{"apiBase": "<url of the core API>"}`. The file is public. It never holds secrets, keys or client names.
+2. `GET {apiBase}/public-config` returns everything else: `brand`, `documentTypes`, `limits` (`maxPages`, `maxFileMb`), `screens`, and optionally `googleClientId`, `devLogin`, `plans`.
+
+The two are merged into `AppConfig`. If either request fails the app shows a "Service unreachable" screen with a Retry button in the workspace and on the login page; public pages still render. Upload limits in the browser come from `limits.maxFileMb`: an oversize, empty or unsupported file is refused with a message before anything is sent. The page limit (`maxPages`) is enforced by the server.
+
+## Run it against the mock core
+
+```
+npm run mock        # terminal 1: mock core on :8000
+npm run dev         # terminal 2: site on :3000
+```
+
+Open http://localhost:3000/login/ and choose "Continue as dev user" (the mock sets `devLogin: true` and accepts the token `dev-token`). Mock conventions for trying the flows:
+
+- A job reaches `done` on its third status check or after 3 seconds.
+- A file name containing `locked` asks for a password; the right one is `secret` (a wrong one gets `password_wrong`).
+- A file name containing `fail` ends as a failed job.
+
+`public/config.json` points at `http://localhost:8000`, so no other setup is needed.
+
+## Deploy
+
+`.github/workflows/pages.yml` runs on every push to `main` that touches `frontend/**`: `npm ci`, `npm test`, `npm run build` (with `NEXT_PUBLIC_BASE_PATH=/<repo name>`), `npm run check:out`, then uploads `frontend/out` and deploys it with GitHub Pages. Pages must be set to the "GitHub Actions" source once in the repository settings. Before a real deploy, point `public/config.json` at the real API.

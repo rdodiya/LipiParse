@@ -143,8 +143,73 @@ main { padding: var(--s8); max-width: 1480px; width: 100%; flex: 1; }
 .login-aside { display: flex; flex-direction: column; gap: var(--s2); justify-content: flex-end; }
 @media (max-width: 720px) { .narrow { grid-template-columns: minmax(0, 1fr); } .login-pane { padding: var(--s6) var(--s5); } }
 
-/* ---- workspace account line ---- */
-.account { display: flex; justify-content: flex-end; align-items: baseline; gap: var(--s2); margin-bottom: var(--s4); }
+/* ---- workspace shell: 240px sidebar, 36px rows; a horizontal strip under 1100px ---- */
+.i { width: 16px; height: 16px; flex: none; }
+.i-lg { width: 32px; height: 32px; }
+.shell { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: var(--s8); align-items: start; }
+.shell-main { min-width: 0; }
+.side { display: flex; flex-direction: column; justify-content: space-between; gap: var(--s8); position: sticky; top: var(--s6); }
+.side nav { display: flex; flex-direction: column; gap: var(--s1); }
+.side nav a, .nav-off {
+  display: flex; align-items: center; gap: var(--s3); min-height: 36px; padding: 0 var(--s3);
+  text-decoration: none; color: var(--ink2); border-radius: var(--r);
+  transition: background-color var(--t-feedback) var(--ease), color var(--t-feedback) var(--ease);
+}
+.side nav a:hover { color: var(--ink); background: var(--surface2); }
+.side nav a.on { color: var(--ink); background: var(--surface2); font-weight: 500; }
+.nav-off { color: var(--ink3); cursor: default; }
+.side-foot { padding: 0 var(--s3); overflow-wrap: anywhere; }
+@media (max-width: 1100px) {
+  .shell { grid-template-columns: minmax(0, 1fr); gap: var(--s4); }
+  .side { position: static; flex-direction: row; align-items: center; gap: var(--s4); overflow-x: auto; padding-bottom: var(--s3); border-bottom: 1px solid var(--line2); }
+  .side nav { flex-direction: row; }
+  .side nav a, .nav-off { white-space: nowrap; }
+  .side-foot { white-space: nowrap; margin-left: auto; }
+}
+
+/* ---- page parts shared by workspace views ---- */
+.view-title { font-size: 1.75rem; line-height: 1.2; letter-spacing: -0.01em; font-weight: 500; margin-bottom: var(--s6); }
+.sub { margin: var(--s10) 0 var(--s4); font-size: 1.25rem; }
+.empty { padding: var(--s8) 0; color: var(--ink2); }
+.empty .btn { margin-top: var(--s3); }
+.cta-row { display: flex; gap: var(--s3); flex-wrap: wrap; align-items: center; }
+.btn-quiet { background: transparent; border-color: var(--line2); }
+.btn[disabled] { opacity: 0.5; cursor: not-allowed; }
+.field { display: flex; flex-direction: column; gap: var(--s1); font-size: 13px; color: var(--ink2); }
+.field input { font: inherit; font-size: 15px; min-height: 40px; padding: 0 var(--s3); background: var(--surface); color: var(--ink); border: 1px solid var(--line2); border-radius: var(--r); }
+table.plain { border-collapse: collapse; width: 100%; }
+.plain th, .plain td { text-align: left; padding: var(--s3) var(--s4); vertical-align: middle; border-top: 1px solid var(--line); }
+.plain thead th { font-weight: 500; color: var(--ink2); font-size: 13px; border-top: 0; border-bottom: 2px solid var(--line2); }
+
+/* marks: a tick for ok, a cross in a ring for fail; the text beside them says the same */
+.mk { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; flex: none; vertical-align: middle; margin-right: var(--s2); }
+.mk .i { width: 14px; height: 14px; }
+.mk-ok { color: var(--ok-ink); }
+.mk-fail { color: var(--fail-ink); border: 1.5px solid currentColor; border-radius: 50%; }
+.msg-fail { color: var(--fail-ink); }
+
+/* ---- upload ---- */
+.up-wall { display: grid; gap: var(--gap); max-width: 880px; }
+.drop {
+  position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
+  gap: var(--s2); min-height: 240px; padding: var(--s8); cursor: pointer; color: var(--ink2);
+  border: 1px dashed var(--line2); border-radius: var(--r);
+  transition: border-color var(--t-feedback) var(--ease), color var(--t-feedback) var(--ease), background-color var(--t-feedback) var(--ease);
+}
+.drop:hover, .drop:focus-within, .drop[data-over] { border-color: var(--ink); color: var(--ink); }
+.drop[data-over] { background: var(--surface2); }
+.drop input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.drop-title { font-size: 20px; font-weight: 500; color: var(--ink); }
+.drop-pane > div { margin-top: var(--s3); }
+.password-prompt { display: flex; flex-direction: column; gap: var(--s3); align-items: flex-start; margin-top: var(--s4); padding-top: var(--s4); border-top: 1px solid var(--line); max-width: 420px; }
+.password-prompt .field { width: 100%; }
+.job-status { display: flex; flex-direction: column; gap: var(--s2); }
+/* A running job: one 2px hairline sweeping once a second. It is only rendered while the job is running. */
+.sweep { position: relative; height: 2px; background: var(--line); overflow: hidden; }
+.sweep::after { content: ""; position: absolute; inset: 0 auto 0 0; width: 30%; background: var(--ink); animation: sweep 1s linear infinite; }
+@keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+@media (prefers-reduced-motion: reduce) { .sweep::after { width: 100%; } }
+
 .link-quiet { font: inherit; color: var(--ink2); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; }
 .link-quiet:hover { color: var(--ink); }
 
