@@ -65,6 +65,8 @@ CREATE VIRTUAL TABLE IF NOT EXISTS search_index USING fts5(
 # matched (or all) FTS rows; fine to a few hundred thousand rows, then add an external-content table keyed by job.
 
 SAFE_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+# A job and whether its latest result revision is an edit (revision 2 or later exists; revision 1 is the OCR output).
+JOB_COLUMNS = "jobs.*, EXISTS (SELECT 1 FROM results r WHERE r.job_id = jobs.id AND r.revision > 1) AS edited_by_user"
 
 
 @dataclass
@@ -80,10 +82,14 @@ class Job:
     error_message: str | None
     created_at: str
     max_pages: int | None = None  # from the policy's limits at upload; the worker fails a longer file (page_limit)
+    edited_by_user: bool = False  # the latest result revision is an edit (get_job and list_jobs only)
+
+    def __post_init__(self):
+        self.edited_by_user = bool(self.edited_by_user)  # SQLite's 0 or 1
 
     @classmethod
     def of(cls, row: sqlite3.Row) -> "Job":
-        return cls(**{k: row[k] for k in cls.__dataclass_fields__})
+        return cls(**{k: row[k] for k in cls.__dataclass_fields__ if k in row.keys()})
 
 
 class Store:
@@ -138,13 +144,13 @@ class Store:
 
     def get_job(self, client_id: str, job_id: str) -> Job | None:
         with self._db() as db:
-            row = db.execute("SELECT * FROM jobs WHERE client_id = ? AND id = ?", (client_id, job_id)).fetchone()
+            row = db.execute(f"SELECT {JOB_COLUMNS} FROM jobs WHERE client_id = ? AND id = ?", (client_id, job_id)).fetchone()
         return Job.of(row) if row else None
 
     def list_jobs(self, client_id: str, party_id: str | None = None) -> list[Job]:
         """Newest first; with party_id only that party's jobs."""
         with self._db() as db:
-            rows = db.execute("SELECT * FROM jobs WHERE client_id = ? AND (? IS NULL OR party_id = ?) "
+            rows = db.execute(f"SELECT {JOB_COLUMNS} FROM jobs WHERE client_id = ? AND (? IS NULL OR party_id = ?) "
                               "ORDER BY seq DESC", (client_id, party_id, party_id)).fetchall()
         return [Job.of(r) for r in rows]
 
@@ -202,9 +208,13 @@ class Store:
     def replace_search_rows(self, client_id: str, user_id: str, job_id: str, rows: list[tuple[int | None, str]]) -> None:
         """The job's search rows become `rows` [(row index or None for the job name, text)]."""
         with self._tx() as db:
-            db.execute("DELETE FROM search_index WHERE client_id = ? AND job_id = ?", (client_id, job_id))
-            db.executemany("INSERT INTO search_index (text, client_id, user_id, job_id, row) VALUES (?, ?, ?, ?, ?)",
-                           [(text, client_id, user_id, job_id, row) for row, text in rows])
+            self._replace_search_rows(db, client_id, user_id, job_id, rows)
+
+    @staticmethod
+    def _replace_search_rows(db, client_id: str, user_id: str, job_id: str, rows: list[tuple[int | None, str]]) -> None:
+        db.execute("DELETE FROM search_index WHERE client_id = ? AND job_id = ?", (client_id, job_id))
+        db.executemany("INSERT INTO search_index (text, client_id, user_id, job_id, row) VALUES (?, ?, ?, ?, ?)",
+                       [(text, client_id, user_id, job_id, row) for row, text in rows])
 
     def search(self, client_id: str, user_id: str, match: str, limit: int, offset: int) -> list[dict]:
         """Hits of an FTS5 `match` expression (bound, never formatted in), only this tenant's and this user's rows,
@@ -263,14 +273,21 @@ class Store:
             db.execute("UPDATE jobs SET status = ?, error_code = ?, error_message = ? WHERE id = ?",
                        (status, error_code, error_message, job_id))
 
-    def save_result(self, client_id: str, job_id: str, result: JobResult) -> None:
-        """Insert one revision. A revision that exists is never overwritten (sqlite3.IntegrityError)."""
-        if not self.get_job(client_id, job_id):
-            raise LookupError("no such job")
+    def save_result(self, client_id: str, job_id: str, result: JobResult,
+                    search_rows: list[tuple[int | None, str]] | None = None) -> None:
+        """Insert one revision. A revision that exists is never overwritten (sqlite3.IntegrityError): the primary key
+        is what lets exactly one of two saves on the same base win. With `search_rows` the job's search rows are
+        replaced in the same transaction, so an edit is never saved without its index, nor indexed without being saved.
+        LookupError when the job is not this tenant's (or was deleted meanwhile): nothing is written."""
         body = json.dumps({"columns": result.columns, "rows": result.rows, "checks": result.checks})
-        with self._db() as db:
+        with self._tx() as db:
+            job = db.execute("SELECT user_id FROM jobs WHERE client_id = ? AND id = ?", (client_id, job_id)).fetchone()
+            if not job:
+                raise LookupError("no such job")
             db.execute("INSERT INTO results (job_id, revision, body, created_at) VALUES (?, ?, ?, ?)",
                        (job_id, result.revision, body, datetime.now(timezone.utc).isoformat()))
+            if search_rows is not None:
+                self._replace_search_rows(db, client_id, job["user_id"], job_id, search_rows)
 
     def get_result(self, client_id: str, job_id: str, revision: int | None = None) -> JobResult | None:
         """The given revision, or the latest; None when the job is not this tenant's or has no such revision."""

@@ -16,6 +16,7 @@ from .jobs import ApiError, router as jobs_router
 from .policy_client import PolicyClient
 from .registry import load_registry
 from .routes_export import router as export_router
+from .routes_results import router as results_router
 from .search import router as search_router
 from .settings import router as settings_router
 from .store import Store
@@ -73,6 +74,7 @@ def create_app(config: Config | None = None) -> FastAPI:
         return {"core": "ok", "modules": {name: asdict(s) for name, s in registry.check().items()}}
 
     app.include_router(jobs_router)
+    app.include_router(results_router)
     app.include_router(export_router)
     app.include_router(settings_router)
     app.include_router(search_router)

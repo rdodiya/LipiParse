@@ -45,7 +45,7 @@ def store_of(request: Request) -> Store:
 def public_job(job: Job) -> dict:
     """The shape the frontend reads (frontend/mock-core/server.mjs publicJob)."""
     out = {"id": job.id, "status": job.status, "name": job.name, "party_id": job.party_id,
-           "created_at": job.created_at, "edited_by_user": False}  # revisions arrive in B9
+           "created_at": job.created_at, "edited_by_user": job.edited_by_user}
     if job.status == "failed":
         out["error"] = {"code": job.error_code, "message": job.error_message}
     return out
@@ -96,19 +96,6 @@ def delete_job(request: Request, job_id: str, who: Caller = Depends(caller), sto
         raise ApiError(404, "not_found", "No such job.")
     store.add_audit(who.client_id, job_id, "user_delete", None, request.app.state.clock().isoformat())
     return Response(status_code=204)
-
-
-@router.get("/jobs/{job_id}/result")
-def get_result(job_id: str, revision: int | None = None, who: Caller = Depends(caller), store: Store = Depends(store_of)):
-    job = owned_job(job_id, who, store)
-    if job.status == "failed":
-        raise ApiError(409, "job_failed", job.error_message or "The job failed.")
-    if job.status != "done":
-        raise ApiError(409, "not_ready", "The job has not finished.", retryable=True)
-    result = store.get_result(who.client_id, job_id, revision)
-    if result is None:
-        raise ApiError(404, "not_found", "No such revision.")
-    return result.to_dict()
 
 
 @router.get("/jobs/{job_id}/file")

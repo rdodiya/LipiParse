@@ -16,7 +16,8 @@ types or business rules and never imports `modules/`; it reaches modules over HT
 | `search.py` | `GET /search`, `reindex(store, client_id, job_id)`, `fts_query(q)` (user text to a safe FTS5 expression) |
 | `pipeline.py` | `run_pipeline(job, steps, data) -> JobResult`: runs the steps over HTTP, retries only `retryable` errors |
 | `worker.py` | `run_once(store, registry)` and the `python -m core.worker` loop: one job at a time |
-| `results.py` | `JobResult`: `{revision, edited_by_user, columns, rows, checks}` (what `GET /jobs/{id}/result` returns) |
+| `results.py` | `JobResult`: `{revision, edited_by_user, columns, rows, checks}` (what `GET /jobs/{id}/result` returns); `parse_edit`, the strict reader of a PATCH body, and its ceilings |
+| `routes_results.py` | `GET` and `PATCH /jobs/{id}/result`: reading a revision and saving an edit as the next one |
 | `routes_export.py` | `GET /jobs/{id}/export`: renders the latest revision through the `export` module |
 | `registry.py` | `load_registry(path) -> Registry`, `Registry.check() -> dict[str, ModuleStatus]`, `Registry.url(name)` |
 | `policy_client.py` | `PolicyClient.authorize(..., email=, ip=) -> Decision` before a job, `PolicyClient.usage(...)` after: allow when no `policy` module is configured |
@@ -116,7 +117,7 @@ raw before B8 are still read and deleted. A Google Drive or S3 adapter implement
 SQLite FTS5 (`search_index`, tokenizer `unicode61 remove_diacritics 0` with combining marks as token characters, so
 Gujarati and Hindi words stay whole). One row per result row (its cells joined with ` | `) plus one for the job name,
 tagged with `client_id` and `user_id`. The worker indexes revision 1 right after saving it (a failed index is logged and
-the job still finishes); B9 calls `search.reindex(store, client_id, job_id)` after an edit. The user's `q` is split into
+the job still finishes); an edit replaces the rows in the same transaction as the new revision (`search.index_rows`, see Result revisions); `search.reindex` rebuilds them from the latest revision. The user's `q` is split into
 words, each sent as a quoted prefix term (`"rent"* "paid"*`, all must match) and bound as a parameter, so FTS syntax in
 the query is never interpreted. Jobs finished before B8 are not indexed until `reindex` runs for them.
 
@@ -167,10 +168,42 @@ Errors are always `{code, message, retryable}`.
 | `PUT /me/settings` | Bearer | Body exactly `{"keep_history": true\|false}` (a JSON boolean; any other body or extra key: `422 invalid_request`). Returns the same shape as GET |
 | `GET /search?q=&offset=` | Bearer | `[{job_id, job_name, row, text}]`: `row` is the 0-based result row, `null` when the job name matched; `text` is the plain row text (the frontend marks the term). Only the caller's own jobs (client_id **and** user_id). 50 hits per call, best first; `offset` 0 to 500; `q` over 200 characters or a bad `offset`: `422 invalid_request`. A `q` with no words (`*`, `"`, `(`) returns `[]` |
 | `GET /jobs/{id}/result?revision=` | Bearer | `JobResult` of the latest (or the given) revision. `409 not_ready` (retryable) while `queued`/`running`, `409 job_failed` with the job's message when failed, `404` for another tenant's job or an unknown revision |
+| `PATCH /jobs/{id}/result` | Bearer | Body exactly `{"base_revision": n, "rows": [...]}`; returns the new revision's `JobResult` (`revision` n+1, `edited_by_user: true`, same `columns`, the saved `rows`, recomputed `checks`). Rules and errors in "Result revisions" below |
 | `GET /jobs/{id}/export?format=xlsx\|csv\|md` | Bearer | The latest revision as a file (`Content-Disposition: attachment; filename*=UTF-8''<job name, extension swapped>`, exposed to the browser by CORS). Another tenant's job: `404`. Not finished: `409 not_ready` (retryable); failed: `409 job_failed`. Missing or unknown `format`: `422 invalid_request`. Policy `authorize(action='export')` runs first: a denial returns its reason as `code` (like job create); its `limits.max_rows` and `limits.watermark` are passed to the module as render options. Export module not configured, down, slow or refused: `503 module_unavailable` (retryable). A module refusal (`too_many_rows`, ...) is passed on with its own code |
 
 Job status: `queued`, `running`, `done`, `failed`. The worker takes jobs with `Store.claim_next_job()`, which serves
 tenants round-robin (the tenant served longest ago goes next), and ends each with `Store.finish_job()`.
+
+## Result revisions
+
+Revision 1 is the pipeline's OCR output and is never overwritten. An edit is `PATCH /jobs/{id}/result` with exactly
+`{"base_revision": <int >= 1>, "rows": [{<field>: <string | number | null>}, ...]}` (what `frontend/lib/results.ts`
+`saveEdit` sends) and answers `200` with the new revision's `JobResult`. Every earlier revision stays as it was
+(`GET /jobs/{id}/result?revision=n`); `GET` without `revision`, the export and the search index always use the latest.
+`edited_by_user` is true from revision 2 on, and `edited_by_user` on `GET /jobs` and `GET /jobs/{id}` is true when the
+job has such a revision. The uploaded file is never touched.
+
+- **Columns are not editable.** The new revision keeps the latest revision's `columns`. A body with a `columns` key (or
+  any key other than `base_revision` and `rows`) is `422 invalid_request`.
+- **Rows.** Each row may only use `field`s that are columns; it may leave some out (an OCR table can be ragged, and
+  restoring revision 1 must work), and the document module's `ragged_row` check reports it. A cell is a string (at most
+  10,000 characters), a finite number (whole numbers up to 2**53) or `null`; booleans, lists and objects are refused.
+  Ceilings (`results.py`): 10,000 rows, 200,000 cells, a 10 MB body.
+- **Stale edits.** `base_revision` must be the latest revision, otherwise `409 stale_revision` (retryable `false`, "Someone
+  else saved a newer revision. Reload to see it."), also for a number ahead of the latest. The frontend keeps the draft and
+  offers to reload or to save over the latest (it reads the latest, then sends that revision as `base_revision`).
+- **Two saves at once.** The check is also the primary key `(job_id, revision)`: of two PATCHes with the same
+  `base_revision` exactly one inserts revision n+1, the other gets `409 stale_revision`.
+- **Checks are recomputed**, never taken from the client: the core calls the document module's `POST /validate` (the
+  first pipeline's `document` step, found live) with the columns and the new rows. The module down, slow, or not
+  configured: `503 module_unavailable` (retryable) and **nothing is saved**; an unreadable answer: `502 module_error`,
+  nothing saved. Revision 1 keeps the checks it was saved with.
+- **Atomic.** The revision and the replacement of the job's search rows are one transaction (`Store.save_result(...,
+  search_rows=)`), so an edit is never saved without its index or indexed without being saved. After it, a search finds
+  the edited text and no longer the replaced text. A job deleted meanwhile saves nothing (`404`).
+- **Errors, in the order they are checked:** another tenant's or unknown job `404 not_found`; job not finished `409
+  not_ready` (retryable), failed `409 job_failed`; bad body `422 invalid_request` (the message never repeats what was
+  sent, and never a `500`); stale `409 stale_revision`; checker unavailable `503 module_unavailable`.
 
 ## Pipeline and worker
 
@@ -251,11 +284,11 @@ curl -H "Authorization: Bearer dev-token" "http://127.0.0.1:8000/jobs/<id>/expor
 
 The frontend (`frontend/public/config.json` has `apiBase` `http://localhost:8000`; serve the built site with
 `node scripts/serve-out.mjs --port 3000 --base /LipiParse` from `frontend/`) signs in with "Continue as dev user"
-(shown only with `DEV_LOGIN=1`), which sends `dev-token`. The core has no `/parties`, `/me/drive`, `/templates`, `/compare` or result PATCH yet (B9, B10, later);
+(shown only with `DEV_LOGIN=1`), which sends `dev-token`. The core has no `/parties`, `/me/drive`, `/templates` or `/compare` yet (B10, later);
 those screens get a 404 until then.
 
 ## Test
 
 ```
-python -m pytest tests/test_tenancy.py tests/test_pipeline.py tests/test_export.py tests/test_identity.py tests/test_retention.py tests/test_history_search.py -q
+python -m pytest tests/test_tenancy.py tests/test_pipeline.py tests/test_export.py tests/test_identity.py tests/test_retention.py tests/test_history_search.py tests/test_revisions.py -q
 ```
