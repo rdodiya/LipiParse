@@ -1,0 +1,9 @@
+.superpowers/
+.impeccable/review/
+node_modules/
+frontend/out/
+frontend/.next/
+__pycache__/
+.venv/
+*.pyc
+.env
