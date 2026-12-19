@@ -36,7 +36,7 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - name: Install (npm ci)
         run: |
-          npm ci 2>&1 | tee /tmp/npm-ci.log || {
+          npm ci > /tmp/npm-ci.log 2>&1 || {
             echo "::error title=npm ci failed::$(tail -n 25 /tmp/npm-ci.log | tr '\n' ' ' | cut -c1-1500)"
             exit 1
           }
