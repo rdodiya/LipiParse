@@ -1,0 +1,69 @@
+"""The core process. Run from backend/:  uvicorn --factory core.app:create_app --host 127.0.0.1 --port 8000"""
+from contextlib import asynccontextmanager
+from dataclasses import asdict
+from pathlib import Path
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException
+
+from .config import Config, load_config
+from .jobs import ApiError, router as jobs_router
+from .policy_client import PolicyClient
+from .registry import load_registry
+from .store import Store
+
+
+def error(status: int, code: str, message: str, retryable: bool = False) -> JSONResponse:
+    return JSONResponse({"code": code, "message": message, "retryable": retryable}, status_code=status)
+
+
+def create_app(config: Config | None = None) -> FastAPI:
+    config = config or load_config()
+    registry = load_registry(config.modules_file)
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI):
+        registry.check()  # refuse unsupported contract versions before the first job
+        yield
+
+    app = FastAPI(title="LipiParse core", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    data = Path(config.data_dir)
+    app.state.config, app.state.registry = config, registry
+    app.state.store = Store(str(data / "core.db"), str(data / "files"))
+    app.state.policy = PolicyClient(registry)
+
+    @app.exception_handler(ApiError)
+    async def api_error(_: Request, e: ApiError):
+        return error(e.status, e.code, e.message, e.retryable)
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid(_: Request, e: RequestValidationError):
+        return error(422, "invalid", "The request is missing a field or has a wrong value.")
+
+    @app.exception_handler(HTTPException)
+    async def http_error(_: Request, e: HTTPException):
+        return error(e.status_code, "not_found" if e.status_code == 404 else "http_error", str(e.detail))
+
+    app.add_middleware(CORSMiddleware, allow_origins=[config.cors_origin], allow_headers=["Authorization", "Content-Type"],
+                       allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"])
+
+    @app.middleware("http")  # added last, so it runs first: other origins never reach CORS or a route
+    async def reject_other_origins(request: Request, call_next):
+        origin = request.headers.get("origin")
+        if origin and origin != config.cors_origin:
+            return error(403, "forbidden_origin", "Origin not allowed.")
+        return await call_next(request)
+
+    @app.get("/public-config")
+    def public_config():
+        return config.public_config
+
+    @app.get("/status")
+    def status():
+        return {"core": "ok", "modules": {name: asdict(s) for name, s in registry.check().items()}}
+
+    app.include_router(jobs_router)
+    return app
