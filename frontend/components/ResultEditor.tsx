@@ -1,13 +1,20 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import ChecksPanel from '@/components/ChecksPanel';
 import ResultGrid from '@/components/ResultGrid';
 import type { ResultEditorState } from '@/lib/useResultEditor';
 
 /** The data side of the job view: status line, grid with search, save and revert, checks, revisions and the toast.
  * Pass it the state from `useResultEditor(jobId)`, so the page can also call `editor.save()` (for example before an export). */
-export default function ResultEditor({ editor, readOnly }: { editor: ResultEditorState; readOnly?: boolean }) {
+export default function ResultEditor({ editor, readOnly, onSelectRow, footer }: {
+  editor: ResultEditorState;
+  readOnly?: boolean;
+  /** Told whenever a row is selected (by clicking, focusing or from the check list), so a page can show the same line elsewhere. */
+  onSelectRow?: (row: number) => void;
+  /** Rendered at the foot of the data pane, for example export buttons. */
+  footer?: ReactNode;
+}) {
   const { result, rows, checks, dirty, busy, loadError, conflict, revisions, toast } = editor;
   const [filter, setFilter] = useState('');
   const [selected, setSelected] = useState<number | null>(null);
@@ -26,10 +33,15 @@ export default function ResultEditor({ editor, readOnly }: { editor: ResultEdito
   const fails = checks.filter((c) => !c.ok && c.row !== undefined).length;
   const status = !checks.length ? '' : fails ? `${fails} ${fails === 1 ? 'row needs' : 'rows need'} review` : 'All rows pass. Ready to export';
 
+  const select = (row: number) => {
+    setSelected(row);
+    onSelectRow?.(row);
+  };
+
   // From the check list: show the row, select it and put the cursor in the failing cell so it can be fixed at once.
   function goToRow(row: number) {
     setFilter('');
-    setSelected(row);
+    select(row);
     requestAnimationFrame(() => {
       const tr = gridRef.current?.querySelector<HTMLElement>(`tr[data-row="${row}"]`);
       if (!tr) return;
@@ -80,12 +92,13 @@ export default function ResultEditor({ editor, readOnly }: { editor: ResultEdito
             baseline={result.rows}
             readOnly={readOnly}
             selectedRow={selected}
-            onSelectRow={setSelected}
+            onSelectRow={select}
             onEdit={editor.edit}
             onInvalid={editor.notify}
             filter={filter}
           />
         </div>
+        {footer}
       </section>
 
       <section className="pane checks-pane" aria-label="Checks and revisions">

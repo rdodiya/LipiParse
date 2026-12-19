@@ -294,6 +294,31 @@ button.chk-btn:hover { background: var(--surface2); }
 .toast { position: fixed; left: 50%; bottom: var(--s6); transform: translate(-50%, 16px); padding: var(--s3) var(--s5); background: var(--ink); color: var(--bg); border-radius: var(--r); opacity: 0; pointer-events: none; transition: opacity var(--t-enter) var(--ease), transform var(--t-enter) var(--ease); z-index: 60; font-size: 14px; }
 .toast[data-on="true"] { opacity: 1; transform: translate(-50%, 0); }
 
+/* ---- job view: original (4fr) beside data (7fr); Editor hides the original and moves checks to a 340px column ---- */
+.job-head { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--s6); flex-wrap: wrap; margin-bottom: var(--s4); }
+.job-head .view-title { margin-bottom: var(--s1); overflow-wrap: anywhere; }
+.job-again { margin-top: var(--s4); }
+.seg { display: inline-flex; border: 1px solid var(--line2); border-radius: var(--r); overflow: hidden; }
+.seg button { font: inherit; min-height: 40px; padding: 0 var(--s4); border: 0; background: transparent; color: var(--ink2); cursor: pointer; transition: background-color var(--t-feedback) var(--ease), color var(--t-feedback) var(--ease); }
+.seg button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+.job { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 7fr); gap: var(--gap); align-items: start; }
+.job-orig { position: sticky; top: var(--s4); min-width: 0; }
+.job.is-editor { grid-template-columns: minmax(0, 1fr); }
+.job.is-editor .result-editor { grid-template-columns: minmax(0, 1fr) 340px; align-items: start; }
+.job.is-editor .statusbar, .job.is-editor .conflict { grid-column: 1 / -1; }
+.job.is-editor .checks-pane { display: block; grid-column: 2; }
+.job.is-editor .revs { margin-top: var(--s6); }
+.export-row { display: flex; gap: var(--s2); align-items: center; flex-wrap: wrap; }
+.export-row .muted { margin-right: auto; }
+/* The line of the original that matches the selected row. Tint plus a ring, so it is not colour alone; it fades in (Motion 3). */
+.doc tr, .doc p, .doc li { transition: background-color var(--t-guide) var(--ease), box-shadow var(--t-guide) var(--ease); }
+.doc .line-hl { background: #e7edf6; box-shadow: inset 0 0 0 1.5px #1c1d1f; }
+@media (max-width: 1100px) {
+  .job, .job.is-editor, .job.is-editor .result-editor { grid-template-columns: minmax(0, 1fr); }
+  .job.is-editor .checks-pane { grid-column: auto; }
+  .job-orig { order: 2; position: static; } /* reading order: data, checks, original */
+}
+
 @media (forced-colors: active) {
   .brand-mark::after { border-color: CanvasText; }
   .grid td.cell-fail { outline: 2px solid CanvasText; outline-offset: -2px; }

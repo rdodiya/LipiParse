@@ -2,7 +2,7 @@
 
 A static website for LipiParse: upload a PDF or scan, follow its status, and (in later tasks) preview the original beside the extracted data, edit and search it, and export. It is built with Next.js `output: 'export'` into plain files in `out/`, served from GitHub Pages. There is no Node server at runtime. The browser talks only to the core API, over HTTPS, with `Authorization: Bearer <token>` (no cookies).
 
-Today the app has: landing page, Google sign-in (and a dev login), a guarded workspace with a sidebar, the upload page (upload box, locked-PDF password prompt, live job status, recent jobs), and the runtime config and API client. The job page, history, settings and content pages are placeholders or not yet built (see `docs/superpowers/plans/2026-12-19-lipiparse-frontend.md`).
+Today the app has: landing page, Google sign-in (and a dev login), a guarded workspace with a sidebar, the upload page (upload box, locked-PDF password prompt, live job status, recent jobs), and the runtime config and API client. The job page (split view, editing, export) is built; history, settings and content pages are placeholders or not yet built (see `docs/superpowers/plans/2026-12-19-lipiparse-frontend.md`).
 
 ## Stack
 
@@ -17,7 +17,7 @@ app/                    routes
   page.tsx, login/      public pages
   workspace/layout.tsx  client-side auth guard + sidebar shell (Upload, Current job, History and search)
   workspace/page.tsx    upload + recent jobs
-  workspace/job/        job page (placeholder; one static route, id comes from ?id=)
+  workspace/job/        job page: split view and export (one static route, id comes from ?id=)
 components/             UploadBox, PasswordPrompt, JobStatus, RecentJobs, FilePreview, ResultEditor, ResultGrid, ChecksPanel, Mark, ServiceDown, GoogleSignIn, HeaderControls
 lib/
   config.ts             loadConfig, AppConfig
@@ -109,6 +109,15 @@ Compose with `const editor = useResultEditor(jobId)` (`lib/useResultEditor.ts`) 
 - Revert loads revision 1 and saves it as a new revision; revision 1 is never overwritten.
 - The API gives no opening balance, so `runChecks` infers it from row 1 (row 1 always agrees). When columns lack `debit`, `credit`, `balance`, the server's checks are shown.
 - Motion (DESIGN.md 1 to 5) is CSS transitions only, with `@starting-style` for entering elements; `prefers-reduced-motion` turns it off and the marks and text carry every change.
+
+## Job page and export
+
+`app/workspace/job/page.tsx` is one static route, `/workspace/job/?id=<id>`, so a refresh or deep link works on Pages. It reads `id` with `useSearchParams()` inside `<Suspense>`. No `id` shows "No job selected" and a link to Upload; an unknown id shows "This job was not found". Queued, running and failed jobs show `JobStatus` (a failed one shows the server message and "Upload another file"); a done job shows the split view: the original (`FilePreview`) beside the grid, with checks and revisions below the data.
+
+- **Split view / Editor** toggle: Editor hides the original and moves checks to a 340px right column; the choice is kept in `localStorage` (`lp-job-view`). Under 1100px everything is one column: data, checks, original.
+- **Row to original**: selecting a row (click, focus or from the check list) highlights the original's matching line (text, CSV and docx previews, matched on the row's longest text cell) and scrolls it into view over 240ms. A PDF or image cannot be searched, so there the row is only selected in the grid. `ResultEditor` takes `onSelectRow` and `footer` props for this.
+- **Export** (Excel, CSV, Markdown): `GET /jobs/{id}/export?format=xlsx|csv|md` through `api.blob`, then a download named `<file name>.<format>`. It always exports the latest saved revision, so unsaved edits are saved as a new revision first; if that save fails (for example a conflict) nothing is exported.
+- The sidebar's "Current job" link is set from this page's `?id=` by `app/workspace/layout.tsx` (`lib/currentJob.ts`).
 
 ## Deploy
 
