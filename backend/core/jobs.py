@@ -91,9 +91,10 @@ def get_job(job_id: str, who: Caller = Depends(caller), store: Store = Depends(s
 
 
 @router.delete("/jobs/{job_id}", status_code=204)
-def delete_job(job_id: str, who: Caller = Depends(caller), store: Store = Depends(store_of)):
+def delete_job(request: Request, job_id: str, who: Caller = Depends(caller), store: Store = Depends(store_of)):
     if not store.delete_job(who.client_id, job_id):
         raise ApiError(404, "not_found", "No such job.")
+    store.add_audit(who.client_id, job_id, "user_delete", None, request.app.state.clock().isoformat())
     return Response(status_code=204)
 
 

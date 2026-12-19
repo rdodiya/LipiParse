@@ -11,6 +11,7 @@ from .config import load_config
 from .pipeline import PipelineError, Step, run_pipeline
 from .policy_client import PolicyClient
 from .registry import Registry, load_registry
+from .search import reindex
 from .store import Job, Store
 
 log = logging.getLogger("core.worker")
@@ -45,6 +46,10 @@ def process(store: Store, registry: Registry, job: Job, **options) -> None:
             raise PipelineError("file_missing", "The uploaded file is no longer stored.")
         result = run_pipeline(job, build_steps(registry, names), data, document_type=doc_type, **options)
         store.save_result(job.client_id, job.id, result)
+        try:
+            reindex(store, job.client_id, job.id)
+        except Exception as e:  # a search-index failure must not lose a saved result; the job is just not searchable
+            log.error("job %s not indexed: %s", job.id, type(e).__name__)
         store.finish_job(job.id, "done")
         # After done, never before: a usage call that fails is logged and the job stays done.
         if not PolicyClient(registry).usage(job.client_id, job.user_id, "scan", result.pages or 0, job.id):

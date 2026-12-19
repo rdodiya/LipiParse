@@ -9,7 +9,11 @@ types or business rules and never imports `modules/`; it reaches modules over HT
 |---|---|
 | `app.py` | `create_app(config=None) -> FastAPI`: error shape, CORS, `/public-config`, `/status`, mounts the job routes |
 | `jobs.py` | `/jobs` routes (thin), `ApiError`, the `caller` auth dependency, `public_job()` (the JSON the frontend reads) |
-| `store.py` | `Store` and `Job`: the only code that touches SQLite and the tenant file folders; every tenant query takes `client_id` |
+| `store.py` | `Store` and `Job`: the only code that touches SQLite and (through `storage.py`) the tenant files; every tenant query takes `client_id` |
+| `storage.py` | `Storage` protocol (`put/get/delete/list`) and `LocalStorage(root)`: gzip at rest, strict keys `<client_id>/<job_id>` |
+| `history.py` | The per-user `keep_history` rule: 7-day grace when off, `delete_after`, candidates for retention |
+| `settings.py` | `GET /me/settings`, `PUT /me/settings` |
+| `search.py` | `GET /search`, `reindex(store, client_id, job_id)`, `fts_query(q)` (user text to a safe FTS5 expression) |
 | `pipeline.py` | `run_pipeline(job, steps, data) -> JobResult`: runs the steps over HTTP, retries only `retryable` errors |
 | `worker.py` | `run_once(store, registry)` and the `python -m core.worker` loop: one job at a time |
 | `results.py` | `JobResult`: `{revision, edited_by_user, columns, rows, checks}` (what `GET /jobs/{id}/result` returns) |
@@ -28,7 +32,7 @@ process environment, which wins.
 | Variable | Default | Meaning |
 |---|---|---|
 | `CORS_ORIGIN` | `http://localhost:3000` | The only browser origin allowed. A request with any other `Origin` gets `403 forbidden_origin` |
-| `DATA_DIR` | `data` | `core.db` (SQLite, WAL) and `files/<client_id>/<job_id>` |
+| `DATA_DIR` | `data` | `core.db` (SQLite, WAL) and `files/<client_id>/<job_id>.gz` |
 | `MODULES_FILE` | `modules.yaml` | The registry file (below). Missing file: no modules, no policy |
 | `PUBLIC_CONFIG_FILE` | (built-in defaults) | JSON served at `GET /public-config`; `googleClientId` and `devLogin` in it are always replaced by `GOOGLE_CLIENT_ID` and `DEV_LOGIN` |
 | `CORE_ENV` | `core.env` | Where to read the env file |
@@ -40,7 +44,7 @@ process environment, which wins.
 | `TRUSTED_PROXIES` | (empty) | Comma-separated peer addresses (for example `127.0.0.1` for Caddy on the same VM) whose `X-Forwarded-For` is believed. Empty: the peer address is the client's IP |
 | `DEMO_CLIENT_IDS` | (empty) | Comma-separated tenants whose jobs are deleted after `DEMO_RETENTION_HOURS` |
 | `DEMO_RETENTION_HOURS` | `24` | Demo files' lifetime (PRD 5) |
-| `RETENTION_DAYS` | `30` | Every job's lifetime (PRD 10.1) |
+| `RETENTION_DAYS` | `30` | Every job's lifetime (PRD 10.1). The history-off grace is fixed at 7 days (`history.GRACE`) |
 
 ## Identity
 
@@ -66,12 +70,26 @@ running never looks at the token, so a token that expires mid-job does not affec
 
 ## Retention
 
-`run_retention(now) -> RetentionReport` deletes jobs (row, results, file; from B8 also search rows, which belong in
-`Store.delete_job`, the one delete path) created before `now - DEMO_RETENTION_HOURS` for tenants in `DEMO_CLIENT_IDS`
-and before `now - RETENTION_DAYS` for every tenant. Running jobs are skipped. Each deletion goes through the
-tenant-scoped `Store.delete_job(client_id, job_id)` and writes an `audit` row (`client_id, job_id, event
-'retention_delete', reason 'demo_expired' | 'retention_expired', at`), never content. A second run deletes nothing.
-`now` is injectable for tests.
+`run_retention(now) -> RetentionReport` deletes jobs (file, row, results and search rows, all in `Store.delete_job`, the
+one delete path) created before `now - DEMO_RETENTION_HOURS` for tenants in `DEMO_CLIENT_IDS`, before
+`now - RETENTION_DAYS` for every tenant, and the history-off jobs below. Running jobs are skipped. Each deletion goes
+through the tenant-scoped `Store.delete_job(client_id, job_id)` and writes an `audit` row (`client_id, job_id, event
+'retention_delete', reason 'demo_expired' | 'retention_expired' | 'history_off', at`), never content. A second run
+deletes nothing. A job whose file cannot be deleted is logged (id and exception type) and left whole for the next run;
+the run carries on. `now` is injectable for tests (the API's clock is `app.state.clock`).
+
+`Store.delete_job` deletes the file first, then the row, results and search rows in one transaction. If the file delete
+fails, nothing changes; if the database step fails after it, the job stays listed without its file (download: `404`)
+and the next run finishes the delete. Document content is never left behind with no job pointing at it.
+
+### History setting
+
+`keep_history` is per user per tenant (`user_settings` table), on by default. When a user turns it **off** at time T,
+their finished jobs (`done`/`failed`) are deleted by retention once both T and the job's creation are more than 7 days
+ago (`history.GRACE`): existing jobs go at T + 7 days (reported as `delete_after`), new jobs 7 days after they are
+created. Turning it off again does not move T. Turning it back **on** clears T, which cancels every pending deletion
+(nothing has been deleted before the grace ends). Other users and other tenants are never matched: the join is on
+`(client_id, user_id)`.
 
 Run it nightly with the same `core.env`, from `backend/`. Cron (with `flock`, so two runs never overlap):
 
@@ -82,6 +100,25 @@ Run it nightly with the same `core.env`, from `backend/`. Cron (with `flock`, so
 Or a systemd timer: a `lipiparse-retention.service` (`Type=oneshot`, `WorkingDirectory=/opt/lipiparse/backend`,
 `ExecStart=/usr/bin/flock -n /tmp/lipiparse-retention.lock /opt/lipiparse/backend/.venv/bin/python -m core.retention`)
 plus a `lipiparse-retention.timer` with `OnCalendar=*-*-* 02:15:00` and `Persistent=true`.
+
+## Storage
+
+All file access goes through `storage.Storage` (`put(key, data)`, `get(key)` (`FileNotFoundError` when absent),
+`delete(key)` (absent is fine), `list(prefix)`). `LocalStorage(DATA_DIR/files)` writes `<client_id>/<job_id>.gz`
+(gzip, read back byte-identical). Keys are checked strictly: `/`-separated segments of letters, digits, `_`, `-` and
+inner dots only, at most 128 characters each; `..`, absolute paths, drive letters, backslashes, empty segments, NUL
+and Windows device names are refused (`ValueError`), and the resolved path must stay under the root. Files written
+raw before B8 are still read and deleted. A Google Drive or S3 adapter implements the same protocol and is passed as
+`Store(db, files, storage=...)`; it is not built yet.
+
+## Search
+
+SQLite FTS5 (`search_index`, tokenizer `unicode61 remove_diacritics 0` with combining marks as token characters, so
+Gujarati and Hindi words stay whole). One row per result row (its cells joined with ` | `) plus one for the job name,
+tagged with `client_id` and `user_id`. The worker indexes revision 1 right after saving it (a failed index is logged and
+the job still finishes); B9 calls `search.reindex(store, client_id, job_id)` after an edit. The user's `q` is split into
+words, each sent as a quoted prefix term (`"rent"* "paid"*`, all must match) and bound as a parameter, so FTS syntax in
+the query is never interpreted. Jobs finished before B8 are not indexed until `reindex` runs for them.
 
 ## Run
 
@@ -124,8 +161,11 @@ Errors are always `{code, message, retryable}`.
 | `POST /jobs` | Bearer | multipart `file`, `party_id?`, `password?` (never stored). Policy `authorize` first (with `caller.email` and `caller.ip`): a denial returns the policy's reason as `code` (`trial_exhausted` 402, `page_limit` 422, `policy_unavailable` 503, other reasons 403). An allowed scan's `limits.max_pages` is stored on the job; the worker fails a longer file with `page_limit`. Over `limits.maxFileMb`: `413 file_too_large`. Stores the file and a `queued` job |
 | `GET /jobs?party_id=` | Bearer | The caller's tenant's jobs, newest first |
 | `GET /jobs/{id}` | Bearer | `{id, status, name, party_id, created_at, edited_by_user, error?}`; another tenant's job is `404` |
-| `DELETE /jobs/{id}` | Bearer | `204`; removes the row and the file; another tenant's job is `404` |
-| `GET /jobs/{id}/file` | Bearer | The original upload as an attachment |
+| `DELETE /jobs/{id}` | Bearer | `204`; removes the file, row, results and search rows, writes an audit row (`user_delete`); another tenant's job is `404` |
+| `GET /jobs/{id}/file` | Bearer | The original upload, byte-identical (read through the storage adapter), as an attachment |
+| `GET /me/settings` | Bearer | `{keep_history, delete_after?}` for this user in this tenant; `delete_after` (ISO time) only while history is off. `drive_connected` is absent (no Drive yet) |
+| `PUT /me/settings` | Bearer | Body exactly `{"keep_history": true\|false}` (a JSON boolean; any other body or extra key: `422 invalid_request`). Returns the same shape as GET |
+| `GET /search?q=&offset=` | Bearer | `[{job_id, job_name, row, text}]`: `row` is the 0-based result row, `null` when the job name matched; `text` is the plain row text (the frontend marks the term). Only the caller's own jobs (client_id **and** user_id). 50 hits per call, best first; `offset` 0 to 500; `q` over 200 characters or a bad `offset`: `422 invalid_request`. A `q` with no words (`*`, `"`, `(`) returns `[]` |
 | `GET /jobs/{id}/result?revision=` | Bearer | `JobResult` of the latest (or the given) revision. `409 not_ready` (retryable) while `queued`/`running`, `409 job_failed` with the job's message when failed, `404` for another tenant's job or an unknown revision |
 | `GET /jobs/{id}/export?format=xlsx\|csv\|md` | Bearer | The latest revision as a file (`Content-Disposition: attachment; filename*=UTF-8''<job name, extension swapped>`, exposed to the browser by CORS). Another tenant's job: `404`. Not finished: `409 not_ready` (retryable); failed: `409 job_failed`. Missing or unknown `format`: `422 invalid_request`. Policy `authorize(action='export')` runs first: a denial returns its reason as `code` (like job create); its `limits.max_rows` and `limits.watermark` are passed to the module as render options. Export module not configured, down, slow or refused: `503 module_unavailable` (retryable). A module refusal (`too_many_rows`, ...) is passed on with its own code |
 
@@ -211,11 +251,11 @@ curl -H "Authorization: Bearer dev-token" "http://127.0.0.1:8000/jobs/<id>/expor
 
 The frontend (`frontend/public/config.json` has `apiBase` `http://localhost:8000`; serve the built site with
 `node scripts/serve-out.mjs --port 3000 --base /LipiParse` from `frontend/`) signs in with "Continue as dev user"
-(shown only with `DEV_LOGIN=1`), which sends `dev-token`. The core has no `/parties`, `/search`, `/me/*`, `/templates`, `/compare` or result PATCH yet (B8 to B10);
+(shown only with `DEV_LOGIN=1`), which sends `dev-token`. The core has no `/parties`, `/me/drive`, `/templates`, `/compare` or result PATCH yet (B9, B10, later);
 those screens get a 404 until then.
 
 ## Test
 
 ```
-python -m pytest tests/test_tenancy.py tests/test_pipeline.py tests/test_export.py tests/test_identity.py tests/test_retention.py -q
+python -m pytest tests/test_tenancy.py tests/test_pipeline.py tests/test_export.py tests/test_identity.py tests/test_retention.py tests/test_history_search.py -q
 ```

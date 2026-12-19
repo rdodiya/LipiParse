@@ -1,6 +1,7 @@
 """The core process. Run from backend/:  uvicorn --factory core.app:create_app --host 127.0.0.1 --port 8000"""
 from contextlib import asynccontextmanager
 from dataclasses import asdict
+from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import FastAPI, Request
@@ -15,6 +16,8 @@ from .jobs import ApiError, router as jobs_router
 from .policy_client import PolicyClient
 from .registry import load_registry
 from .routes_export import router as export_router
+from .search import router as search_router
+from .settings import router as settings_router
 from .store import Store
 
 
@@ -37,6 +40,7 @@ def create_app(config: Config | None = None) -> FastAPI:
     app.state.store = Store(str(data / "core.db"), str(data / "files"))
     app.state.policy = PolicyClient(registry)
     app.state.google_transport = CertsTransport()  # tests replace it, so no test fetches Google's certificates
+    app.state.clock = lambda: datetime.now(timezone.utc)  # tests replace it
 
     @app.exception_handler(ApiError)
     async def api_error(_: Request, e: ApiError):
@@ -70,4 +74,6 @@ def create_app(config: Config | None = None) -> FastAPI:
 
     app.include_router(jobs_router)
     app.include_router(export_router)
+    app.include_router(settings_router)
+    app.include_router(search_router)
     return app

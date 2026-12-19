@@ -1,4 +1,5 @@
-"""The only place that touches SQLite and the tenant file folders. Every tenant query takes `client_id`.
+"""The only place that touches SQLite and, through the `Storage` adapter, the tenant files. Every tenant query takes
+`client_id`.
 
 The one deliberate exception is `claim_next_job`: the worker serves all tenants, round-robin.
 """
@@ -12,6 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .results import JobResult
+from .storage import LocalStorage, Storage
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS jobs (
@@ -46,7 +48,21 @@ CREATE TABLE IF NOT EXISTS audit (
     reason TEXT,
     at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS user_settings (
+    client_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    keep_history INTEGER NOT NULL DEFAULT 1,
+    history_off_at TEXT,
+    PRIMARY KEY (client_id, user_id)
+);
+CREATE VIRTUAL TABLE IF NOT EXISTS search_index USING fts5(
+    text, client_id UNINDEXED, user_id UNINDEXED, job_id UNINDEXED, row UNINDEXED,
+    tokenize = "unicode61 remove_diacritics 0 categories 'L* N* Co M*'"
+);
 """
+# search_index: M* (combining marks) are token characters, so Gujarati and Hindi vowel signs and viramas stay inside
+# their word. ponytail: client_id/user_id/job_id are UNINDEXED, so the tenant filter and the per-job delete scan the
+# matched (or all) FTS rows; fine to a few hundred thousand rows, then add an external-content table keyed by job.
 
 SAFE_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
@@ -71,10 +87,10 @@ class Job:
 
 
 class Store:
-    def __init__(self, db_path: str, files_dir: str):
+    def __init__(self, db_path: str, files_dir: str, storage: Storage | None = None):
         self.db_path, self.files_dir = db_path, Path(files_dir)
         Path(db_path).parent.mkdir(parents=True, exist_ok=True)
-        self.files_dir.mkdir(parents=True, exist_ok=True)
+        self.storage = storage or LocalStorage(files_dir)
         with self._db() as db:
             db.execute("PRAGMA journal_mode=WAL")
             db.executescript(SCHEMA)
@@ -88,17 +104,31 @@ class Store:
             db.row_factory = sqlite3.Row
             yield db
 
-    def _file(self, client_id: str, job_id: str) -> Path:
+    @contextmanager
+    def _tx(self):
+        with self._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                yield db
+                db.execute("COMMIT")
+            except BaseException:
+                db.execute("ROLLBACK")
+                raise
+
+    @staticmethod
+    def _key(client_id: str, job_id: str) -> str:
         if not (SAFE_ID.match(client_id) and SAFE_ID.match(job_id)):
             raise ValueError("unsafe id")
-        return self.files_dir / client_id / job_id
+        return f"{client_id}/{job_id}"
+
+    def _file(self, client_id: str, job_id: str) -> Path:
+        """The job's file on disk (LocalStorage only; tests)."""
+        return self.storage.file(self._key(client_id, job_id))
 
     def create_job(self, client_id: str, user_id: str, name: str, data: bytes,
                    party_id: str | None = None, content_type: str | None = None, max_pages: int | None = None) -> Job:
         job_id = uuid.uuid4().hex
-        path = self._file(client_id, job_id)
-        path.parent.mkdir(exist_ok=True)
-        path.write_bytes(data)  # ponytail: raw bytes in the tenant folder; B8 moves this behind the gzip storage adapter
+        self.storage.put(self._key(client_id, job_id), data)
         created = datetime.now(timezone.utc).isoformat()
         with self._db() as db:
             db.execute("INSERT INTO jobs (id, client_id, user_id, name, party_id, content_type, created_at, max_pages) "
@@ -121,19 +151,71 @@ class Store:
     def read_file(self, client_id: str, job_id: str) -> bytes | None:
         if not self.get_job(client_id, job_id):
             return None
-        path = self._file(client_id, job_id)
-        return path.read_bytes() if path.is_file() else None
+        try:
+            return self.storage.get(self._key(client_id, job_id))
+        except FileNotFoundError:
+            return None
 
     def delete_job(self, client_id: str, job_id: str) -> bool:
-        """Remove the job, its results and its file. The one delete path (user delete and retention): B8 adds search
-        rows here so both get them."""
-        with self._db() as db:
+        """Remove the job's file, then its row, results and search rows in one transaction. The one delete path (user
+        delete and retention). The file goes first: if that fails, nothing is gone and the delete can be retried."""
+        if not self.get_job(client_id, job_id):
+            return False
+        self.storage.delete(self._key(client_id, job_id))
+        with self._tx() as db:
             deleted = db.execute("DELETE FROM jobs WHERE client_id = ? AND id = ?", (client_id, job_id)).rowcount
-        if deleted:
-            with self._db() as db:
+            if deleted:
                 db.execute("DELETE FROM results WHERE job_id = ?", (job_id,))
-            self._file(client_id, job_id).unlink(missing_ok=True)
+                db.execute("DELETE FROM search_index WHERE client_id = ? AND job_id = ?", (client_id, job_id))
         return bool(deleted)
+
+    # ---- history setting (core/history.py holds the rules) ----
+
+    def get_history_setting(self, client_id: str, user_id: str) -> tuple[bool, str | None]:
+        """(keep_history, history_off_at); a user who never chose keeps history."""
+        with self._db() as db:
+            row = db.execute("SELECT keep_history, history_off_at FROM user_settings WHERE client_id = ? AND user_id = ?",
+                             (client_id, user_id)).fetchone()
+        return (bool(row["keep_history"]), row["history_off_at"]) if row else (True, None)
+
+    def set_history_setting(self, client_id: str, user_id: str, keep: bool, at: str) -> None:
+        """Turning history off records `at`; turning it off again keeps the first time; turning it on clears it."""
+        with self._db() as db:
+            db.execute("INSERT INTO user_settings (client_id, user_id, keep_history, history_off_at) VALUES (?, ?, ?, ?) "
+                       "ON CONFLICT (client_id, user_id) DO UPDATE SET keep_history = excluded.keep_history, "
+                       "history_off_at = CASE WHEN excluded.keep_history = 1 THEN NULL "
+                       "ELSE COALESCE(user_settings.history_off_at, excluded.history_off_at) END",
+                       (client_id, user_id, int(keep), None if keep else at))
+
+    def history_off_jobs(self, before: str) -> list[tuple[str, str]]:
+        """Retention only (cross-tenant): finished jobs of users whose history has been off since before the ISO time,
+        created before it too. Matched on (client_id, user_id), so a user id in another tenant is never touched."""
+        with self._db() as db:
+            rows = db.execute("SELECT j.client_id, j.id FROM jobs j JOIN user_settings s "
+                              "ON s.client_id = j.client_id AND s.user_id = j.user_id "
+                              "WHERE s.keep_history = 0 AND s.history_off_at < ? AND j.created_at < ? "
+                              "AND j.status IN ('done', 'failed') ORDER BY j.seq", (before, before)).fetchall()
+        return [(r["client_id"], r["id"]) for r in rows]
+
+    # ---- search rows (core/search.py builds the text and the query) ----
+
+    def replace_search_rows(self, client_id: str, user_id: str, job_id: str, rows: list[tuple[int | None, str]]) -> None:
+        """The job's search rows become `rows` [(row index or None for the job name, text)]."""
+        with self._tx() as db:
+            db.execute("DELETE FROM search_index WHERE client_id = ? AND job_id = ?", (client_id, job_id))
+            db.executemany("INSERT INTO search_index (text, client_id, user_id, job_id, row) VALUES (?, ?, ?, ?, ?)",
+                           [(text, client_id, user_id, job_id, row) for row, text in rows])
+
+    def search(self, client_id: str, user_id: str, match: str, limit: int, offset: int) -> list[dict]:
+        """Hits of an FTS5 `match` expression (bound, never formatted in), only this tenant's and this user's rows,
+        only jobs that still exist; best first."""
+        with self._db() as db:
+            rows = db.execute("SELECT s.job_id, j.name AS job_name, s.row, s.text FROM search_index s "
+                              "JOIN jobs j ON j.id = s.job_id AND j.client_id = s.client_id "
+                              "WHERE search_index MATCH ? AND s.client_id = ? AND s.user_id = ? "
+                              "ORDER BY s.rank, j.seq DESC, s.row LIMIT ? OFFSET ?",
+                              (match, client_id, user_id, limit, offset)).fetchall()
+        return [dict(r) for r in rows]
 
     def expired_jobs(self, created_before: str, client_ids: frozenset[str] | None = None) -> list[tuple[str, str]]:
         """Retention only (cross-tenant, like `claim_next_job`): (client_id, job_id) of jobs created before the ISO
