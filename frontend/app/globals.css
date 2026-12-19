@@ -1,0 +1,134 @@
+@import "tailwindcss";
+
+/* Design tokens ported from prototype/worlds.css and prototype/app.css (see DESIGN.md).
+   Two independent switches on <html>: data-theme = colour (hue + chroma), data-mode = light | dark.
+   Every surface, line and ink is derived from --hue and --c with oklch(), so a new theme is one block. */
+
+:root {
+  --f: 'Anek Latin', 'Anek Gujarati', 'Anek Devanagari', system-ui, sans-serif;
+  --r: 2px; --r-ring: 8px; --r-pill: 999px; --gap: 16px;
+  /* spacing scale: 4, 8, 12, 16, 20, 24, 32, 40, 48, 64 */
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 20px; --s6: 24px; --s8: 32px; --s10: 40px; --s12: 48px; --s16: 64px;
+  /* motion: explain a change of state, nothing else */
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --t-feedback: 120ms; --t-enter: 160ms; --t-guide: 240ms; --t-settle: 400ms;
+}
+
+/* ---- colour themes: add a theme by adding one block ---- */
+:root                      { --hue: 155; --c: 0.02; }   /* green analysis pad (default) */
+:root[data-theme="blue"]   { --hue: 258; --c: 0.02; }   /* blue ledger */
+:root[data-theme="buff"]   { --hue: 85;  --c: 0.035; }  /* buff legal pad */
+:root[data-theme="plum"]   { --hue: 335; --c: 0.02; }   /* plum register */
+
+/* ---- light ---- */
+:root, :root[data-mode="light"] {
+  --bg: oklch(0.945 calc(var(--c) * 1.2) var(--hue));
+  --surface: oklch(0.985 var(--c) var(--hue));
+  --surface2: oklch(0.955 calc(var(--c) * 1.1) var(--hue));
+  --ink: oklch(0.22 0.03 var(--hue));
+  --ink2: oklch(0.42 0.03 var(--hue));
+  --ink3: oklch(0.48 0.025 var(--hue));
+  --line: oklch(0.9 calc(var(--c) * 1.2) var(--hue));
+  --line2: oklch(0.72 0.05 var(--hue));
+  --accent: oklch(0.38 0.09 var(--hue)); --accent-ink: #fff; --accent-hover: oklch(0.31 0.09 var(--hue));
+  --focus: oklch(0.45 0.14 var(--hue));
+  --ok: oklch(0.52 0.12 155); --ok-ink: oklch(0.45 0.11 155);
+  --fail: oklch(0.5 0.19 27); --fail-ink: oklch(0.47 0.18 27); --warn-ink: oklch(0.45 0.1 75);
+  --row-sel: oklch(0.91 0.035 var(--hue));
+  --fail-tint: oklch(0.5 0.19 27 / 0.07); --ok-tint: oklch(0.52 0.12 155 / 0.12);
+  --sel-bg: oklch(0.85 0.06 var(--hue)); --sel-ink: oklch(0.22 0.03 var(--hue));
+  color-scheme: light;
+}
+/* ---- dark ---- */
+:root[data-mode="dark"] {
+  --bg: oklch(0.19 var(--c) var(--hue));
+  --surface: oklch(0.23 var(--c) var(--hue));
+  --surface2: oklch(0.27 var(--c) var(--hue));
+  --ink: oklch(0.94 0.01 var(--hue));
+  --ink2: oklch(0.78 0.015 var(--hue));
+  --ink3: oklch(0.67 0.015 var(--hue));
+  --line: oklch(0.31 var(--c) var(--hue));
+  --line2: oklch(0.47 0.025 var(--hue));
+  --accent: oklch(0.86 0.1 var(--hue)); --accent-ink: oklch(0.2 0.03 var(--hue)); --accent-hover: oklch(0.93 0.08 var(--hue));
+  --focus: oklch(0.8 0.12 var(--hue));
+  --ok: oklch(0.78 0.14 155); --ok-ink: oklch(0.82 0.13 155);
+  --fail: oklch(0.76 0.14 25); --fail-ink: oklch(0.78 0.13 25); --warn-ink: oklch(0.82 0.12 80);
+  --row-sel: oklch(0.31 0.05 var(--hue));
+  --fail-tint: oklch(0.76 0.14 25 / 0.14); --ok-tint: oklch(0.78 0.14 155 / 0.16);
+  --sel-bg: oklch(0.4 0.07 var(--hue)); --sel-ink: #fff;
+  color-scheme: dark;
+}
+
+/* Tailwind utilities read the same tokens: bg-surface, text-ink2, border-line2, ... */
+@theme inline {
+  --color-bg: var(--bg); --color-surface: var(--surface); --color-surface2: var(--surface2);
+  --color-ink: var(--ink); --color-ink2: var(--ink2); --color-ink3: var(--ink3);
+  --color-line: var(--line); --color-line2: var(--line2);
+  --color-accent: var(--accent); --color-ok: var(--ok); --color-fail: var(--fail);
+  --font-sans: var(--f);
+  --ease-out-expo: var(--ease);
+}
+
+/* ---- base ---- */
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; font: 400 15px/1.55 var(--f); font-variant-numeric: tabular-nums;
+  background: var(--bg); color: var(--ink); min-height: 100vh; display: flex; flex-direction: column;
+  scrollbar-color: var(--line2) var(--bg);
+  transition: background-color var(--t-enter) var(--ease), color var(--t-enter) var(--ease);
+}
+h1, h2, h3, p { margin: 0; }
+h1 { font-weight: 500; font-size: clamp(2.25rem, 5vw, 3.5rem); line-height: 1.08; letter-spacing: -0.02em; text-wrap: balance; }
+h2 { font-weight: 500; font-size: 1.5rem; line-height: 1.25; letter-spacing: -0.01em; }
+.lead { font-size: 1.125rem; line-height: 1.55; color: var(--ink2); max-width: 52ch; }
+.muted { color: var(--ink3); }
+a { color: inherit; text-underline-offset: 3px; }
+::selection { background: var(--sel-bg); color: var(--sel-ink); }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.skip { position: absolute; left: -999px; top: 8px; background: var(--ink); color: var(--bg); padding: 8px 12px; z-index: 50; }
+.skip:focus { left: 8px; }
+
+/* ---- the working paper: header with a double rule ---- */
+.top {
+  display: flex; align-items: center; gap: var(--s6); min-height: 64px; padding: 0 var(--s8); flex-wrap: wrap;
+  background: var(--surface); border-bottom: 3px double var(--line2);
+}
+.brand { display: inline-flex; align-items: center; gap: var(--s2); text-decoration: none; font-weight: 600; font-size: 18px; letter-spacing: -0.01em; }
+.brand-mark { width: 20px; height: 20px; position: relative; flex: none; border: 2px solid var(--ink); }
+.brand-mark::after { content: ""; position: absolute; left: 5px; top: 1px; width: 5px; height: 10px; border: solid var(--ok); border-width: 0 2px 2px 0; transform: rotate(40deg); }
+.top-right { margin-left: auto; display: flex; align-items: center; gap: var(--s4); flex-wrap: wrap; }
+main { padding: var(--s8); max-width: 1480px; width: 100%; flex: 1; }
+@media (max-width: 1100px) { .top, main { padding-left: var(--s4); padding-right: var(--s4); } }
+
+/* ---- buttons ---- */
+.btn {
+  font: inherit; font-weight: 500; display: inline-flex; align-items: center; justify-content: center; gap: var(--s2);
+  min-height: 40px; padding: 0 var(--s4); cursor: pointer; text-decoration: none;
+  border: 1px solid var(--ink); border-radius: var(--r); background: var(--surface); color: var(--ink);
+  transition: background-color var(--t-feedback) var(--ease), color var(--t-feedback) var(--ease), border-color var(--t-feedback) var(--ease);
+}
+.btn:hover { background: var(--surface2); }
+.btn:active { transform: translateY(1px); }
+.btn-lg { min-height: 48px; padding: 0 var(--s6); font-size: 16px; }
+.btn-primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.btn-primary:hover { background: var(--accent-hover); }
+
+/* ---- header controls: colour swatches + light/dark ---- */
+.theme-switch { display: inline-flex; gap: var(--s2); align-items: center; }
+.theme-switch button { width: 24px; height: 24px; padding: 0; border-radius: 50%; border: 2px solid transparent; background: transparent; cursor: pointer; display: grid; place-items: center; }
+.theme-switch button[aria-pressed="true"] { border-color: var(--ink); }
+.theme-switch .sw { width: 14px; height: 14px; border-radius: 50%; background: oklch(0.45 0.12 var(--h)); border: 1px solid var(--line2); }
+.mode-switch { display: inline-flex; border: 1px solid var(--line2); border-radius: var(--r); overflow: hidden; }
+.mode-switch button { font: inherit; font-size: 13px; padding: var(--s1) var(--s3); background: transparent; color: var(--ink2); border: 0; cursor: pointer; transition: background-color var(--t-feedback) var(--ease), color var(--t-feedback) var(--ease); }
+.mode-switch button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+
+/* ---- landing ---- */
+.hero { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s6); padding: var(--s16) 0; max-width: 62ch; }
+.hero .eyebrow { font-size: 13px; font-weight: 500; color: var(--ink2); }
+
+@media (forced-colors: active) { .brand-mark::after { border-color: CanvasText; } }
+
+/* Reduced motion: no transitions, no smooth scroll. State is carried by marks and text. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+}
