@@ -5,3 +5,5 @@ PyYAML==6.0.5
 httpx==0.29.0
 python-multipart==0.0.37
 google-auth==2.63.7
+pypdf==7.4.2
+cryptography==51.0.1

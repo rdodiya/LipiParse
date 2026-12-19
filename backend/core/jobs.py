@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from fastapi.responses import Response
 
 from .identity import AuthError, Caller, caller_from_header, client_ip
+from .pdf_unlock import PdfError, looks_like_pdf, open_pdf
 from .policy_client import Decision
 from .store import Job, Store
 
@@ -28,13 +29,18 @@ def caller(request: Request) -> Caller:
         raise ApiError(e.status, e.code, e.message, e.retryable)
 
 
-def authorize(request: Request, who: Caller, action: str) -> Decision:
-    """Ask the policy module; a denial becomes an ApiError with the policy's reason as `code`."""
+def authorize(request: Request, who: Caller, action: str, pages: int | None = None) -> Decision:
+    """Ask the policy module (`pages`: the file's page count when known); a denial becomes an ApiError with the policy's
+    reason as `code`."""
     ip = client_ip(request, request.app.state.config.trusted_proxies)
-    decision = request.app.state.policy.authorize(who.client_id, who.user_id, action, email=who.email, ip=ip)
+    decision = request.app.state.policy.authorize(who.client_id, who.user_id, action, pages, email=who.email, ip=ip)
     if not decision.allow:
         status = {"trial_exhausted": 402, "page_limit": 422, "policy_unavailable": 503}.get(decision.reason, 403)
-        raise ApiError(status, decision.reason, f"This {action} is not allowed.", retryable=status == 503)
+        message = f"This {action} is not allowed."
+        limit = decision.limits.get("max_pages")
+        if decision.reason == "page_limit" and pages and isinstance(limit, int):
+            message = f"This file has {pages} pages; the limit is {limit}."
+        raise ApiError(status, decision.reason, message, retryable=status == 503)
     return decision
 
 
@@ -51,6 +57,22 @@ def public_job(job: Job) -> dict:
     return out
 
 
+def read_pdf(data: bytes, password: str | None) -> tuple[bytes | None, int | None]:
+    """(the decrypted copy when the PDF was locked, else None; the page count when readable), in memory. The password is
+    used here and dropped: a locked PDF without it or with a wrong one is `422 password_required` / `password_wrong`.
+    Other files (images, and PDFs this cannot read) pass through: the ocr module reports `corrupt_file` on the job, as
+    PDFium can repair some files pypdf cannot."""  # ponytail: no upload-time corrupt_file; add it if the ocr step is too late
+    if not looks_like_pdf(data):
+        return None, None  # a password sent with an image is ignored
+    try:
+        readable, pages = open_pdf(data, password)
+    except PdfError as e:
+        if e.code == "corrupt_file":
+            return None, None
+        raise ApiError(422, e.code, e.message)
+    return (readable if readable is not data else None), pages
+
+
 def owned_job(job_id: str, who: Caller, store: Store) -> Job:
     job = store.get_job(who.client_id, job_id)
     if not job:
@@ -64,7 +86,6 @@ router = APIRouter()
 @router.post("/jobs")
 def create_job(request: Request, file: UploadFile = File(...), party_id: str | None = Form(None),
                password: str | None = Form(None), who: Caller = Depends(caller), store: Store = Depends(store_of)):
-    # `password` is accepted and never stored; opening locked PDFs is B10 (in memory only).
     limits = request.app.state.config.public_config.get("limits", {})
     max_bytes = int(limits.get("maxFileMb", 10)) * 1024 * 1024
     data = file.file.read(max_bytes + 1)
@@ -72,11 +93,17 @@ def create_job(request: Request, file: UploadFile = File(...), party_id: str | N
         raise ApiError(413, "file_too_large", f"The file is larger than {max_bytes // (1024 * 1024)} MB.")
     if not data:
         raise ApiError(422, "invalid", "No file in the upload.")
-    decision = authorize(request, who, "scan")
+    # Everything that can refuse the upload for the user's own mistake (party, locked PDF) runs before `authorize`: the
+    # demo policy counts a scan when it allows one, so a wrong password or party must not use one up.
+    if party_id and not store.has_party(who.client_id, party_id):
+        raise ApiError(404, "not_found", "No such party.")
+    decrypted, pages = read_pdf(data, password)
+    decision = authorize(request, who, "scan", pages)
     max_pages = decision.limits.get("max_pages")
     max_pages = max_pages if isinstance(max_pages, int) and not isinstance(max_pages, bool) else None
     name = (file.filename or "upload").replace("\\", "/").rsplit("/", 1)[-1][:255] or "upload"
-    job = store.create_job(who.client_id, who.user_id, name, data, party_id or None, file.content_type, max_pages=max_pages)
+    job = store.create_job(who.client_id, who.user_id, name, data, party_id or None, file.content_type, max_pages=max_pages,
+                           decrypted=decrypted)
     return public_job(job)
 
 

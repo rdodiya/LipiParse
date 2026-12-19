@@ -10,6 +10,8 @@ types or business rules and never imports `modules/`; it reaches modules over HT
 | `app.py` | `create_app(config=None) -> FastAPI`: error shape, CORS, `/public-config`, `/status`, mounts the job routes |
 | `jobs.py` | `/jobs` routes (thin), `ApiError`, the `caller` auth dependency, `public_job()` (the JSON the frontend reads) |
 | `store.py` | `Store` and `Job`: the only code that touches SQLite and (through `storage.py`) the tenant files; every tenant query takes `client_id` |
+| `parties.py` | `GET /parties`, `POST /parties {name}`: a tenant's client workspaces; `clean_name` holds the name rules |
+| `pdf_unlock.py` | `unlock_pdf(data, password) -> bytes` and `open_pdf(...) -> (bytes, pages)`: opens a locked PDF in memory with pypdf; `PdfError` `password_required` / `password_wrong` / `corrupt_file` |
 | `storage.py` | `Storage` protocol (`put/get/delete/list`) and `LocalStorage(root)`: gzip at rest, strict keys `<client_id>/<job_id>` |
 | `history.py` | The per-user `keep_history` rule: 7-day grace when off, `delete_after`, candidates for retention |
 | `settings.py` | `GET /me/settings`, `PUT /me/settings` |
@@ -159,11 +161,13 @@ Errors are always `{code, message, retryable}`.
 |---|---|---|
 | `GET /public-config` | none | `{brand:{name}, googleClientId, devLogin, documentTypes[], limits:{maxPages,maxFileMb}, screens[], plans?}` |
 | `GET /status` | none | `{core:"ok", modules:{name:{name,url,status,kind,version,contract_version,error}}}` |
-| `POST /jobs` | Bearer | multipart `file`, `party_id?`, `password?` (never stored). Policy `authorize` first (with `caller.email` and `caller.ip`): a denial returns the policy's reason as `code` (`trial_exhausted` 402, `page_limit` 422, `policy_unavailable` 503, other reasons 403). An allowed scan's `limits.max_pages` is stored on the job; the worker fails a longer file with `page_limit`. Over `limits.maxFileMb`: `413 file_too_large`. Stores the file and a `queued` job |
-| `GET /jobs?party_id=` | Bearer | The caller's tenant's jobs, newest first |
-| `GET /jobs/{id}` | Bearer | `{id, status, name, party_id, created_at, edited_by_user, error?}`; another tenant's job is `404` |
+| `POST /jobs` | Bearer | multipart `file`, `party_id?`, `password?` (used in memory, never stored: see Locked PDFs). Checks in this order, each before the policy so a mistake never uses up a demo scan: size (`413 file_too_large`), `party_id` (`404 not_found` unless it is this tenant's party), locked PDF (`422 password_required` / `password_wrong`). Then policy `authorize` (with the file's page count when it is a readable PDF, `caller.email` and `caller.ip`): a denial returns the policy's reason as `code` (`trial_exhausted` 402, `page_limit` 422, `policy_unavailable` 503, other reasons 403). An allowed scan's `limits.max_pages` is stored on the job; the worker fails a longer file with `page_limit`. Over `limits.maxFileMb`: `413 file_too_large`. Stores the file and a `queued` job |
+| `GET /parties` | Bearer | `[{id, name}]`, this tenant's parties in creation order (the frontend's `PartyPicker`) |
+| `POST /parties` | Bearer | Body `{"name": "..."}`; answers `200 {id, name}`. Name rules and duplicates in Parties below; a bad body or name is `422 invalid_request` |
+| `GET /jobs?party_id=` | Bearer | The caller's tenant's jobs, newest first; with `party_id` only that party's (an id of another tenant, or an unknown one, matches nothing) |
+| `GET /jobs/{id}` | Bearer | `{id, status, name, party_id, created_at, edited_by_user, error?}` (`party_id` is `null` without a party; the party's name comes from `GET /parties`); another tenant's job is `404` |
 | `DELETE /jobs/{id}` | Bearer | `204`; removes the file, row, results and search rows, writes an audit row (`user_delete`); another tenant's job is `404` |
-| `GET /jobs/{id}/file` | Bearer | The original upload, byte-identical (read through the storage adapter), as an attachment |
+| `GET /jobs/{id}/file` | Bearer | The original upload, byte-identical (read through the storage adapter), as an attachment. For a locked PDF this is the encrypted file as uploaded |
 | `GET /me/settings` | Bearer | `{keep_history, delete_after?}` for this user in this tenant; `delete_after` (ISO time) only while history is off. `drive_connected` is absent (no Drive yet) |
 | `PUT /me/settings` | Bearer | Body exactly `{"keep_history": true\|false}` (a JSON boolean; any other body or extra key: `422 invalid_request`). Returns the same shape as GET |
 | `GET /search?q=&offset=` | Bearer | `[{job_id, job_name, row, text}]`: `row` is the 0-based result row, `null` when the job name matched; `text` is the plain row text (the frontend marks the term). Only the caller's own jobs (client_id **and** user_id). 50 hits per call, best first; `offset` 0 to 500; `q` over 200 characters or a bad `offset`: `422 invalid_request`. A `q` with no words (`*`, `"`, `(`) returns `[]` |
@@ -204,6 +208,63 @@ job has such a revision. The uploaded file is never touched.
 - **Errors, in the order they are checked:** another tenant's or unknown job `404 not_found`; job not finished `409
   not_ready` (retryable), failed `409 job_failed`; bad body `422 invalid_request` (the message never repeats what was
   sent, and never a `500`); stale `409 stale_revision`; checker unavailable `503 module_unavailable`.
+
+## Parties
+
+A party is one client of the firm (PRD 12.1 Task 13). Table `parties (id, client_id, name, name_key, created_at)`, unique
+per `(client_id, name_key)`; created with `CREATE TABLE IF NOT EXISTS`, so an older database just gains it.
+
+- **Name.** Trimmed, inner whitespace collapsed to one space, NFC-normalized, 1 to 120 characters. Control characters
+  (NUL, tab, newline, ...), line and paragraph separators and lone surrogates are refused: `422 invalid_request`. Format
+  characters such as ZWJ and ZWNJ are kept (Hindi and Gujarati text uses them). Gujarati, Hindi, emoji and accents round trip.
+- **Duplicates.** Unique per tenant, compared with Unicode case folding (`Straße` equals `STRASSE`). Adding a name the tenant
+  already has answers `200` with the existing party instead of `409`: the frontend's "New party" form selects whatever id
+  comes back, so this needs no error path. Two tenants may each have an `Acme Traders`: separate ids.
+- **Jobs.** `POST /jobs` with a `party_id` that is not this tenant's party (another tenant's, unknown, malformed) is
+  `404 not_found` and nothing is stored. `GET /jobs?party_id=` filters history. There is no party delete or rename yet.
+
+## Locked PDFs
+
+A bank PDF is often password-protected (PRD 2.2). The password is needed once, so the core opens the PDF **at upload** and
+never sees the password again:
+
+1. `POST /jobs` reads the PDF with `core/pdf_unlock.py`. Not encrypted, or encrypted with an empty user password (every
+   reader opens it without asking): nothing to do, the file is stored as uploaded.
+2. Encrypted, no `password` field (or an empty one): `422 password_required`, retryable `false`. Wrong password (or one over
+   1,024 characters): `422 password_wrong`. Nothing is stored, no job row exists, and the policy is not asked, so a failed
+   attempt does not use up a demo scan. The frontend then shows its password prompt and posts the same file again with
+   `password`.
+3. Right password: the job is created. **Storage rule: the original, encrypted file is stored as uploaded under
+   `<client_id>/<job_id>` and is what `GET /jobs/{id}/file` returns, byte-identical; a decrypted copy is stored beside it
+   under `<client_id>/<job_id>.unlocked` and `jobs.locked` is set.** The worker reads only the decrypted copy
+   (`Store.read_input`); the OCR module never sees a locked file. `Store.delete_job` (user delete and retention) deletes both
+   keys, so the decrypted copy never outlives its job. A locked job whose copy has gone missing fails with `file_missing`.
+4. **The password is never persisted anywhere**: not in SQLite (jobs, audit), not in storage, not in logs (no line carries
+   request bodies, and `PdfError` messages are fixed text), not in error responses. It lives in the request's memory until
+   the response is sent. `tests/test_locked_pdf.py::test_password_not_in_db_or_logs` scans the log output, the database
+   files and every stored file for it. pypdf is used in memory only; this module writes no temporary file.
+5. A `password` sent with an image, with an unencrypted PDF, or with a PDF pypdf cannot read is ignored. A PDF pypdf cannot
+   read at all is **not** rejected at upload (PDFium can repair files pypdf cannot): it is stored and the OCR module
+   fails the job with `corrupt_file`. A locked PDF pypdf cannot read at all reaches OCR as it is and fails the job with
+   the module's `password_required`.
+
+**PDF library: pypdf 7.4.2 (BSD-3-Clause, pure Python) with `cryptography` (Apache-2.0 or BSD) for AES.** It reads RC4 (40 and
+128 bit), AES-128 and AES-256, and writes a decrypted copy with no native binary to ship. `pikepdf` (MPL-2.0, wraps qpdf)
+would keep the file bytes closer to the original but is a large native wheel per platform with a weak-copyleft licence;
+the OCR input does not need byte fidelity, only readable pages. The decrypted copy is a pypdf rewrite of the document.
+
+## Page limit
+
+`page_limit` (422, retryable `false`) can come from three places, all with the same code:
+
+- **At upload**, for a readable PDF (also a locked one, once opened): the page count is sent to the policy's `authorize`, which
+  answers `page_limit` for a file over its ceiling (the demo: 3 pages). Nothing is stored and no scan is counted (the
+  demo policy checks the page count before it counts a scan). The message names both numbers.
+- **In the worker**, when the OCR returns more pages than the `limits.max_pages` stored on the job at upload.
+- **In the OCR module** itself (`modules/ocr_liteparse`: more than 50 pages), passed on with its own code and message.
+
+Without a policy module there is no ceiling at upload (`limits.maxPages` in `/public-config` is what the frontend shows,
+not something the core enforces).
 
 ## Pipeline and worker
 
@@ -284,11 +345,11 @@ curl -H "Authorization: Bearer dev-token" "http://127.0.0.1:8000/jobs/<id>/expor
 
 The frontend (`frontend/public/config.json` has `apiBase` `http://localhost:8000`; serve the built site with
 `node scripts/serve-out.mjs --port 3000 --base /LipiParse` from `frontend/`) signs in with "Continue as dev user"
-(shown only with `DEV_LOGIN=1`), which sends `dev-token`. The core has no `/parties`, `/me/drive`, `/templates` or `/compare` yet (B10, later);
+(shown only with `DEV_LOGIN=1`), which sends `dev-token`. The core has no `/me/drive`, `/templates` or `/compare` yet (later tasks);
 those screens get a 404 until then.
 
 ## Test
 
 ```
-python -m pytest tests/test_tenancy.py tests/test_pipeline.py tests/test_export.py tests/test_identity.py tests/test_retention.py tests/test_history_search.py tests/test_revisions.py -q
+python -m pytest tests/test_tenancy.py tests/test_pipeline.py tests/test_export.py tests/test_identity.py tests/test_retention.py tests/test_history_search.py tests/test_revisions.py tests/test_pdf_unlock.py tests/test_locked_pdf.py tests/test_parties.py -q
 ```

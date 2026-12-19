@@ -13,6 +13,7 @@ from starlette.exceptions import HTTPException
 from .config import Config, load_config
 from .identity import CertsTransport
 from .jobs import ApiError, router as jobs_router
+from .parties import router as parties_router
 from .policy_client import PolicyClient
 from .registry import load_registry
 from .routes_export import router as export_router
@@ -74,6 +75,7 @@ def create_app(config: Config | None = None) -> FastAPI:
         return {"core": "ok", "modules": {name: asdict(s) for name, s in registry.check().items()}}
 
     app.include_router(jobs_router)
+    app.include_router(parties_router)
     app.include_router(results_router)
     app.include_router(export_router)
     app.include_router(settings_router)

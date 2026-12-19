@@ -28,7 +28,16 @@ CREATE TABLE IF NOT EXISTS jobs (
     error_code TEXT,
     error_message TEXT,
     created_at TEXT NOT NULL,
-    max_pages INTEGER
+    max_pages INTEGER,
+    locked INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS parties (
+    id TEXT PRIMARY KEY,
+    client_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    name_key TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE (client_id, name_key)
 );
 CREATE INDEX IF NOT EXISTS jobs_by_client ON jobs (client_id, seq);
 CREATE INDEX IF NOT EXISTS jobs_by_status ON jobs (status, seq);
@@ -83,9 +92,11 @@ class Job:
     created_at: str
     max_pages: int | None = None  # from the policy's limits at upload; the worker fails a longer file (page_limit)
     edited_by_user: bool = False  # the latest result revision is an edit (get_job and list_jobs only)
+    locked: bool = False  # the stored original is an encrypted PDF; the worker reads the derived copy (`read_input`)
 
     def __post_init__(self):
         self.edited_by_user = bool(self.edited_by_user)  # SQLite's 0 or 1
+        self.locked = bool(self.locked)
 
     @classmethod
     def of(cls, row: sqlite3.Row) -> "Job":
@@ -100,8 +111,11 @@ class Store:
         with self._db() as db:
             db.execute("PRAGMA journal_mode=WAL")
             db.executescript(SCHEMA)
-            if "max_pages" not in {r["name"] for r in db.execute("PRAGMA table_info(jobs)")}:  # a B2-B6 database
+            columns = {r["name"] for r in db.execute("PRAGMA table_info(jobs)")}
+            if "max_pages" not in columns:  # a B2-B6 database
                 db.execute("ALTER TABLE jobs ADD COLUMN max_pages INTEGER")
+            if "locked" not in columns:  # a B2-B9 database
+                db.execute("ALTER TABLE jobs ADD COLUMN locked INTEGER NOT NULL DEFAULT 0")
 
     @contextmanager
     def _db(self):
@@ -132,14 +146,19 @@ class Store:
         return self.storage.file(self._key(client_id, job_id))
 
     def create_job(self, client_id: str, user_id: str, name: str, data: bytes,
-                   party_id: str | None = None, content_type: str | None = None, max_pages: int | None = None) -> Job:
+                   party_id: str | None = None, content_type: str | None = None, max_pages: int | None = None,
+                   decrypted: bytes | None = None) -> Job:
+        """`data` is stored as uploaded (the download). `decrypted` (an encrypted PDF opened at upload) is stored beside
+        it under its own key and marks the job `locked`: the worker reads that copy, never the original."""
         job_id = uuid.uuid4().hex
         self.storage.put(self._key(client_id, job_id), data)
+        if decrypted is not None:
+            self.storage.put(self._input_key(client_id, job_id), decrypted)
         created = datetime.now(timezone.utc).isoformat()
         with self._db() as db:
-            db.execute("INSERT INTO jobs (id, client_id, user_id, name, party_id, content_type, created_at, max_pages) "
-                       "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                       (job_id, client_id, user_id, name, party_id, content_type, created, max_pages))
+            db.execute("INSERT INTO jobs (id, client_id, user_id, name, party_id, content_type, created_at, max_pages, locked) "
+                       "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                       (job_id, client_id, user_id, name, party_id, content_type, created, max_pages, decrypted is not None))
         return self.get_job(client_id, job_id)
 
     def get_job(self, client_id: str, job_id: str) -> Job | None:
@@ -154,7 +173,13 @@ class Store:
                               "ORDER BY seq DESC", (client_id, party_id, party_id)).fetchall()
         return [Job.of(r) for r in rows]
 
+    @classmethod
+    def _input_key(cls, client_id: str, job_id: str) -> str:
+        """Where a locked job's decrypted copy lives (next to the original, same tenant folder)."""
+        return f"{cls._key(client_id, job_id)}.unlocked"
+
     def read_file(self, client_id: str, job_id: str) -> bytes | None:
+        """The original, exactly as uploaded (the download)."""
         if not self.get_job(client_id, job_id):
             return None
         try:
@@ -162,11 +187,23 @@ class Store:
         except FileNotFoundError:
             return None
 
+    def read_input(self, client_id: str, job_id: str) -> bytes | None:
+        """What the worker processes: the decrypted copy of a locked job, otherwise the original."""
+        job = self.get_job(client_id, job_id)
+        if not job:
+            return None
+        try:
+            return self.storage.get(self._input_key(client_id, job_id) if job.locked else self._key(client_id, job_id))
+        except FileNotFoundError:
+            return None
+
     def delete_job(self, client_id: str, job_id: str) -> bool:
-        """Remove the job's file, then its row, results and search rows in one transaction. The one delete path (user
-        delete and retention). The file goes first: if that fails, nothing is gone and the delete can be retried."""
+        """Remove the job's files (original and decrypted copy), then its row, results and search rows in one transaction.
+        The one delete path (user delete and retention). The files go first: if that fails, nothing is gone and the
+        delete can be retried."""
         if not self.get_job(client_id, job_id):
             return False
+        self.storage.delete(self._input_key(client_id, job_id))
         self.storage.delete(self._key(client_id, job_id))
         with self._tx() as db:
             deleted = db.execute("DELETE FROM jobs WHERE client_id = ? AND id = ?", (client_id, job_id)).rowcount
@@ -174,6 +211,29 @@ class Store:
                 db.execute("DELETE FROM results WHERE job_id = ?", (job_id,))
                 db.execute("DELETE FROM search_index WHERE client_id = ? AND job_id = ?", (client_id, job_id))
         return bool(deleted)
+
+    # ---- parties (core/parties.py holds the name rules) ----
+
+    def add_party(self, client_id: str, name: str) -> dict:
+        """The tenant's party called `name` (compared case-insensitively): the existing one, or a new one."""
+        key = name.casefold()
+        with self._tx() as db:
+            row = db.execute("SELECT id, name FROM parties WHERE client_id = ? AND name_key = ?", (client_id, key)).fetchone()
+            if row:
+                return dict(row)
+            party_id = uuid.uuid4().hex
+            db.execute("INSERT INTO parties (id, client_id, name, name_key, created_at) VALUES (?, ?, ?, ?, ?)",
+                       (party_id, client_id, name, key, datetime.now(timezone.utc).isoformat()))
+        return {"id": party_id, "name": name}
+
+    def list_parties(self, client_id: str) -> list[dict]:
+        with self._db() as db:
+            rows = db.execute("SELECT id, name FROM parties WHERE client_id = ? ORDER BY rowid", (client_id,)).fetchall()
+        return [dict(r) for r in rows]
+
+    def has_party(self, client_id: str, party_id: str) -> bool:
+        with self._db() as db:
+            return db.execute("SELECT 1 FROM parties WHERE client_id = ? AND id = ?", (client_id, party_id)).fetchone() is not None
 
     # ---- history setting (core/history.py holds the rules) ----
 

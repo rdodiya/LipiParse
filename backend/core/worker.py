@@ -41,7 +41,7 @@ def process(store: Store, registry: Registry, job: Job, **options) -> None:
     try:
         if not names:
             raise PipelineError("pipeline_misconfigured", "No pipeline is configured.")
-        data = store.read_file(job.client_id, job.id)
+        data = store.read_input(job.client_id, job.id)  # a locked PDF's decrypted copy, never the encrypted original
         if data is None:
             raise PipelineError("file_missing", "The uploaded file is no longer stored.")
         result = run_pipeline(job, build_steps(registry, names), data, document_type=doc_type, **options)

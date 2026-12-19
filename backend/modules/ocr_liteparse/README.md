@@ -30,7 +30,7 @@ Limits (constants in `service.py`): 20 MB per file, 50 pages, 150 dpi OCR render
 | `unsupported_type` | 415 | a recognised but unsupported format (zip/Office, GIF, BMP, WebP, RTF) |
 | `file_too_large` | 413 | over 20 MB (checked from `Content-Length` before the body is read) |
 | `page_limit` | 422 | more than 50 pages (counted before any extraction) |
-| `password_required` | 422 | an encrypted PDF (passwords arrive in B10) |
+| `password_required` | 422 | an encrypted PDF reached the module. The core opens locked PDFs at upload and sends the decrypted copy, so this is a fallback for a locked file the core could not read |
 | `invalid_request` | 422 | unknown `lang` |
 
 Without `lang` all three languages are read (the core sends no hint). English is always read, first: with Hindi as the
