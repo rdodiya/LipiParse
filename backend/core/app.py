@@ -13,6 +13,7 @@ from .config import Config, load_config
 from .jobs import ApiError, router as jobs_router
 from .policy_client import PolicyClient
 from .registry import load_registry
+from .routes_export import router as export_router
 from .store import Store
 
 
@@ -48,7 +49,7 @@ def create_app(config: Config | None = None) -> FastAPI:
         return error(e.status_code, "not_found" if e.status_code == 404 else "http_error", str(e.detail))
 
     app.add_middleware(CORSMiddleware, allow_origins=[config.cors_origin], allow_headers=["Authorization", "Content-Type"],
-                       allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"])
+                       expose_headers=["Content-Disposition"], allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"])
 
     @app.middleware("http")  # added last, so it runs first: other origins never reach CORS or a route
     async def reject_other_origins(request: Request, call_next):
@@ -66,4 +67,5 @@ def create_app(config: Config | None = None) -> FastAPI:
         return {"core": "ok", "modules": {name: asdict(s) for name, s in registry.check().items()}}
 
     app.include_router(jobs_router)
+    app.include_router(export_router)
     return app

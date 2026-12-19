@@ -30,7 +30,7 @@ def test_xlsx_is_a_zip_container(http):
 def test_csv_max_rows_limits_data_rows(http):
     lines = render(http, "csv", max_rows=5).text.strip().splitlines()
     assert len(lines) == 1 + 5, "header plus five data rows"
-    assert lines[0] == "Date,Amount"
+    assert lines[0].lstrip("\ufeff") == "Date,Amount", "a UTF-8 BOM in front is allowed (Excel needs it for Gujarati and Hindi)"
 
 
 def test_md_has_header_row_and_separator(http):

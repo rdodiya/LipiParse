@@ -1,0 +1,6 @@
+# The module's identity. app.py serves this at GET /manifest; contract_version is fixed by contracts/.
+name: export_xlsx
+kind: export
+version: 0.1.0
+contract_version: ca-extract/1
+capabilities: [xlsx, csv, md]  # output formats; `format` of /render must be one of these

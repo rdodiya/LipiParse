@@ -13,6 +13,7 @@ types or business rules and never imports `modules/`; it reaches modules over HT
 | `pipeline.py` | `run_pipeline(job, steps, data) -> JobResult`: runs the steps over HTTP, retries only `retryable` errors |
 | `worker.py` | `run_once(store, registry)` and the `python -m core.worker` loop: one job at a time |
 | `results.py` | `JobResult`: `{revision, edited_by_user, columns, rows, checks}` (what `GET /jobs/{id}/result` returns) |
+| `routes_export.py` | `GET /jobs/{id}/export`: renders the latest revision through the `export` module |
 | `registry.py` | `load_registry(path) -> Registry`, `Registry.check() -> dict[str, ModuleStatus]`, `Registry.url(name)` |
 | `policy_client.py` | `PolicyClient.authorize(...) -> Decision`: allow when no `policy` module is configured |
 | `config.py` | `Config`, `load_config()`: reads `core.env`, then the environment |
@@ -50,8 +51,8 @@ at `http://localhost:8000`.
 modules:                                  # name -> base URL; names are free, the kind comes from /manifest
   ocr: http://127.0.0.1:8101
   document.table: http://127.0.0.1:8102   # modules/doc_table, document type `table`
-  document.bank: http://127.0.0.1:8103    # a later module
-  export: http://127.0.0.1:8104
+  document.bank: http://127.0.0.1:8104    # a later module
+  export: http://127.0.0.1:8103           # modules/export_xlsx; the name must be `export`
   policy: http://127.0.0.1:8105           # optional; absent means every action is allowed
 pipelines:                                # document type -> steps in order (the worker uses the first one for now)
   table: [ocr, document.table, export]
@@ -77,6 +78,7 @@ Errors are always `{code, message, retryable}`.
 | `DELETE /jobs/{id}` | Bearer | `204`; removes the row and the file; another tenant's job is `404` |
 | `GET /jobs/{id}/file` | Bearer | The original upload as an attachment |
 | `GET /jobs/{id}/result?revision=` | Bearer | `JobResult` of the latest (or the given) revision. `409 not_ready` (retryable) while `queued`/`running`, `409 job_failed` with the job's message when failed, `404` for another tenant's job or an unknown revision |
+| `GET /jobs/{id}/export?format=xlsx\|csv\|md` | Bearer | The latest revision as a file (`Content-Disposition: attachment; filename*=UTF-8''<job name, extension swapped>`, exposed to the browser by CORS). Another tenant's job: `404`. Not finished: `409 not_ready` (retryable); failed: `409 job_failed`. Missing or unknown `format`: `422 invalid_request`. Policy `authorize(action='export')` runs first: a denial returns its reason as `code` (like job create); its `limits.max_rows` and `limits.watermark` are passed to the module as render options. Export module not configured, down, slow or refused: `503 module_unavailable` (retryable). A module refusal (`too_many_rows`, ...) is passed on with its own code |
 
 Job status: `queued`, `running`, `done`, `failed`. The worker takes jobs with `Store.claim_next_job()`, which serves
 tenants round-robin (the tenant served longest ago goes next), and ends each with `Store.finish_job()`.
@@ -110,8 +112,50 @@ The result is saved as revision 1 (`Store.save_result`; an existing revision is 
 - `run_once(store, registry, sleep=..., backoff=..., attempts=..., timeout=...)` runs a single job and returns `False`
   when the queue is empty; tests call it directly.
 
+## Run the whole stack locally
+
+Six processes, each in its own terminal, all from `backend/` (use `.venv/Scripts/python`; on Linux and macOS `.venv/bin/python`).
+`modules.yaml` and `core.env` are git-ignored; create them first:
+
+```
+# modules.yaml
+modules:
+  ocr: http://127.0.0.1:8101
+  document.table: http://127.0.0.1:8102
+  export: http://127.0.0.1:8103
+pipelines:
+  table: [ocr, document.table, export]
+
+# core.env
+CORS_ORIGIN=http://localhost:3000
+DATA_DIR=data
+MODULES_FILE=modules.yaml
+```
+
+```
+python -m uvicorn --factory modules.ocr_liteparse.app:create_app --host 127.0.0.1 --port 8101
+python -m uvicorn --factory modules.doc_table.app:create_app --host 127.0.0.1 --port 8102
+python -m uvicorn --factory modules.export_xlsx.app:create_app --host 127.0.0.1 --port 8103
+python -m uvicorn --factory core.app:create_app --host 127.0.0.1 --port 8000
+python -m core.worker
+```
+
+Check `GET http://127.0.0.1:8000/status` (every module `ok`), then upload, poll and export with the dev token:
+
+```
+curl -H "Authorization: Bearer dev-token" -F file=@statement.pdf http://127.0.0.1:8000/jobs          # -> {"id": ..., "status": "queued"}
+curl -H "Authorization: Bearer dev-token" http://127.0.0.1:8000/jobs/<id>                            # until "status": "done"
+curl -H "Authorization: Bearer dev-token" http://127.0.0.1:8000/jobs/<id>/result
+curl -H "Authorization: Bearer dev-token" "http://127.0.0.1:8000/jobs/<id>/export?format=xlsx" -o statement.xlsx
+```
+
+The frontend (`frontend/public/config.json` has `apiBase` `http://localhost:8000`; serve the built site with
+`node scripts/serve-out.mjs --port 3000 --base /LipiParse` from `frontend/`) signs in with "Continue as dev user", which
+sends `dev-token`. The core has no `/parties`, `/search`, `/me/*`, `/templates`, `/compare` or result PATCH yet (B8 to B10);
+those screens get a 404 until then.
+
 ## Test
 
 ```
-python -m pytest tests/test_tenancy.py tests/test_pipeline.py -q
+python -m pytest tests/test_tenancy.py tests/test_pipeline.py tests/test_export.py -q
 ```

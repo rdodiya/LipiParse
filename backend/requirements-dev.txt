@@ -1,4 +1,5 @@
 -r requirements.txt
 -r modules/ocr_liteparse/requirements.txt
+-r modules/export_xlsx/requirements.txt
 pytest==9.2.0
 jsonschema==4.26.0
