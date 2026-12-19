@@ -18,12 +18,13 @@ app/                    routes
   workspace/layout.tsx  client-side auth guard + sidebar shell (Upload, Current job, History and search)
   workspace/page.tsx    upload + recent jobs
   workspace/job/        job page (placeholder; one static route, id comes from ?id=)
-components/             UploadBox, PasswordPrompt, JobStatus, RecentJobs, Mark, ServiceDown, GoogleSignIn, HeaderControls
+components/             UploadBox, PasswordPrompt, JobStatus, RecentJobs, FilePreview, Mark, ServiceDown, GoogleSignIn, HeaderControls
 lib/
   config.ts             loadConfig, AppConfig
   configContext.tsx     ConfigProvider, useConfig, RequireConfig
   api.ts                createApi, ApiError
   auth.tsx              AuthProvider, useAuth, safeNext
+  preview.ts            previewKind(filename): pdf | image | docx | grid | text | none
   useJobPoll.ts         polls GET /jobs/{id} until done or failed
   currentJob.ts         remembers the job id for the sidebar's "Current job"
 mock-core/server.mjs    in-memory stand-in for the core API (no dependencies)
@@ -78,6 +79,23 @@ Open http://localhost:3000/login/ and choose "Continue as dev user" (the mock se
 - A file name containing `fail` ends as a failed job.
 
 `public/config.json` points at `http://localhost:8000`, so no other setup is needed.
+
+## File preview
+
+`<FilePreview jobId fileName contentType? />` shows the original upload read-only, on a light page in a 4px halo (light in dark mode too). It fetches `GET /jobs/{id}/file` with the bearer token through `api.blob`, so there is no plain link; the Download button does the same fetch. Object URLs are revoked on unmount. Nothing about the document is logged.
+
+Rendering is native, chosen after checking the Open File Viewer packages on npm (`@open-file-viewer/core` and `/react`, both MIT 1.0.0): they pull in about 25 runtime dependencies (three, mermaid, leaflet, a fork of SheetJS and more) whose licences we have not vetted, so they were not added. Used instead:
+
+| Kind | Rendering | Library (licence) |
+| --- | --- | --- |
+| pdf | `<iframe>` of an object URL typed `application/pdf` | browser |
+| jpg, jpeg, png | `<img>` | browser |
+| docx | `docx-preview` 0.4.1, loaded on demand (a separate ~77 KB gzip chunk, not in first load) | Apache-2.0 (needs `jszip`, MIT or GPL, used under MIT) |
+| csv | read-only table, first 500 rows, loaded on demand | `papaparse` 5.7.2 (MIT) |
+| md, txt | plain text in a `<pre>` (never parsed as HTML), first 200,000 characters | browser |
+| xlsx and anything else | "No preview, download only" and a Download button | none: no MIT spreadsheet parser was vetted; the extracted rows are in the result grid (Task 6) |
+
+When the CSP meta tag is added (Task 9) it needs `frame-src blob:` and `img-src blob: data:`.
 
 ## Deploy
 

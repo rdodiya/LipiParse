@@ -143,6 +143,19 @@ main { padding: var(--s8); max-width: 1480px; width: 100%; flex: 1; }
 .login-aside { display: flex; flex-direction: column; gap: var(--s2); justify-content: flex-end; }
 @media (max-width: 720px) { .narrow { grid-template-columns: minmax(0, 1fr); } .login-pane { padding: var(--s6) var(--s5); } }
 
+/* ---- original document: a light page laid on the desk (4px halo, flat, light in both modes) ---- */
+.orig { display: flex; flex-direction: column; gap: var(--s4); padding: var(--s4); }
+.pane-title { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s3); }
+.orig .btn { align-self: flex-start; }
+.doc { background: #fcfcfa; color: #1c1d1f; border: 1px solid var(--line2); box-shadow: 0 0 0 4px var(--surface2); margin: 4px; padding: var(--s3); font-size: 12px; overflow: auto; max-height: 70vh; }
+.doc-note { color: #55585d; margin: var(--s2) 0 0; }
+.doc-frame { display: block; width: 100%; height: 65vh; border: 0; background: #fcfcfa; }
+.doc-img { display: block; max-width: 100%; height: auto; }
+.doc-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+.doc-table { border-collapse: collapse; width: 100%; }
+.doc-table th, .doc-table td { text-align: left; padding: var(--s1) var(--s2); border-bottom: 1px solid #c9cbcf; border-right: 1px solid #e3e4e6; }
+.doc-table th { font-weight: 500; color: #55585d; border-bottom: 2px solid #c9cbcf; }
+
 /* ---- workspace shell: 240px sidebar, 36px rows; a horizontal strip under 1100px ---- */
 .i { width: 16px; height: 16px; flex: none; }
 .i-lg { width: 32px; height: 32px; }
