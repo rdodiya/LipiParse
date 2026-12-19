@@ -129,7 +129,7 @@ main { padding: var(--s8); max-width: 1480px; width: 100%; flex: 1; }
 /* ---- service unreachable: a ruled sheet, flat, 2px radius, failure carried by a rule and text ---- */
 .service-down {
   padding: var(--s8); margin: var(--s16) 0; gap: var(--s4);
-  background: var(--surface); border: 1px solid var(--line2); border-left: 4px solid var(--fail); border-radius: var(--r);
+  background: var(--surface); border: 1px solid var(--fail); border-radius: var(--r);
 }
 .service-down h2 { color: var(--fail-ink); }
 
