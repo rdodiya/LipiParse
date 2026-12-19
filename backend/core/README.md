@@ -15,7 +15,9 @@ types or business rules and never imports `modules/`; it reaches modules over HT
 | `results.py` | `JobResult`: `{revision, edited_by_user, columns, rows, checks}` (what `GET /jobs/{id}/result` returns) |
 | `routes_export.py` | `GET /jobs/{id}/export`: renders the latest revision through the `export` module |
 | `registry.py` | `load_registry(path) -> Registry`, `Registry.check() -> dict[str, ModuleStatus]`, `Registry.url(name)` |
-| `policy_client.py` | `PolicyClient.authorize(...) -> Decision`: allow when no `policy` module is configured |
+| `policy_client.py` | `PolicyClient.authorize(..., email=, ip=) -> Decision` before a job, `PolicyClient.usage(...)` after: allow when no `policy` module is configured |
+| `identity.py` | `verify_google_token(id_token, config, transport) -> Caller{client_id, user_id, email}`, `client_ip(request, trusted_proxies)` |
+| `retention.py` | `run_retention(now) -> RetentionReport` and the `python -m core.retention` CLI |
 | `config.py` | `Config`, `load_config()`: reads `core.env`, then the environment |
 
 ## Config
@@ -28,11 +30,58 @@ process environment, which wins.
 | `CORS_ORIGIN` | `http://localhost:3000` | The only browser origin allowed. A request with any other `Origin` gets `403 forbidden_origin` |
 | `DATA_DIR` | `data` | `core.db` (SQLite, WAL) and `files/<client_id>/<job_id>` |
 | `MODULES_FILE` | `modules.yaml` | The registry file (below). Missing file: no modules, no policy |
-| `PUBLIC_CONFIG_FILE` | (built-in defaults) | JSON served at `GET /public-config` |
+| `PUBLIC_CONFIG_FILE` | (built-in defaults) | JSON served at `GET /public-config`; `googleClientId` and `devLogin` in it are always replaced by `GOOGLE_CLIENT_ID` and `DEV_LOGIN` |
 | `CORE_ENV` | `core.env` | Where to read the env file |
+| `GOOGLE_CLIENT_ID` | (empty) | The OAuth client id: the only accepted token audience, and `googleClientId` in `/public-config`. Empty: every Google token is refused (`401`) |
+| `ALLOWED_EMAIL_DOMAINS` | (empty) | Comma-separated email domains accepted, for example `firm.example`. `*` accepts any verified Google account (the public demo) |
+| `ALLOWED_EMAILS` | (empty) | Comma-separated single addresses accepted on top of the domains. Both empty: nobody is accepted (`403`) |
+| `DEFAULT_CLIENT_ID` | `default` | The tenant every accepted Google user belongs to (letters, digits, `-`, `_`) |
+| `DEV_LOGIN` | off | `1` accepts `Bearer dev-token` (`client_id "dev"`) and shows "Continue as dev user" (`devLogin: true`). Local development only; never in production |
+| `TRUSTED_PROXIES` | (empty) | Comma-separated peer addresses (for example `127.0.0.1` for Caddy on the same VM) whose `X-Forwarded-For` is believed. Empty: the peer address is the client's IP |
+| `DEMO_CLIENT_IDS` | (empty) | Comma-separated tenants whose jobs are deleted after `DEMO_RETENTION_HOURS` |
+| `DEMO_RETENTION_HOURS` | `24` | Demo files' lifetime (PRD 5) |
+| `RETENTION_DAYS` | `30` | Every job's lifetime (PRD 10.1) |
 
-Auth until B7: a fixed token map, `dev-token -> (client_id "dev", user "dev@local")` (`config.DEV_TOKENS`). Send
-`Authorization: Bearer dev-token`. Missing or unknown token: `401 unauthorized`.
+## Identity
+
+The frontend sends the Google Identity Services `credential` (an ID token) as `Authorization: Bearer <id_token>`; there
+is no cookie. The `caller` dependency (`jobs.py`) checks it on **every request and only then**: a job already queued or
+running never looks at the token, so a token that expires mid-job does not affect the job; the next API call returns
+`401 unauthorized` and the frontend signs in again (Review Focus 5).
+
+- `verify_google_token` uses `google-auth` (`google.oauth2.id_token.verify_oauth2_token`): signature against Google's
+  certificates, audience `GOOGLE_CLIENT_ID`, issuer `accounts.google.com`, expiry. `email_verified` must be true.
+- **Mapping rule.** One deployment is one client's single-tenant bundle: every accepted user gets `client_id =
+  DEFAULT_CLIENT_ID` and `user_id = google:<sub>` (Google's stable id). Accepted means the email is in `ALLOWED_EMAILS`
+  or its domain is in `ALLOWED_EMAIL_DOMAINS` (`*` = any). The public demo: `DEFAULT_CLIENT_ID=demo`,
+  `ALLOWED_EMAIL_DOMAINS=*`, `DEMO_CLIENT_IDS=demo` and `policy` pointing at `policy_demo`.
+- Errors: missing, malformed, forged, expired or wrong-audience token `401 unauthorized`; valid token but unverified email
+  or not accepted `403 forbidden`; Google's certificates unreachable `503 auth_unavailable` (retryable). Never a 500.
+- `Bearer dev-token` works only with `DEV_LOGIN=1` (off by default). Local development: put `DEV_LOGIN=1` in `core.env`.
+- Google's certificates are fetched with httpx and cached for their `max-age` (`identity.CertsTransport`; tests replace
+  `app.state.google_transport`, so no test touches the network). Tokens are never logged; rejections log the exception type only.
+- **Client IP** (sent to the policy as `caller.ip`): the peer address. Only when the peer is in `TRUSTED_PROXIES` is
+  `X-Forwarded-For` read, taking its rightmost address that is not a trusted proxy (addresses to its left come from the
+  client and can be forged).
+
+## Retention
+
+`run_retention(now) -> RetentionReport` deletes jobs (row, results, file; from B8 also search rows, which belong in
+`Store.delete_job`, the one delete path) created before `now - DEMO_RETENTION_HOURS` for tenants in `DEMO_CLIENT_IDS`
+and before `now - RETENTION_DAYS` for every tenant. Running jobs are skipped. Each deletion goes through the
+tenant-scoped `Store.delete_job(client_id, job_id)` and writes an `audit` row (`client_id, job_id, event
+'retention_delete', reason 'demo_expired' | 'retention_expired', at`), never content. A second run deletes nothing.
+`now` is injectable for tests.
+
+Run it nightly with the same `core.env`, from `backend/`. Cron (with `flock`, so two runs never overlap):
+
+```
+15 2 * * *  cd /opt/lipiparse/backend && flock -n /tmp/lipiparse-retention.lock .venv/bin/python -m core.retention >> /var/log/lipiparse-retention.log 2>&1
+```
+
+Or a systemd timer: a `lipiparse-retention.service` (`Type=oneshot`, `WorkingDirectory=/opt/lipiparse/backend`,
+`ExecStart=/usr/bin/flock -n /tmp/lipiparse-retention.lock /opt/lipiparse/backend/.venv/bin/python -m core.retention`)
+plus a `lipiparse-retention.timer` with `OnCalendar=*-*-* 02:15:00` and `Persistent=true`.
 
 ## Run
 
@@ -51,9 +100,9 @@ at `http://localhost:8000`.
 modules:                                  # name -> base URL; names are free, the kind comes from /manifest
   ocr: http://127.0.0.1:8101
   document.table: http://127.0.0.1:8102   # modules/doc_table, document type `table`
-  document.bank: http://127.0.0.1:8104    # a later module
+  document.bank: http://127.0.0.1:8105    # a later module
   export: http://127.0.0.1:8103           # modules/export_xlsx; the name must be `export`
-  policy: http://127.0.0.1:8105           # optional; absent means every action is allowed
+  policy: http://127.0.0.1:8104           # modules/policy_demo; optional; absent means every action is allowed
 pipelines:                                # document type -> steps in order (the worker uses the first one for now)
   table: [ocr, document.table, export]
   bank_statement: [ocr, document.bank, export]
@@ -72,7 +121,7 @@ Errors are always `{code, message, retryable}`.
 |---|---|---|
 | `GET /public-config` | none | `{brand:{name}, googleClientId, devLogin, documentTypes[], limits:{maxPages,maxFileMb}, screens[], plans?}` |
 | `GET /status` | none | `{core:"ok", modules:{name:{name,url,status,kind,version,contract_version,error}}}` |
-| `POST /jobs` | Bearer | multipart `file`, `party_id?`, `password?` (never stored). Policy `authorize` first: a denial returns the policy's reason as `code` (`trial_exhausted` 402, other reasons 403). Over `limits.maxFileMb`: `413 file_too_large`. Stores the file and a `queued` job |
+| `POST /jobs` | Bearer | multipart `file`, `party_id?`, `password?` (never stored). Policy `authorize` first (with `caller.email` and `caller.ip`): a denial returns the policy's reason as `code` (`trial_exhausted` 402, `page_limit` 422, `policy_unavailable` 503, other reasons 403). An allowed scan's `limits.max_pages` is stored on the job; the worker fails a longer file with `page_limit`. Over `limits.maxFileMb`: `413 file_too_large`. Stores the file and a `queued` job |
 | `GET /jobs?party_id=` | Bearer | The caller's tenant's jobs, newest first |
 | `GET /jobs/{id}` | Bearer | `{id, status, name, party_id, created_at, edited_by_user, error?}`; another tenant's job is `404` |
 | `DELETE /jobs/{id}` | Bearer | `204`; removes the row and the file; another tenant's job is `404` |
@@ -100,7 +149,9 @@ For each job the worker re-checks the registry, then runs the pipeline's steps i
 | `export` | none: rendered on demand from the latest revision (B6) | |
 
 The result is saved as revision 1 (`Store.save_result`; an existing revision is never overwritten) and the job becomes
-`done`. A pipeline without a `document` step fails with `pipeline_misconfigured`.
+`done`; then the worker sends the policy `POST /usage {caller, action: scan, pages, job_id}` (pages = the OCR page
+count). A failed usage call is logged and the job stays `done`. A pipeline without a `document` step fails with
+`pipeline_misconfigured`. A job whose OCR returns more pages than its `max_pages` fails with `page_limit`.
 
 - **Retries:** only errors whose body has `retryable: true` are retried: 3 attempts, pauses of `backoff`, `2*backoff`
   seconds (default 0.5). Any other error fails the job at once with the module's own `code` and `message`.
@@ -130,6 +181,15 @@ pipelines:
 CORS_ORIGIN=http://localhost:3000
 DATA_DIR=data
 MODULES_FILE=modules.yaml
+DEV_LOGIN=1                       # local only: accept `dev-token`
+# GOOGLE_CLIENT_ID=<id>.apps.googleusercontent.com   # to try real Google sign-in
+# ALLOWED_EMAIL_DOMAINS=*
+```
+
+To try the demo limits, also run `policy_demo` and add `policy: http://127.0.0.1:8104` to `modules.yaml`:
+
+```
+python -m uvicorn --factory modules.policy_demo.app:create_app --host 127.0.0.1 --port 8104
 ```
 
 ```
@@ -150,12 +210,12 @@ curl -H "Authorization: Bearer dev-token" "http://127.0.0.1:8000/jobs/<id>/expor
 ```
 
 The frontend (`frontend/public/config.json` has `apiBase` `http://localhost:8000`; serve the built site with
-`node scripts/serve-out.mjs --port 3000 --base /LipiParse` from `frontend/`) signs in with "Continue as dev user", which
-sends `dev-token`. The core has no `/parties`, `/search`, `/me/*`, `/templates`, `/compare` or result PATCH yet (B8 to B10);
+`node scripts/serve-out.mjs --port 3000 --base /LipiParse` from `frontend/`) signs in with "Continue as dev user"
+(shown only with `DEV_LOGIN=1`), which sends `dev-token`. The core has no `/parties`, `/search`, `/me/*`, `/templates`, `/compare` or result PATCH yet (B8 to B10);
 those screens get a 404 until then.
 
 ## Test
 
 ```
-python -m pytest tests/test_tenancy.py tests/test_pipeline.py tests/test_export.py -q
+python -m pytest tests/test_tenancy.py tests/test_pipeline.py tests/test_export.py tests/test_identity.py tests/test_retention.py -q
 ```

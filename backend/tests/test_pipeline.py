@@ -46,7 +46,7 @@ def system(tmp_path, ocr_app=None, document_app=None):
         yaml = tmp_path / "modules.yaml"
         yaml.write_text(f"modules:\n  ocr: {ocr}\n  document.table: {doc}\n  export: {export}\n"
                         "pipelines:\n  table: [ocr, document.table, export]\n", encoding="utf-8")
-        config = Config(cors_origin=ORIGIN, data_dir=str(tmp_path / "data"), modules_file=str(yaml), tokens=TOKENS)
+        config = Config(cors_origin=ORIGIN, data_dir=str(tmp_path / "data"), modules_file=str(yaml), tokens=TOKENS, dev_login=True)
         with TestClient(create_app(config)) as client:
             yield client, client.app.state.store, client.app.state.registry
 

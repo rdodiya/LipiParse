@@ -1,0 +1,110 @@
+"""Retention (Task B7): demo tenants after 24 hours, everyone after 30 days; tenant-scoped, idempotent, audited without content."""
+import os
+import sqlite3
+import subprocess
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+
+from core.config import Config
+from core.results import JobResult
+from core.retention import run_retention
+from core.store import Store
+
+NOW = datetime(2026, 12, 19, 2, 0, tzinfo=timezone.utc)
+BACKEND = Path(__file__).resolve().parent.parent
+
+
+@pytest.fixture
+def store(tmp_path):
+    return Store(str(tmp_path / "core.db"), str(tmp_path / "files"))
+
+
+def config(**kw):
+    return Config(demo_client_ids=frozenset({"demo"}), **kw)
+
+
+def job_aged(store, tenant, age: timedelta, status="done", name="SECRET-NAME.pdf"):
+    job = store.create_job(tenant, "u@x", name, b"SECRET-BYTES")
+    store.save_result(tenant, job.id, JobResult([{"field": "a", "header": "SECRET-HEADER"}], [{"a": "SECRET-CELL"}], []))
+    with sqlite3.connect(store.db_path) as db:
+        db.execute("UPDATE jobs SET created_at = ?, status = ? WHERE id = ?", ((NOW - age).isoformat(), status, job.id))
+    return job
+
+
+def gone(store, tenant, job) -> bool:
+    return (store.get_job(tenant, job.id) is None and store.read_file(tenant, job.id) is None
+            and not store._file(tenant, job.id).exists() and store.get_result(tenant, job.id) is None)
+
+
+def audit_rows(store):
+    with sqlite3.connect(store.db_path) as db:
+        db.row_factory = sqlite3.Row
+        return [dict(r) for r in db.execute("SELECT * FROM audit ORDER BY seq")]
+
+
+def test_demo_files_deleted_after_24h(store):
+    old_demo = job_aged(store, "demo", timedelta(hours=25))
+    new_demo = job_aged(store, "demo", timedelta(hours=23))
+    old_firm = job_aged(store, "firm", timedelta(hours=25))
+    report = run_retention(NOW, store=store, config=config())
+    assert gone(store, "demo", old_demo)
+    assert store.get_job("demo", new_demo.id) and store.read_file("demo", new_demo.id) == b"SECRET-BYTES"
+    assert store.get_job("firm", old_firm.id) and store.get_result("firm", old_firm.id)
+    assert [(d.client_id, d.job_id, d.reason) for d in report.deleted] == [("demo", old_demo.id, "demo_expired")]
+
+
+def test_normal_jobs_deleted_after_30_days(store):
+    old = job_aged(store, "firm", timedelta(days=31))
+    recent = job_aged(store, "firm", timedelta(days=29))
+    report = run_retention(NOW, store=store, config=config())
+    assert gone(store, "firm", old)
+    assert store.get_job("firm", recent.id) and store.read_file("firm", recent.id) == b"SECRET-BYTES"
+    assert [(d.client_id, d.reason) for d in report.deleted] == [("firm", "retention_expired")]
+
+
+def test_retention_leaves_other_tenants_untouched(store):
+    a_old = job_aged(store, "firm-a", timedelta(days=40))
+    b_jobs = [job_aged(store, "firm-b", timedelta(days=d)) for d in (1, 10, 29)]
+    run_retention(NOW, store=store, config=config())
+    assert gone(store, "firm-a", a_old)
+    for job in b_jobs:
+        assert store.get_job("firm-b", job.id) and store.read_file("firm-b", job.id) == b"SECRET-BYTES"
+        assert store.get_result("firm-b", job.id) is not None
+
+
+def test_retention_is_idempotent_and_audited_without_content(store):
+    old = job_aged(store, "demo", timedelta(days=3))
+    first = run_retention(NOW, store=store, config=config())
+    second = run_retention(NOW, store=store, config=config())
+    assert len(first.deleted) == 1 and second.deleted == []
+    rows = audit_rows(store)
+    assert len(rows) == 1
+    assert {k: rows[0][k] for k in ("client_id", "job_id", "event", "reason")} == {
+        "client_id": "demo", "job_id": old.id, "event": "retention_delete", "reason": "demo_expired"}
+    assert rows[0]["at"] == NOW.isoformat()
+    assert "SECRET" not in repr(rows)
+
+
+def test_running_job_is_not_deleted_under_the_worker(store):
+    running = job_aged(store, "demo", timedelta(days=2), status="running")
+    run_retention(NOW, store=store, config=config())
+    assert store.get_job("demo", running.id) is not None
+
+
+def test_retention_days_are_configurable(store):
+    job = job_aged(store, "firm", timedelta(days=8))
+    assert run_retention(NOW, store=store, config=config(retention_days=10)).deleted == []
+    assert len(run_retention(NOW, store=store, config=config(retention_days=7)).deleted) == 1
+    assert gone(store, "firm", job)
+
+
+def test_cli_runs_against_core_env(tmp_path):
+    env = tmp_path / "core.env"
+    env.write_text(f"DATA_DIR={tmp_path / 'data'}\nDEMO_CLIENT_IDS=demo\n", encoding="utf-8")
+    result = subprocess.run([sys.executable, "-m", "core.retention"], cwd=BACKEND, capture_output=True, text=True,
+                            timeout=60, env={**os.environ, "CORE_ENV": str(env)})
+    assert result.returncode == 0, result.stderr
+    assert "deleted 0" in result.stdout

@@ -1,0 +1,94 @@
+"""The free demo's rules (PRD 5), no HTTP: 2 lifetime scans per user, 3 pages per scan, 3 scans per IP per UTC day.
+
+State is this module's own SQLite file. A scan is counted when `authorize` allows it (check and insert in one
+write transaction), not when the job finishes: otherwise a burst of uploads would all pass before any job is done.
+So a job that fails still uses a demo scan. `usage` records the pages a finished job used.
+Parameterised SQL only.
+"""
+import sqlite3
+from contextlib import closing, contextmanager
+from datetime import datetime
+from pathlib import Path
+
+import yaml
+
+from .schemas import Manifest
+
+MANIFEST_PATH = Path(__file__).with_name("manifest.yaml")
+LIFETIME_SCANS = 2
+MAX_PAGES = 3
+SCANS_PER_IP_PER_DAY = 3
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS scans (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    client_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    ip TEXT,
+    day TEXT NOT NULL,
+    at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS scans_by_user ON scans (client_id, user_id);
+CREATE INDEX IF NOT EXISTS scans_by_ip ON scans (ip, day);
+CREATE TABLE IF NOT EXISTS usage (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    client_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    action TEXT NOT NULL,
+    pages INTEGER NOT NULL,
+    job_id TEXT,
+    at TEXT NOT NULL
+);
+"""
+
+
+def load_manifest(path: Path = MANIFEST_PATH) -> Manifest:
+    return Manifest(**yaml.safe_load(path.read_text(encoding="utf-8")))
+
+
+class DemoPolicy:
+    def __init__(self, db_path: str):
+        self.db_path = db_path
+        Path(db_path).parent.mkdir(parents=True, exist_ok=True)
+        with self._db() as db:
+            db.execute("PRAGMA journal_mode=WAL")
+            db.executescript(SCHEMA)
+
+    @contextmanager
+    def _db(self):
+        with closing(sqlite3.connect(self.db_path, timeout=10, isolation_level=None)) as db:
+            yield db
+
+    def authorize(self, caller: dict, action: str, pages: int | None, now: datetime) -> dict:
+        """`caller` has client_id, user_id and optionally ip. Without an ip only the per-user limit applies."""
+        limits = {"max_pages": MAX_PAGES}
+        if action != "scan":
+            return {"allow": True, "reason": None, "limits": {}}
+        if pages is not None and pages > MAX_PAGES:
+            return {"allow": False, "reason": "page_limit", "limits": limits}
+        client, user, ip, day = caller["client_id"], caller["user_id"], caller.get("ip"), now.date().isoformat()
+        with self._db() as db:
+            db.execute("BEGIN IMMEDIATE")  # one writer at a time: two parallel uploads cannot both take the last scan
+            try:
+                used = db.execute("SELECT COUNT(*) FROM scans WHERE client_id = ? AND user_id = ?", (client, user)).fetchone()[0]
+                from_ip = db.execute("SELECT COUNT(*) FROM scans WHERE ip = ? AND day = ?", (ip, day)).fetchone()[0] if ip else 0
+                if used >= LIFETIME_SCANS or from_ip >= SCANS_PER_IP_PER_DAY:
+                    db.execute("ROLLBACK")
+                    return {"allow": False, "reason": "trial_exhausted", "limits": limits}
+                db.execute("INSERT INTO scans (client_id, user_id, ip, day, at) VALUES (?, ?, ?, ?, ?)",
+                           (client, user, ip, day, now.isoformat()))
+                db.execute("COMMIT")
+            except BaseException:
+                db.execute("ROLLBACK")
+                raise
+        return {"allow": True, "reason": None, "limits": limits}
+
+    def usage(self, caller: dict, action: str, pages: int, job_id: str | None, now: datetime) -> None:
+        with self._db() as db:
+            db.execute("INSERT INTO usage (client_id, user_id, action, pages, job_id, at) VALUES (?, ?, ?, ?, ?, ?)",
+                       (caller["client_id"], caller["user_id"], action, pages, job_id, now.isoformat()))
+
+    def pages_used(self, caller: dict) -> int:
+        with self._db() as db:
+            return db.execute("SELECT COALESCE(SUM(pages), 0) FROM usage WHERE client_id = ? AND user_id = ?",
+                              (caller["client_id"], caller["user_id"])).fetchone()[0]

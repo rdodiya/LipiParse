@@ -23,7 +23,7 @@ def write_modules(tmp_path, modules: dict[str, str]) -> str:
 
 def make_client(tmp_path, modules: dict[str, str] | None = None) -> TestClient:
     config = Config(cors_origin=ORIGIN, data_dir=str(tmp_path / "data"),
-                    modules_file=write_modules(tmp_path, modules or {}), tokens=TOKENS)
+                    modules_file=write_modules(tmp_path, modules or {}), tokens=TOKENS, dev_login=True)
     return TestClient(create_app(config))
 
 
@@ -141,6 +141,7 @@ def test_public_config_shape(client):
     body = r.json()
     assert isinstance(body["brand"]["name"], str)
     assert isinstance(body["googleClientId"], str)
+    assert body["devLogin"] is True  # this fixture turns dev login on; it is off by default (tests/test_identity.py)
     assert isinstance(body["documentTypes"], list)
     assert isinstance(body["limits"]["maxPages"], int) and isinstance(body["limits"]["maxFileMb"], int)
     assert isinstance(body["screens"], list)

@@ -48,7 +48,7 @@ def system(tmp_path, policy=None, export_url: str | None = None):
         if policy is not None:
             modules += f"  policy: {stack.enter_context(serve_in_thread(policy))}\n"
         (tmp_path / "modules.yaml").write_text(f"modules:\n{modules}", encoding="utf-8")
-        config = Config(cors_origin=ORIGIN, data_dir=str(tmp_path / "data"), modules_file=str(tmp_path / "modules.yaml"), tokens=TOKENS)
+        config = Config(cors_origin=ORIGIN, data_dir=str(tmp_path / "data"), modules_file=str(tmp_path / "modules.yaml"), tokens=TOKENS, dev_login=True)
         with TestClient(create_app(config)) as client:
             yield client, client.app.state.store
 
@@ -140,7 +140,7 @@ def test_export_module_down_or_not_configured_is_503_module_unavailable(tmp_path
         r = client.get(f"/jobs/{job.id}/export?format=csv", headers=A)
         assert r.status_code == 503 and r.json() == {"code": "module_unavailable", "message": r.json()["message"], "retryable": True}
     (tmp_path / "modules.yaml").write_text("modules: {}\n", encoding="utf-8")
-    config = Config(cors_origin=ORIGIN, data_dir=str(tmp_path / "data2"), modules_file=str(tmp_path / "modules.yaml"), tokens=TOKENS)
+    config = Config(cors_origin=ORIGIN, data_dir=str(tmp_path / "data2"), modules_file=str(tmp_path / "modules.yaml"), tokens=TOKENS, dev_login=True)
     with TestClient(create_app(config)) as client:
         job = done_job(client.app.state.store)
         assert client.get(f"/jobs/{job.id}/export?format=csv", headers=A).json()["code"] == "module_unavailable"
@@ -172,7 +172,8 @@ def test_export_uses_policy_limits_when_policy_configured(tmp_path):
         assert len(rows) == 1 + 5 + 1 and rows[-1] == ["Trial: first 5 rows", ""]  # header, five data rows, the mark
         ws = load_workbook(io.BytesIO(client.get(f"/jobs/{job.id}/export?format=xlsx", headers=A).content)).active
         assert ws["A1"].value == "Trial: first 5 rows" and ws.max_row == 1 + 1 + 5
-        assert policy.state.seen[0] == {"caller": {"client_id": "tenant-a", "user_id": "a@local"}, "action": "export"}
+        assert policy.state.seen[0] == {"caller": {"client_id": "tenant-a", "user_id": "a@local", "ip": "testclient"},
+                                        "action": "export"}  # TestClient's peer address
 
 
 def test_export_without_policy_has_no_limits(tmp_path):

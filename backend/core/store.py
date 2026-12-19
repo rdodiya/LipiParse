@@ -25,7 +25,8 @@ CREATE TABLE IF NOT EXISTS jobs (
     status TEXT NOT NULL DEFAULT 'queued',
     error_code TEXT,
     error_message TEXT,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    max_pages INTEGER
 );
 CREATE INDEX IF NOT EXISTS jobs_by_client ON jobs (client_id, seq);
 CREATE INDEX IF NOT EXISTS jobs_by_status ON jobs (status, seq);
@@ -37,6 +38,14 @@ CREATE TABLE IF NOT EXISTS results (
     PRIMARY KEY (job_id, revision)
 );
 CREATE TABLE IF NOT EXISTS queue_turns (client_id TEXT PRIMARY KEY, turn INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS audit (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    client_id TEXT NOT NULL,
+    job_id TEXT,
+    event TEXT NOT NULL,
+    reason TEXT,
+    at TEXT NOT NULL
+);
 """
 
 SAFE_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
@@ -54,6 +63,7 @@ class Job:
     error_code: str | None
     error_message: str | None
     created_at: str
+    max_pages: int | None = None  # from the policy's limits at upload; the worker fails a longer file (page_limit)
 
     @classmethod
     def of(cls, row: sqlite3.Row) -> "Job":
@@ -68,6 +78,8 @@ class Store:
         with self._db() as db:
             db.execute("PRAGMA journal_mode=WAL")
             db.executescript(SCHEMA)
+            if "max_pages" not in {r["name"] for r in db.execute("PRAGMA table_info(jobs)")}:  # a B2-B6 database
+                db.execute("ALTER TABLE jobs ADD COLUMN max_pages INTEGER")
 
     @contextmanager
     def _db(self):
@@ -82,15 +94,16 @@ class Store:
         return self.files_dir / client_id / job_id
 
     def create_job(self, client_id: str, user_id: str, name: str, data: bytes,
-                   party_id: str | None = None, content_type: str | None = None) -> Job:
+                   party_id: str | None = None, content_type: str | None = None, max_pages: int | None = None) -> Job:
         job_id = uuid.uuid4().hex
         path = self._file(client_id, job_id)
         path.parent.mkdir(exist_ok=True)
         path.write_bytes(data)  # ponytail: raw bytes in the tenant folder; B8 moves this behind the gzip storage adapter
         created = datetime.now(timezone.utc).isoformat()
         with self._db() as db:
-            db.execute("INSERT INTO jobs (id, client_id, user_id, name, party_id, content_type, created_at) "
-                       "VALUES (?, ?, ?, ?, ?, ?, ?)", (job_id, client_id, user_id, name, party_id, content_type, created))
+            db.execute("INSERT INTO jobs (id, client_id, user_id, name, party_id, content_type, created_at, max_pages) "
+                       "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                       (job_id, client_id, user_id, name, party_id, content_type, created, max_pages))
         return self.get_job(client_id, job_id)
 
     def get_job(self, client_id: str, job_id: str) -> Job | None:
@@ -112,6 +125,8 @@ class Store:
         return path.read_bytes() if path.is_file() else None
 
     def delete_job(self, client_id: str, job_id: str) -> bool:
+        """Remove the job, its results and its file. The one delete path (user delete and retention): B8 adds search
+        rows here so both get them."""
         with self._db() as db:
             deleted = db.execute("DELETE FROM jobs WHERE client_id = ? AND id = ?", (client_id, job_id)).rowcount
         if deleted:
@@ -119,6 +134,24 @@ class Store:
                 db.execute("DELETE FROM results WHERE job_id = ?", (job_id,))
             self._file(client_id, job_id).unlink(missing_ok=True)
         return bool(deleted)
+
+    def expired_jobs(self, created_before: str, client_ids: frozenset[str] | None = None) -> list[tuple[str, str]]:
+        """Retention only (cross-tenant, like `claim_next_job`): (client_id, job_id) of jobs created before the ISO
+        time, optionally only of these tenants. Running jobs are left to the worker."""
+        if client_ids is not None and not client_ids:
+            return []
+        tenants = sorted(client_ids or [])
+        where = f" AND client_id IN ({', '.join('?' * len(tenants))})" if tenants else ""  # placeholders only
+        with self._db() as db:
+            rows = db.execute(f"SELECT client_id, id FROM jobs WHERE created_at < ? AND status != 'running'{where} "
+                              "ORDER BY seq", (created_before, *tenants)).fetchall()
+        return [(r["client_id"], r["id"]) for r in rows]
+
+    def add_audit(self, client_id: str, job_id: str | None, event: str, reason: str | None, at: str) -> None:
+        """Who, what, when and why; never document content."""
+        with self._db() as db:
+            db.execute("INSERT INTO audit (client_id, job_id, event, reason, at) VALUES (?, ?, ?, ?, ?)",
+                       (client_id, job_id, event, reason, at))
 
     def claim_next_job(self) -> Job | None:
         """Mark the next queued job running and return it. Tenants take turns: the tenant served longest ago

@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
 from .config import Config, load_config
+from .identity import CertsTransport
 from .jobs import ApiError, router as jobs_router
 from .policy_client import PolicyClient
 from .registry import load_registry
@@ -35,6 +36,7 @@ def create_app(config: Config | None = None) -> FastAPI:
     app.state.config, app.state.registry = config, registry
     app.state.store = Store(str(data / "core.db"), str(data / "files"))
     app.state.policy = PolicyClient(registry)
+    app.state.google_transport = CertsTransport()  # tests replace it, so no test fetches Google's certificates
 
     @app.exception_handler(ApiError)
     async def api_error(_: Request, e: ApiError):
@@ -60,7 +62,7 @@ def create_app(config: Config | None = None) -> FastAPI:
 
     @app.get("/public-config")
     def public_config():
-        return config.public_config
+        return {**config.public_config, "googleClientId": config.google_client_id, "devLogin": config.dev_login}
 
     @app.get("/status")
     def status():

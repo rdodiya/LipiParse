@@ -10,7 +10,7 @@ import httpx
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import Response
 
-from .jobs import ApiError, Caller, caller, owned_job, store_of
+from .jobs import ApiError, Caller, authorize, caller, owned_job, store_of
 from .store import Store
 
 FORMATS = {"xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "csv": "text/csv", "md": "text/markdown"}
@@ -39,10 +39,7 @@ def export_job(request: Request, job_id: str, format: str = "", who: Caller = De
     if result is None:
         raise ApiError(404, "not_found", "The job has no result.")
 
-    decision = request.app.state.policy.authorize(who.client_id, who.user_id, "export")
-    if not decision.allow:
-        status = {"trial_exhausted": 402, "policy_unavailable": 503}.get(decision.reason, 403)
-        raise ApiError(status, decision.reason, "This export is not allowed.", retryable=status == 503)
+    decision = authorize(request, who, "export")
     options = {k: decision.limits[k] for k in OPTIONS if decision.limits.get(k) is not None}
 
     unavailable = ApiError(503, "module_unavailable", "The export service is not available. Try again shortly.", retryable=True)

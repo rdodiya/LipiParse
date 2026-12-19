@@ -9,6 +9,7 @@ from pathlib import Path
 
 from .config import load_config
 from .pipeline import PipelineError, Step, run_pipeline
+from .policy_client import PolicyClient
 from .registry import Registry, load_registry
 from .store import Job, Store
 
@@ -45,6 +46,9 @@ def process(store: Store, registry: Registry, job: Job, **options) -> None:
         result = run_pipeline(job, build_steps(registry, names), data, document_type=doc_type, **options)
         store.save_result(job.client_id, job.id, result)
         store.finish_job(job.id, "done")
+        # After done, never before: a usage call that fails is logged and the job stays done.
+        if not PolicyClient(registry).usage(job.client_id, job.user_id, "scan", result.pages or 0, job.id):
+            log.warning("job %s: policy usage not recorded", job.id)
     except PipelineError as e:
         store.finish_job(job.id, "failed", e.code, e.message)
     except Exception as e:  # a bug must not stop the queue; log the type only, the message could hold content

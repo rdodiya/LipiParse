@@ -59,19 +59,25 @@ def call(step: Step, path: str, *, attempts: int, backoff: float, sleep, timeout
 
 def run_pipeline(job: Job, steps: list[Step], data: bytes, *, document_type: str = "table", attempts: int = 3,
                  backoff: float = 0.5, sleep=time.sleep, timeout: float = 120.0) -> JobResult:
-    """The result (revision 1) of running `steps` over the job's file bytes. Raises PipelineError."""
+    """The result (revision 1) of running `steps` over the job's file bytes, with `pages` set to the OCR page count.
+    A file with more pages than `job.max_pages` (the policy's limit at upload) fails with `page_limit`.
+    Raises PipelineError."""
     http = dict(attempts=attempts, backoff=backoff, sleep=sleep, timeout=timeout)
     ocr = table = None
+    pages = 0
     for step in steps:
         if step.kind == "ocr":
             ocr = call(step, "/extract", content=data, headers={"Content-Type": "application/octet-stream"}, **http)
+            pages = len(ocr["pages"]) if isinstance(ocr.get("pages"), list) else 0
+            if job.max_pages is not None and pages > job.max_pages:
+                raise PipelineError("page_limit", f"The file has {pages} pages; the limit is {job.max_pages}.")
         elif step.kind == "document":
             if ocr is None:
                 raise PipelineError("pipeline_misconfigured", f"Step {step.name} needs an ocr step before it.")
             parsed = call(step, "/parse", json={"ocr": ocr, "document_type": document_type}, **http)
             checks = call(step, "/validate", json={"columns": parsed.get("columns"), "rows": parsed.get("rows"),
                                                    "document_type": document_type}, **http)
-            table = JobResult(parsed.get("columns") or [], parsed.get("rows") or [], checks.get("checks") or [])
+            table = JobResult(parsed.get("columns") or [], parsed.get("rows") or [], checks.get("checks") or [], pages=pages)
         # ponytail: export is rendered on demand (B6), so a pipeline `export` step has nothing to do here.
     if table is None:
         raise PipelineError("pipeline_misconfigured", "The pipeline has no document step, so there is no result.")

@@ -1,11 +1,12 @@
 """Job routes: upload, list, read, delete. Thin: every query goes through `Store`, always with the caller's client_id.
 Running a job is the worker's part (B3)."""
-from dataclasses import dataclass
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from fastapi.responses import Response
 
+from .identity import AuthError, Caller, caller_from_header, client_ip
+from .policy_client import Decision
 from .store import Job, Store
 
 MIME = {"pdf": "application/pdf", "png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg"}
@@ -18,19 +19,23 @@ class ApiError(Exception):
         self.status, self.code, self.message, self.retryable = status, code, message, retryable
 
 
-@dataclass
-class Caller:
-    client_id: str
-    user_id: str
-
-
 def caller(request: Request) -> Caller:
-    # ponytail: fixed dev token map; B7 replaces it with Google sign-in and access keys.
-    scheme, _, token = (request.headers.get("authorization") or "").partition(" ")
-    found = request.app.state.config.tokens.get(token) if scheme.lower() == "bearer" else None
-    if not found:
-        raise ApiError(401, "unauthorized", "Sign in to continue.")
-    return Caller(*found)
+    """Checked on every request and only then: a job already queued or running never depends on the token."""
+    try:
+        return caller_from_header(request.headers.get("authorization"), request.app.state.config,
+                                  request.app.state.google_transport)
+    except AuthError as e:
+        raise ApiError(e.status, e.code, e.message, e.retryable)
+
+
+def authorize(request: Request, who: Caller, action: str) -> Decision:
+    """Ask the policy module; a denial becomes an ApiError with the policy's reason as `code`."""
+    ip = client_ip(request, request.app.state.config.trusted_proxies)
+    decision = request.app.state.policy.authorize(who.client_id, who.user_id, action, email=who.email, ip=ip)
+    if not decision.allow:
+        status = {"trial_exhausted": 402, "page_limit": 422, "policy_unavailable": 503}.get(decision.reason, 403)
+        raise ApiError(status, decision.reason, f"This {action} is not allowed.", retryable=status == 503)
+    return decision
 
 
 def store_of(request: Request) -> Store:
@@ -67,12 +72,11 @@ def create_job(request: Request, file: UploadFile = File(...), party_id: str | N
         raise ApiError(413, "file_too_large", f"The file is larger than {max_bytes // (1024 * 1024)} MB.")
     if not data:
         raise ApiError(422, "invalid", "No file in the upload.")
-    decision = request.app.state.policy.authorize(who.client_id, who.user_id, "scan")
-    if not decision.allow:
-        status = {"trial_exhausted": 402, "policy_unavailable": 503}.get(decision.reason, 403)
-        raise ApiError(status, decision.reason, "This upload is not allowed.", retryable=status == 503)
+    decision = authorize(request, who, "scan")
+    max_pages = decision.limits.get("max_pages")
+    max_pages = max_pages if isinstance(max_pages, int) and not isinstance(max_pages, bool) else None
     name = (file.filename or "upload").replace("\\", "/").rsplit("/", 1)[-1][:255] or "upload"
-    job = store.create_job(who.client_id, who.user_id, name, data, party_id or None, file.content_type)
+    job = store.create_job(who.client_id, who.user_id, name, data, party_id or None, file.content_type, max_pages=max_pages)
     return public_job(job)
 
 
