@@ -235,7 +235,7 @@ main { padding: var(--s8); max-width: 1480px; width: 100%; flex: 1; }
 .btn[disabled] { opacity: 0.5; cursor: not-allowed; }
 .field { display: flex; flex-direction: column; gap: var(--s1); font-size: 13px; color: var(--ink2); }
 .field input, .field select { font: inherit; font-size: 15px; min-height: 40px; padding: 0 var(--s3); background: var(--surface); color: var(--ink); border: 1px solid var(--line2); border-radius: var(--r); }
-.mono { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-size: 0.93em; }
+.mono { font-variant-numeric: tabular-nums; font-size: 0.93em; }
 table.plain { border-collapse: collapse; width: 100%; }
 .plain th, .plain td { text-align: left; padding: var(--s3) var(--s4); vertical-align: middle; border-top: 1px solid var(--line); }
 .plain thead th { font-weight: 500; color: var(--ink2); font-size: 13px; border-top: 0; border-bottom: 2px solid var(--line2); }
