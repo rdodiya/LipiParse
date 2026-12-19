@@ -1,14 +1,24 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ModeSwitch, ThemeSwitch } from '@/components/HeaderControls';
+import PublicOnly from '@/components/PublicOnly';
+import { PUBLIC_NAV } from '@/lib/site';
 import Providers from './providers';
 import './globals.css';
 
+// Pages set their own title and description; the title becomes "Privacy | LipiParse" and so on.
 export const metadata: Metadata = {
-  title: 'LipiParse: checked Excel from PDFs and scans',
+  title: { default: 'LipiParse: checked Excel from PDFs and scans', template: '%s | LipiParse' },
   description:
     'Upload a PDF or scan, see the original beside the extracted data, fix what OCR got wrong, then export to Excel, CSV or Markdown.',
+  openGraph: { type: 'website', siteName: 'LipiParse' },
 };
+
+const FOOT_LINKS = [
+  { href: '/how-to/bank-statement-to-excel/', label: 'How to convert a bank statement' },
+  { href: '/convert/pdf-to-excel/', label: 'Convert PDF to Excel' },
+  { href: '/privacy/', label: 'Privacy' },
+];
 
 // Set theme and mode before first paint. Mode follows the system until the user picks one.
 const prePaint = `(function () {
@@ -41,14 +51,34 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <span className="brand-mark" aria-hidden="true" />
             <span>LipiParse</span>
           </Link>
+          <PublicOnly>
+            <nav className="pub-nav" aria-label="Product">
+              {PUBLIC_NAV.map((l) => (
+                <Link key={l.href} href={l.href}>{l.label}</Link>
+              ))}
+            </nav>
+          </PublicOnly>
           <div className="top-right">
             <ThemeSwitch />
             <ModeSwitch />
+            <PublicOnly>
+              <Link className="link-quiet" href="/login/">Sign in</Link>
+              <Link className="btn btn-primary" href="/workspace/">Upload a file</Link>
+            </PublicOnly>
           </div>
         </header>
         <main id="main">
           <Providers>{children}</Providers>
         </main>
+        <PublicOnly>
+          <footer className="foot">
+            <nav aria-label="More">
+              {[...PUBLIC_NAV, ...FOOT_LINKS].map((l) => (
+                <Link key={l.href} href={l.href}>{l.label}</Link>
+              ))}
+            </nav>
+          </footer>
+        </PublicOnly>
       </body>
     </html>
   );

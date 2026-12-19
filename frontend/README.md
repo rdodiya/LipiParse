@@ -2,7 +2,7 @@
 
 A static website for LipiParse: upload a PDF or scan, follow its status, and (in later tasks) preview the original beside the extracted data, edit and search it, and export. It is built with Next.js `output: 'export'` into plain files in `out/`, served from GitHub Pages. There is no Node server at runtime. The browser talks only to the core API, over HTTPS, with `Authorization: Bearer <token>` (no cookies).
 
-Today the app has: landing page, Google sign-in (and a dev login), a guarded workspace with a sidebar, the upload page (upload box, locked-PDF password prompt, live job status, recent jobs), and the runtime config and API client. The job page (split view, editing, export), history with search and party filter, parties and settings are built; content pages are not yet (see `docs/superpowers/plans/2026-12-19-lipiparse-frontend.md`).
+Today the app has: landing page, Google sign-in (and a dev login), a guarded workspace with a sidebar, the upload page (upload box, locked-PDF password prompt, live job status, recent jobs), and the runtime config and API client. The job page (split view, editing, export), history with search and party filter, parties and settings are built, and so are the real landing page and the prerendered content pages (privacy, pricing, bank statements, invoices, audit ledger, how-to and convert pages), with a sitemap and robots.txt. See `docs/superpowers/plans/2026-12-19-lipiparse-frontend.md`.
 
 ## Stack
 
@@ -14,14 +14,19 @@ Next.js (App Router, static export) with React and TypeScript, Tailwind CSS v4 (
 app/                    routes
   layout.tsx            html shell, header, <Providers>
   providers.tsx         QueryClient, ConfigProvider, AuthProvider
-  page.tsx, login/      public pages
+  page.tsx, login/      public pages (landing with the Motion 10 demo, sign in)
+  [...slug]/page.tsx    markdown content pages (generateStaticParams over content/, dynamicParams = false)
+  sitemap.ts, robots.ts force-static; sitemap lists / and every content page
   workspace/layout.tsx  client-side auth guard + sidebar shell (Upload, Current job, History and search, Settings)
   workspace/page.tsx    upload (with party picker) + recent jobs
   workspace/job/        job page: split view and export (one static route, id comes from ?id=)
   workspace/history/    history table, search, party filter
   workspace/settings/   keep-history switch, Google Drive
-components/             UploadBox, PartyPicker, PasswordPrompt, JobStatus, RecentJobs, FilePreview, ResultEditor, ResultGrid, ChecksPanel, Mark, ServiceDown, GoogleSignIn, HeaderControls
+content/                markdown pages with front matter (title, description, optional cta and ctaHref)
+components/             LandingDemo, Markdown, PublicOnly, UploadBox, PartyPicker, PasswordPrompt, JobStatus, RecentJobs, FilePreview, ResultEditor, ResultGrid, ChecksPanel, Mark, ServiceDown, GoogleSignIn, HeaderControls
 lib/
+  content.ts            allPages, getPage: read content/**/*.md at build time (gray-matter); a missing title or description fails the build
+  site.ts               SITE_ORIGIN, BASE_PATH, absUrl, PUBLIC_NAV (canonical, Open Graph and sitemap URLs)
   config.ts             loadConfig, AppConfig
   configContext.tsx     ConfigProvider, useConfig, RequireConfig
   api.ts                createApi, ApiError
@@ -47,7 +52,7 @@ Run from `frontend/`.
 | `npm run dev` | Next dev server on http://localhost:3000 |
 | `npm run build` | Static export into `out/` |
 | `npm test` | Vitest, all unit and component tests |
-| `npm run check:out` | Fails unless `out/` has `index.html`, `404.html`, `config.json`, `workspace/job/index.html`, `config.json` holds only `apiBase`, and no file contains `client_secret` |
+| `npm run check:out` | Fails unless `out/` has `index.html`, `404.html`, `config.json`, `workspace/job/index.html`, `sitemap.xml`, `robots.txt`, `privacy/index.html` (saying "kept for 30 days" and "not encrypted at rest"), a sitemap that lists the privacy page, `convert/*/index.html` with a title, description and canonical, `config.json` holds only `apiBase`, and no file contains `client_secret` |
 | `npm run mock` | Mock core on http://localhost:8000, CORS allowed for http://localhost:3000 |
 | `npm run e2e` | Playwright (no specs yet) |
 
@@ -60,6 +65,16 @@ NEXT_PUBLIC_BASE_PATH=/LipiParse npm run build && npm run check:out
 ```
 
 (On Windows shells without inline env, use `env NEXT_PUBLIC_BASE_PATH=/LipiParse npm run build`.)
+
+`NEXT_PUBLIC_SITE_ORIGIN` (default `https://rdodiya.github.io`, no trailing slash) is the origin used for canonical links, Open Graph URLs, `sitemap.xml` and `robots.txt`. Set it when the site moves to a custom domain, and leave `NEXT_PUBLIC_BASE_PATH` empty there.
+
+## Landing and content pages
+
+- **Landing** (`app/page.tsx`): the prototype home page. `components/LandingDemo.tsx` is the one authored animation on the public pages (DESIGN.md Motion 10): on first view, after 600 ms, sample row 7's balance corrects to 2,13,530.00 and the check clears (cross cross-fades to tick, tint and ring fade, status text changes), with a Replay button. It reuses `runChecks` and `StateMark`, so the result comes from the real check, not a scripted flag. With `prefers-reduced-motion` the first view is the end state, and Replay swaps to the failing state at once and back after 600 ms with no transition. All its figures are labelled sample data.
+- **Header and footer**: Bank statements, Invoices, Audit ledger, Pricing, Sign in and Upload a file. `components/PublicOnly.tsx` hides them inside `/workspace`. Under 1100px the header nav is hidden (DESIGN.md), so the footer repeats the links.
+- **Content pages**: add a markdown file under `content/` and it becomes a page at the same path (`content/how-to/x.md` is `/how-to/x/`), is listed in the sitemap, and gets its title, description, canonical and Open Graph tags from the front matter. `title` and `description` are required. `cta` and `ctaHref` (an in-app path) add a button under the lead. Links to `/...` paths in the body go through `next/link` so the base path is added. Raw HTML is not rendered, so a Gujarati or Hindi snippet that needs `lang` belongs in a component, not in markdown.
+- **Pricing** says plainly that plans and prices are not set yet. Do not add prices, customer numbers or compliance claims until they exist (PRODUCT.md).
+- `next dev` logs "missing param" errors for `/favicon.ico` and similar paths, because the catch-all route has `dynamicParams = false` under `output: 'export'`. The static build is not affected.
 
 ## Configuration: `config.json` and `/public-config`
 
@@ -100,7 +115,7 @@ Rendering is native, chosen after checking the Open File Viewer packages on npm 
 | md, txt | plain text in a `<pre>` (never parsed as HTML), first 200,000 characters | browser |
 | xlsx and anything else | "No preview, download only" and a Download button | none: no MIT spreadsheet parser was vetted; the extracted rows are in the result grid (Task 6) |
 
-When the CSP meta tag is added (Task 9) it needs `frame-src blob:` and `img-src blob: data:`.
+When the CSP meta tag is added (Task 11) it needs `frame-src blob:` and `img-src blob: data:`.
 
 ## Result grid, checks and revisions
 

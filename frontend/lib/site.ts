@@ -1,0 +1,16 @@
+// Where the built site lives, for canonical URLs, Open Graph and the sitemap.
+// Both are read at build time. The origin defaults to this repository's GitHub Pages origin;
+// set NEXT_PUBLIC_SITE_ORIGIN (no trailing slash) for a custom domain, and leave NEXT_PUBLIC_BASE_PATH empty there.
+export const BASE_PATH = process.env.NEXT_PUBLIC_BASE_PATH ?? '';
+export const SITE_ORIGIN = process.env.NEXT_PUBLIC_SITE_ORIGIN ?? 'https://rdodiya.github.io';
+
+/** Absolute URL of a site path such as "/privacy/" (the base path is added here, next/link adds it for in-app links). */
+export const absUrl = (path: string) => `${SITE_ORIGIN}${BASE_PATH}${path}`;
+
+/** The four public links in the header (DESIGN.md Navigation). */
+export const PUBLIC_NAV = [
+  { href: '/bank-statements/', label: 'Bank statements' },
+  { href: '/invoices/', label: 'Invoices' },
+  { href: '/audit-ledger/', label: 'Audit ledger' },
+  { href: '/pricing/', label: 'Pricing' },
+] as const;
