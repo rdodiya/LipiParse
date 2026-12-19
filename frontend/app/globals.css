@@ -226,7 +226,78 @@ table.plain { border-collapse: collapse; width: 100%; }
 .link-quiet { font: inherit; color: var(--ink2); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; }
 .link-quiet:hover { color: var(--ink); }
 
-@media (forced-colors: active) { .brand-mark::after { border-color: CanvasText; } }
+/* ---- result editor: status line, ruled grid, checks, revisions, toast (DESIGN.md "The data grid", Motion 1-5) ---- */
+.result-editor { display: grid; gap: var(--gap); min-width: 0; }
+.statusbar { display: flex; gap: var(--s3); align-items: center; flex-wrap: wrap; min-height: 32px; font-size: 14px; }
+.rev-pill, .unsaved-pill { padding: var(--s1) var(--s3); border: 1px solid var(--line2); border-radius: var(--r-pill); font-size: 13px; }
+.unsaved-pill { color: var(--warn-ink); border-color: var(--warn-ink); }
+.st-fail { color: var(--fail-ink); font-weight: 500; }
+.st-ok { color: var(--ok-ink); font-weight: 500; }
+/* Entering things (unsaved pill, a changed status line, a new revision) fade in with a small rise. */
+.unsaved-pill, .status-line { transition: opacity var(--t-enter) var(--ease), transform var(--t-enter) var(--ease); }
+.revs li { transition: opacity var(--t-enter) var(--ease), transform var(--t-enter) var(--ease); }
+@starting-style {
+  .unsaved-pill, .status-line { opacity: 0; transform: translateY(4px); }
+  .revs li { opacity: 0; transform: translateY(8px); }
+}
+.conflict { display: flex; flex-direction: column; gap: var(--s2); padding: var(--s4); background: var(--surface); border: 1px solid var(--warn-ink); border-radius: var(--r); }
+.conflict .strong { color: var(--warn-ink); }
+.result-msg { display: flex; flex-direction: column; gap: var(--s3); align-items: flex-start; }
+.data-pane { display: flex; flex-direction: column; gap: var(--s4); }
+.toolbar { display: flex; justify-content: space-between; gap: var(--s3); flex-wrap: wrap; align-items: center; }
+.search { display: flex; align-items: center; gap: var(--s2); min-height: 40px; padding: 0 var(--s3); border: 1px solid var(--line2); background: var(--surface); border-radius: var(--r); color: var(--ink3); min-width: 200px; }
+.search input { font: inherit; flex: 1; border: 0; background: transparent; color: var(--ink); min-width: 0; outline: 0; }
+.search:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+.grid-wrap { overflow-x: auto; }
+.grid { border-collapse: collapse; width: 100%; }
+/* Ruled columns: every cell carries both vertical rules (collapsed into one), outer edges open. */
+.grid th, .grid td { padding: 0; text-align: left; white-space: nowrap; border-inline: 1px solid var(--line); }
+.grid tr > :first-child { border-inline-start: 0; }
+.grid tr > :last-child { border-inline-end: 0; }
+.grid th { font-weight: 500; font-size: 13px; color: var(--ink2); padding: var(--s2); }
+.grid thead tr { border-bottom: 2px solid var(--line2); }
+.grid tbody tr { border-bottom: 1px solid var(--line); }
+.grid .c-mk { width: 28px; padding: var(--s1) 0 var(--s1) var(--s1); text-align: center; }
+.grid .c-n { width: 28px; padding: var(--s2); color: var(--ink3); text-align: right; }
+.grid .num, .grid .num input { text-align: right; }
+.grid td[data-field="narration"] { white-space: normal; min-width: 160px; }
+.grid td > input { font: inherit; color: inherit; width: 100%; min-width: 6ch; padding: var(--s2); border: 0; border-radius: var(--r); background: transparent; font-variant-numeric: tabular-nums; }
+.grid td > input:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.grid td:not(:has(input)) { padding: var(--s2); }
+/* Tints: clearing fades over 240ms (Motion 1), selection over 120ms (Motion 3), a committed edit settles over 400ms (Motion 4). */
+.grid td { transition: background-color var(--t-guide) var(--ease), box-shadow var(--t-guide) var(--ease); box-shadow: inset 0 0 0 0 var(--fail); }
+.grid tr.is-fail td { background: var(--fail-tint); transition: background-color var(--t-enter) var(--ease), box-shadow var(--t-enter) var(--ease); }
+.grid tr.is-sel td { background: var(--row-sel); transition-duration: var(--t-feedback); }
+.grid td.is-changed { background: var(--ok-tint); transition: background-color var(--t-settle) var(--ease), box-shadow var(--t-guide) var(--ease); }
+/* The pencil ring round the failing cell: appears with one 160ms fade, retracts over 240ms when the row agrees. */
+.grid td.cell-fail { box-shadow: inset 0 0 0 1.5px var(--fail); border-radius: var(--r-ring); font-weight: 500; }
+
+/* A check mark that changes in place: tick and ringed cross cross-fade (Motion 1 and 2). */
+.mk-swap { position: relative; display: inline-block; width: 20px; height: 20px; vertical-align: middle; flex: none; }
+.mk-swap .mk { position: absolute; inset: 0; margin: 0; transition: opacity var(--t-enter) var(--ease); }
+.mk-swap[data-ok="true"] .mk-fail, .mk-swap[data-ok="false"] .mk-ok { opacity: 0; }
+
+.checks-pane { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--s6); }
+@media (max-width: 1100px) { .checks-pane { grid-template-columns: minmax(0, 1fr); } }
+.checks { list-style: none; padding: 0; margin: var(--s3) 0 0; display: grid; gap: var(--s1); }
+.chk-btn { display: flex; gap: var(--s3); align-items: flex-start; width: 100%; padding: var(--s2); font: inherit; color: inherit; text-align: left; background: transparent; border: 0; border-radius: var(--r); }
+button.chk-btn { cursor: pointer; transition: background-color var(--t-feedback) var(--ease); }
+button.chk-btn:hover { background: var(--surface2); }
+.chk.is-fail { border-bottom: 1px dashed var(--fail); }
+.chk-title, .chk-detail { display: block; }
+.revs ol { padding: 0; margin: var(--s3) 0 0; list-style: none; display: grid; gap: var(--s2); font-size: 14px; }
+.rev-n { display: inline-block; min-width: 2ch; color: var(--ink3); text-align: right; }
+.unsaved { color: var(--warn-ink); }
+
+/* Toast: solid ink on paper, rises 16px and fades in, holds 2.8s, fades out (Motion 5). */
+.toast { position: fixed; left: 50%; bottom: var(--s6); transform: translate(-50%, 16px); padding: var(--s3) var(--s5); background: var(--ink); color: var(--bg); border-radius: var(--r); opacity: 0; pointer-events: none; transition: opacity var(--t-enter) var(--ease), transform var(--t-enter) var(--ease); z-index: 60; font-size: 14px; }
+.toast[data-on="true"] { opacity: 1; transform: translate(-50%, 0); }
+
+@media (forced-colors: active) {
+  .brand-mark::after { border-color: CanvasText; }
+  .grid td.cell-fail { outline: 2px solid CanvasText; outline-offset: -2px; }
+}
 
 /* Reduced motion: no transitions, no smooth scroll. State is carried by marks and text. */
 @media (prefers-reduced-motion: reduce) {

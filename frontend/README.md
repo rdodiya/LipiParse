@@ -18,13 +18,15 @@ app/                    routes
   workspace/layout.tsx  client-side auth guard + sidebar shell (Upload, Current job, History and search)
   workspace/page.tsx    upload + recent jobs
   workspace/job/        job page (placeholder; one static route, id comes from ?id=)
-components/             UploadBox, PasswordPrompt, JobStatus, RecentJobs, FilePreview, Mark, ServiceDown, GoogleSignIn, HeaderControls
+components/             UploadBox, PasswordPrompt, JobStatus, RecentJobs, FilePreview, ResultEditor, ResultGrid, ChecksPanel, Mark, ServiceDown, GoogleSignIn, HeaderControls
 lib/
   config.ts             loadConfig, AppConfig
   configContext.tsx     ConfigProvider, useConfig, RequireConfig
   api.ts                createApi, ApiError
   auth.tsx              AuthProvider, useAuth, safeNext
   preview.ts            previewKind(filename): pdf | image | docx | grid | text | none
+  results.ts            getResult, saveEdit, runChecks, formatMoney, parseMoney, JobResult, Check
+  useResultEditor.ts    draft rows, live checks, save, revert, stale-revision conflict, revisions, toast
   useJobPoll.ts         polls GET /jobs/{id} until done or failed
   currentJob.ts         remembers the job id for the sidebar's "Current job"
 mock-core/server.mjs    in-memory stand-in for the core API (no dependencies)
@@ -96,6 +98,17 @@ Rendering is native, chosen after checking the Open File Viewer packages on npm 
 | xlsx and anything else | "No preview, download only" and a Download button | none: no MIT spreadsheet parser was vetted; the extracted rows are in the result grid (Task 6) |
 
 When the CSP meta tag is added (Task 9) it needs `frame-src blob:` and `img-src blob: data:`.
+
+## Result grid, checks and revisions
+
+Compose with `const editor = useResultEditor(jobId)` (`lib/useResultEditor.ts`) and `<ResultEditor editor={editor} readOnly? />`. The hook loads `GET /jobs/{id}/result`, keeps the user's draft rows apart from the saved revision, re-runs checks live, and exposes `save()` (returns `true` on success, so a page can save before exporting), `revert()`, `reload()`, `saveOverLatest()`, `revisions` (newest first, "Edited by you" / "Original OCR output" / "Restored original OCR output"), `dirty`, `conflict` and `toast`. The pieces are exported too: `<ResultGrid columns rows checks baseline readOnly selectedRow onSelectRow onEdit onInvalid filter />` and `<ChecksPanel checks onSelectRow />`.
+
+- `lib/results.ts`: `getResult(api, jobId, revision?)`, `saveEdit(api, jobId, baseRevision, rows)` (`PATCH` with `{base_revision, rows}`; a newer revision rejects with `ApiError` 409 `stale_revision`), `runChecks(rows)` (running balance, ported from `prototype/app.js`), `formatMoney` (Indian grouping, two decimals) and `parseMoney`.
+- Grid: a plain `<table>` with an `<input>` per cell, not AG Grid. AG Grid Community (MIT, 37.0.0) was checked; it is a large dependency for 10 to 500 rows, and the mark column, the ringed failing cell and the ruled look would mean overriding its theme. Tab moves, Enter commits, Escape abandons, an invalid number reverts with "Enter a number, for example 2,13,530.00".
+- Two tabs: a save rejected as `stale_revision` keeps the typed edits and offers "Reload newer revision" (drops them) or "Save mine as a new revision" (on top of the newer one; both stay in the history).
+- Revert loads revision 1 and saves it as a new revision; revision 1 is never overwritten.
+- The API gives no opening balance, so `runChecks` infers it from row 1 (row 1 always agrees). When columns lack `debit`, `credit`, `balance`, the server's checks are shown.
+- Motion (DESIGN.md 1 to 5) is CSS transitions only, with `@starting-style` for entering elements; `prefers-reduced-motion` turns it off and the marks and text carry every change.
 
 ## Deploy
 

@@ -12,3 +12,14 @@ export default function Mark({ kind }: { kind: 'ok' | 'fail' }) {
     </span>
   );
 }
+
+/** A check's mark that can change in place: both marks are drawn and cross-fade (DESIGN.md Motion 1 and 2). Carries its own text for screen readers. */
+export function StateMark({ ok }: { ok: boolean }) {
+  return (
+    <span className="mk-swap" data-ok={ok}>
+      <Mark kind="ok" />
+      <Mark kind="fail" />
+      <span className="sr-only">{ok ? 'Agrees' : 'Needs review'}</span>
+    </span>
+  );
+}

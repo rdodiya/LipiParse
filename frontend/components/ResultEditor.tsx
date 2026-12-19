@@ -1,0 +1,113 @@
+'use client';
+
+import { useRef, useState } from 'react';
+import ChecksPanel from '@/components/ChecksPanel';
+import ResultGrid from '@/components/ResultGrid';
+import type { ResultEditorState } from '@/lib/useResultEditor';
+
+/** The data side of the job view: status line, grid with search, save and revert, checks, revisions and the toast.
+ * Pass it the state from `useResultEditor(jobId)`, so the page can also call `editor.save()` (for example before an export). */
+export default function ResultEditor({ editor, readOnly }: { editor: ResultEditorState; readOnly?: boolean }) {
+  const { result, rows, checks, dirty, busy, loadError, conflict, revisions, toast } = editor;
+  const [filter, setFilter] = useState('');
+  const [selected, setSelected] = useState<number | null>(null);
+  const gridRef = useRef<HTMLDivElement>(null);
+
+  if (loadError) {
+    return (
+      <div className="pane result-msg" role="alert">
+        <p>{loadError}</p>
+        <button type="button" className="btn" onClick={() => void editor.reload()}>Try again</button>
+      </div>
+    );
+  }
+  if (!result) return <p className="pane muted" aria-busy="true">Loading the extracted data</p>;
+
+  const fails = checks.filter((c) => !c.ok && c.row !== undefined).length;
+  const status = !checks.length ? '' : fails ? `${fails} ${fails === 1 ? 'row needs' : 'rows need'} review` : 'All rows pass. Ready to export';
+
+  // From the check list: show the row, select it and put the cursor in the failing cell so it can be fixed at once.
+  function goToRow(row: number) {
+    setFilter('');
+    setSelected(row);
+    requestAnimationFrame(() => {
+      const tr = gridRef.current?.querySelector<HTMLElement>(`tr[data-row="${row}"]`);
+      if (!tr) return;
+      const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      tr.scrollIntoView?.({ behavior: reduce ? 'auto' : 'smooth', block: 'center' });
+      tr.querySelector<HTMLInputElement>('td.cell-fail input, input')?.focus({ preventScroll: true });
+    });
+  }
+
+  return (
+    <div className="result-editor">
+      <div className="statusbar" role="status">
+        <span className="rev-pill">Revision {result.revision}{result.edited_by_user ? ', edited by you' : ''}</span>
+        {dirty && <span className="unsaved-pill">Unsaved changes</span>}
+        {status && <span key={status} className={`status-line ${fails ? 'st-fail' : 'st-ok'}`}>{status}</span>}
+      </div>
+
+      {conflict && (
+        <div className="conflict" role="alert">
+          <p className="strong">{conflict}</p>
+          <p>Your edits are still here and have not been saved. Reload to see the newer revision (your edits will be dropped), or save yours as a new revision on top of it; the other revision stays in the history.</p>
+          <div className="cta-row">
+            <button type="button" className="btn" onClick={() => void editor.reload()}>Reload newer revision</button>
+            <button type="button" className="btn btn-quiet" disabled={busy} onClick={() => void editor.saveOverLatest()}>Save mine as a new revision</button>
+          </div>
+        </div>
+      )}
+
+      <section className="pane data-pane" aria-label="Extracted data">
+        <div className="toolbar">
+          <label className="search">
+            <svg className="i" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" strokeWidth="1.5" /><path d="M10.5 10.5l3 3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>
+            <span className="sr-only">Search rows</span>
+            <input type="search" placeholder="Search" value={filter} onChange={(e) => setFilter(e.target.value)} />
+          </label>
+          {!readOnly && (
+            <div className="cta-row">
+              <button type="button" className="btn btn-quiet" disabled={busy} onClick={() => void editor.revert()}>Revert to original</button>
+              <button type="button" className="btn" disabled={busy || !!conflict} onClick={() => void editor.save()}>Save revision</button>
+            </div>
+          )}
+        </div>
+        <div ref={gridRef}>
+          <ResultGrid
+            columns={result.columns}
+            rows={rows}
+            checks={checks}
+            baseline={result.rows}
+            readOnly={readOnly}
+            selectedRow={selected}
+            onSelectRow={setSelected}
+            onEdit={editor.edit}
+            onInvalid={editor.notify}
+            filter={filter}
+          />
+        </div>
+      </section>
+
+      <section className="pane checks-pane" aria-label="Checks and revisions">
+        <div>
+          <div className="pane-title">
+            <p className="strong">Checks</p>
+            {checks.length > 0 && <p className="muted small">{rows.length - fails} of {rows.length} rows pass</p>}
+          </div>
+          <ChecksPanel checks={checks} onSelectRow={goToRow} />
+        </div>
+        <div className="revs">
+          <p className="strong">Revisions</p>
+          <ol>
+            {dirty && <li className="unsaved">Your edits, not saved yet</li>}
+            {revisions.map((r) => (
+              <li key={r.n}><span className="rev-n">{r.n}</span> <span>{r.label}</span></li>
+            ))}
+          </ol>
+        </div>
+      </section>
+
+      <div className="toast" data-on={toast.on} role="status" aria-live="polite">{toast.text}</div>
+    </div>
+  );
+}
