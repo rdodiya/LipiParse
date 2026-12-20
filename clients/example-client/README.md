@@ -56,7 +56,7 @@ or `your-`, and the unsafe values above, **before** it changes anything.
 | `DEFAULT_CLIENT_ID`, data dir, config dir | own | own |
 | Google client id, `CORS_ORIGIN` | own | own |
 | `CORE_PORT` | 8000 | 8010 (and its own Caddy site block and domain) |
-| `document.table` in `modules.yaml` | `http://127.0.0.1:8102` (`modules/doc_table`) | `http://127.0.0.1:8105` (another build of the `document` contract) |
+| `document.table` in `modules.yaml` | `http://127.0.0.1:8102` (`modules/doc_table`) | `http://127.0.0.1:8106` (another build of the `document` contract) |
 | `policy` | absent: no limits | `policy_demo` on 8104: free-trial limits |
 | Users | named firm domain | any Google account (`*`), files deleted after 24 h |
 

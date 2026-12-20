@@ -173,11 +173,11 @@ def compare_routes(app, body_of, json_body):
         rows_1, rows_2 = list(req["ledger_1"]["rows"]), list(req["ledger_2"]["rows"])
         matched, differs = [], []
         for r1 in list(rows_1):  # exact date and amount first
-            hit = next((r2 for r2 in rows_2 if (r2["date"], r2["amount"]) == (r1["date"], r1["amount"])), None)
+            hit = next((r2 for r2 in rows_2 if (r2["date"], r2.get("amount")) == (r1["date"], r1.get("amount"))), None)
             if hit:
                 rows_1.remove(r1), rows_2.remove(hit), matched.append({"ledger_1": r1, "ledger_2": hit})
-        for r1 in list(rows_1):  # then same date, different amount
-            hit = next((r2 for r2 in rows_2 if r2["date"] == r1["date"]), None)
+        for r1 in list(rows_1):  # then same date and narration, different amount
+            hit = next((r2 for r2 in rows_2 if r2["date"] == r1["date"] and r1.get("narration") and r2.get("narration") == r1["narration"]), None)
             if hit:
                 rows_1.remove(r1), rows_2.remove(hit), differs.append({"ledger_1": r1, "ledger_2": hit})
         p1, p2 = req["ledger_1"].get("period"), req["ledger_2"].get("period")

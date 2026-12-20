@@ -4,5 +4,6 @@ modules:
   ocr: http://127.0.0.1:8101
   document.table: http://127.0.0.1:8102   # modules/doc_table
   export: http://127.0.0.1:8103           # modules/export_xlsx; the name must be `export`
+  compare: http://127.0.0.1:8105          # modules/compare_ledger; the name must be `compare` (Audit Ledger compare screen)
 pipelines:
   table: [ocr, document.table, export]

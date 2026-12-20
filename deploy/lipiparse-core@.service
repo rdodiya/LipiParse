@@ -2,7 +2,7 @@
 # Installed by deploy/install_client.sh. Reads /etc/lipiparse/%i/{core.env,service.env,modules.yaml,public-config.json}.
 [Unit]
 Description=LipiParse core (%i)
-After=network-online.target lipiparse-module@ocr_liteparse.service lipiparse-module@doc_table.service lipiparse-module@export_xlsx.service lipiparse-module@policy_demo.service
+After=network-online.target lipiparse-module@ocr_liteparse.service lipiparse-module@doc_table.service lipiparse-module@export_xlsx.service lipiparse-module@policy_demo.service lipiparse-module@compare_ledger.service
 Wants=network-online.target lipiparse-module@ocr_liteparse.service
 ConditionPathExists=/etc/lipiparse/%i/core.env
 StartLimitIntervalSec=300

@@ -4,8 +4,10 @@ info:
   version: ca-extract/1
   description: |
     Kind `compare` (Audit Ledger compare, PRD Task 15). Two parsed ledgers in, four lists out.
-    Rows are matched by date and amount: equal date and amount is `matched`; equal date with a different amount
-    (and no exact match) is `amount_differs`; the rest is `only_in_1` or `only_in_2`.
+    Rows are matched by date and amount: equal date and amount is `matched` (narration is not part of that key);
+    equal date and equal non-empty narration (case and spacing ignored) with a different amount, and no exact match,
+    is `amount_differs`; the rest is `only_in_1` or `only_in_2`. A date or amount that cannot be read with certainty
+    never matches.
 x-kind: compare
 paths:
   /compare:
@@ -24,7 +26,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/CompareResult" }
         "4XX":
-          description: "Errors: invalid_request (retryable false)"
+          description: "Errors: invalid_request, too_many_rows (retryable false)"
           content:
             application/json:
               schema: { $ref: "common.yaml#/components/schemas/Error" }
@@ -32,11 +34,20 @@ components:
   schemas:
     LedgerRow:
       type: object
-      required: [date, amount]
+      required: [date]
+      description: |
+        One ledger entry as the document shows it. The module reads the text (Indian grouping `2,13,530.00`, `(980.50)`,
+        `-980.50`, `Dr`/`Cr`; dates like 07/04/2026, 07-Apr-2026, 2026-04-07); what it cannot read is never matched.
+        Give `amount` (signed), or `debit` and/or `credit` (the module uses credit minus debit); `amount` wins when both
+        are given. In results a row comes back as given, plus `date_iso` and `amount_value` when they could be read.
       properties:
-        date: { type: string, pattern: "^\\d{4}-\\d{2}-\\d{2}$", description: ISO date }
-        amount: { type: number }
+        date: { type: string, description: "ISO date, or the date text as printed" }
+        amount: { oneOf: [{ type: number }, { type: string }] }
+        debit: { oneOf: [{ type: number }, { type: string }] }
+        credit: { oneOf: [{ type: number }, { type: string }] }
         narration: { type: string }
+        date_iso: { type: [string, "null"], description: "Result only: the normalised date (YYYY-MM-DD), null when unreadable or ambiguous" }
+        amount_value: { type: [string, "null"], description: "Result only: the signed amount as a plain decimal string such as -980.50, null when unreadable" }
     Ledger:
       type: object
       required: [rows]
@@ -64,7 +75,7 @@ components:
       type: object
       required: [code, message]
       properties:
-        code: { type: string, description: "period_mismatch when the two periods differ" }
+        code: { type: string, description: "period_mismatch when the periods differ or rows fall outside a period; unreadable_rows when some rows could not be matched on date or amount" }
         message: { type: string }
     CompareResult:
       type: object

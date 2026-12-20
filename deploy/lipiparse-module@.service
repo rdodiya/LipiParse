@@ -1,5 +1,5 @@
 # One module process. Instance = the module's folder under backend/modules/: lipiparse-module@ocr_liteparse.service.
-# ONE templated unit for all four shipped modules (they differ only in port, memory limit and a few variables, which
+# ONE templated unit for all five shipped modules (they differ only in port, memory limit and a few variables, which
 # live in a drop-in: deploy/modules/<name>.conf, installed as lipiparse-module@<name>.service.d/10-module.conf).
 # Modules are shared by every client on the VM: stateless, and one OCR process is all 1 GB can afford.
 [Unit]

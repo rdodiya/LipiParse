@@ -6,7 +6,7 @@ Placeholders in `<angle brackets>`: `<id>` client folder name, `<api-host>` the 
 Layout the installer creates: code and venv in `/opt/lipiparse` (root-owned), config in `/etc/lipiparse/<id>/`, data in
 `/var/lib/lipiparse/<id>/`, shared module state in `/var/lib/lipiparse/modules/`, Tesseract data in
 `/var/lib/lipiparse/tessdata/`. Users: `lipiparse` (modules) and `lipiparse-<id>` (that client's core, worker, retention).
-Units: one templated `lipiparse-module@<folder>` (ocr_liteparse, doc_table, export_xlsx, policy_demo; simpler than four
+Units: one templated `lipiparse-module@<folder>` (ocr_liteparse, doc_table, export_xlsx, policy_demo, compare_ledger; simpler than five
 near-identical files, per-module port and memory limit live in `deploy/modules/<folder>.conf`), plus
 `lipiparse-core@<id>`, `lipiparse-worker@<id>`, `lipiparse-retention@<id>` and its timer.
 
@@ -198,8 +198,8 @@ Then lower or raise each `MemoryMax` in `deploy/modules/*.conf` and the units to
 
 Read the numbers from step 9 first. If the sum of idle RSS plus the OCR peak plus the OS does not fit:
 
-1. Merge the low-use modules into one process. `deploy/merged_modules.py` serves `doc_table`, `export_xlsx` and `policy_demo`
-   under `/doc_table`, `/export`, `/policy` in one uvicorn; the contract is unchanged (a test in `backend/tests/test_two_clients.py`
+1. Merge the low-use modules into one process. `deploy/merged_modules.py` serves `doc_table`, `export_xlsx`, `policy_demo` and `compare_ledger`
+   under `/doc_table`, `/export`, `/policy`, `/compare` in one uvicorn; the contract is unchanged (a test in `backend/tests/test_two_clients.py`
    checks the registry accepts all three). Copy it to `/opt/lipiparse/merged_modules.py` and add a drop-in
    `/etc/systemd/system/lipiparse-module@merged.service.d/10-module.conf`:
    ```
@@ -210,7 +210,7 @@ Read the numbers from step 9 first. If the sum of idle RSS plus the OCR peak plu
    ExecStart=
    ExecStart=/opt/lipiparse/venv/bin/python -m uvicorn --factory merged_modules:create_app --host 127.0.0.1 --port ${PORT} --no-access-log
    ```
-   Point `modules.yaml` at it (`document.table: http://127.0.0.1:8109/doc_table`, `export: .../export`, `policy: .../policy`),
+   Point `modules.yaml` at it (`document.table: http://127.0.0.1:8109/doc_table`, `export: .../export`, `policy: .../policy`, `compare: .../compare`),
    re-run step 5, `sudo systemctl enable --now lipiparse-module@merged`, and `sudo systemctl disable --now` the three separate modules.
    The installer's module auto-enable looks for the shipped ports, so it will not re-enable them for URLs on 8109.
    A second client may share the merged process.

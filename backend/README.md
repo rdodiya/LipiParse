@@ -43,6 +43,7 @@ module folder deviates from this layout.
 | `doc_table` | document | 8102 | generic table: rebuilds rows and columns from OCR boxes, checks `empty_table`, `ragged_row`, `blank_row` |
 | `export_xlsx` | export | 8103 | xlsx (openpyxl), csv (UTF-8 with BOM) and md; text-exact cells, formula-injection guard, `max_rows` and `watermark` options |
 | `policy_demo` | policy | 8104 | free demo: 2 lifetime scans per user, 3 pages per scan, 3 scans per IP per day (`trial_exhausted`, `page_limit`); own SQLite file `POLICY_DEMO_DB` |
+| `compare_ledger` | compare | 8105 | Audit Ledger compare: two ledgers in, matched / only in one / only in the other / amount differs out, by date and exact `Decimal` amount; reads Indian grouping, brackets, Dr/Cr and Indian date formats; `period_mismatch` warning |
 
 ### Add a module
 

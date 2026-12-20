@@ -22,6 +22,7 @@ types or business rules and never imports `modules/`; it reaches modules over HT
 | `results.py` | `JobResult`: `{revision, edited_by_user, columns, rows, checks}` (what `GET /jobs/{id}/result` returns); `parse_edit`, the strict reader of a PATCH body, and its ceilings |
 | `routes_results.py` | `GET` and `PATCH /jobs/{id}/result`: reading a revision and saving an edit as the next one |
 | `routes_export.py` | `GET /jobs/{id}/export`: renders the latest revision through the `export` module |
+| `routes_compare.py` | `POST /compare`: `pick_columns` (headers to date/amount/narration), `ledger_of`, the `compare` module call, the frontend's shape |
 | `registry.py` | `load_registry(path) -> Registry`, `Registry.check() -> dict[str, ModuleStatus]`, `Registry.url(name)` |
 | `policy_client.py` | `PolicyClient.authorize(..., email=, ip=) -> Decision` before a job, `PolicyClient.usage(...)` after: allow when no `policy` module is configured |
 | `identity.py` | `verify_google_token(id_token, config, transport) -> Caller{client_id, user_id, email}`, `client_ip(request, trusted_proxies)` |
@@ -207,8 +208,9 @@ at `http://localhost:8000`.
 modules:                                  # name -> base URL; names are free, the kind comes from /manifest
   ocr: http://127.0.0.1:8101
   document.table: http://127.0.0.1:8102   # modules/doc_table, document type `table`
-  document.bank: http://127.0.0.1:8105    # a later module
+  document.bank: http://127.0.0.1:8106    # a later module
   export: http://127.0.0.1:8103           # modules/export_xlsx; the name must be `export`
+  compare: http://127.0.0.1:8105          # modules/compare_ledger; the name must be `compare`; optional (the compare screen needs it)
   policy: http://127.0.0.1:8104           # modules/policy_demo; optional; absent means every action is allowed
 pipelines:                                # document type -> steps in order (the worker uses the first one for now)
   table: [ocr, document.table, export]
@@ -248,9 +250,45 @@ Errors are always `{code, message, retryable}`.
 | `POST /templates` | Bearer | Body `{name, party_id, mapping}` (`party_id` may be `null`, empty or left out); answers `200` with the template. `422 invalid_request` for a bad body, `404 not_found` for a party that is not this tenant's, `409 duplicate_name` |
 | `GET /templates/{id}`, `DELETE /templates/{id}` | Bearer | The template, or `204`; another tenant's or an unknown id is `404 not_found` |
 | `GET /jobs/{id}/export?format=xlsx\|csv\|md` | Bearer | The latest revision as a file (`Content-Disposition: attachment; filename*=UTF-8''<job name, extension swapped>`, exposed to the browser by CORS). Another tenant's job: `404`. Not finished: `409 not_ready` (retryable); failed: `409 job_failed`. Missing or unknown `format`: `422 invalid_request`. Policy `authorize(action='export')` runs first: a denial returns its reason as `code` (like job create); its `limits.max_rows` and `limits.watermark` are passed to the module as render options. Export module not configured, down, slow or refused: `503 module_unavailable` (retryable). A module refusal (`too_many_rows`, ...) is passed on with its own code |
+| `POST /compare` | Bearer | Body `{job_id_1, job_id_2}`; Audit Ledger compare of two finished jobs, see "Ledger compare" below. Answers `{matched, only_in_1, only_in_2, amount_differs, period_mismatch, warnings}`. The same job twice: `422 invalid_request`; another tenant's or an unknown id (either one): `404 not_found`; not finished `409 not_ready` (retryable), failed `409 job_failed`; no usable columns `422 unsupported_table`; policy `authorize(action='compare')` denial: its reason as `code`; module not configured, down or slow: `503 module_unavailable` (retryable); a module refusal (`too_many_rows`) is passed on as `422` |
 
 Job status: `queued`, `running`, `done`, `failed`. The worker takes jobs with `Store.claim_next_job()`, which serves
 tenants round-robin (the tenant served longest ago goes next), and ends each with `Store.finish_job()`.
+
+## Ledger compare
+
+`POST /compare {job_id_1, job_id_2}` (`routes_compare.py`, PRD Task 15) compares the **latest revision** of two finished jobs
+of the caller's tenant (an edit made with `PATCH` is what gets compared). Checks in order: token, body, same job twice
+(`422 invalid_request`), tenant (`404 not_found`, the same answer for another tenant's and an unknown id, whichever of the
+two ids it is), job state (`409`), policy, columns, then the `compare` module over HTTP (`modules/compare_ledger`).
+
+**Columns** are found by header text, case-folded, never by position (`pick_columns`):
+
+| Role | Header words |
+|---|---|
+| date | `date`, `तारीख`, `दिनांक`, `તારીખ` (a `value date` column only when there is no other date column) |
+| amount | `amount`, `amt`, `रकम`, `राशि`, `રકમ` |
+| debit | `debit`, `withdrawal(s)`, `dr`, `डेबिट`, `नामे`, `निकासी`, `ડેબિટ`, `ઉધાર` |
+| credit | `credit`, `deposit(s)`, `cr`, `क्रेडिट`, `जमा`, `ક્રેડિટ`, `જમા` |
+| narration (optional) | `narration`, `particulars`, `description`, `details`, `remarks`, `विवरण`, `ब्योरा`, `વિગત`, `વર્ણન` |
+
+A header that fits several roles takes the first of debit, credit, date, narration, amount (`Debit Amount` is a debit
+column); one that fits both debit and credit (`Amount (Dr/Cr)`) is an amount column. With both a debit and a credit
+column the ledger amount is credit minus debit (an `amount` column is then ignored); otherwise it is the amount column.
+No date column, or no amount column and no debit-plus-credit pair: `422 unsupported_table` ("no date column was found"; it
+never repeats a header). The cells go to the module as printed and it reads them (see its README); rows with no date and no
+amount (an OCR line that wrapped) are dropped, other rows are kept, so a "Total" or closing-balance row shows up under
+only in one ledger. A separate `Dr/Cr` marker column is not read: with such a table the amounts are unsigned.
+
+**Period.** A ledger has a period only when a check of its result carries `period: {from, to}` (ISO dates); the generic
+table module produces none, so the module judges periods only once a document module supplies them (an unreadable
+period is ignored). So `period_mismatch` is `false` for today's results.
+
+**Answer** (the shape of `frontend/app/workspace/compare/page.tsx`): `matched` and `only_in_1` / `only_in_2` hold
+`{date, narration, amount}`, `amount_differs` holds `{date, narration, amount_1, amount_2}`. `date` and `narration` are the
+text as printed (ledger 1's for a pair; Gujarati and Hindi come back verbatim), `amount` is the signed number
+(credit positive, debit negative), or the printed text when it could not be read. `period_mismatch` is true when the module
+sent a `period_mismatch` warning; `warnings` is the module's list (`period_mismatch`, `unreadable_rows`).
 
 ## Result revisions
 
@@ -453,11 +491,12 @@ curl -H "Authorization: Bearer dev-token" "http://127.0.0.1:8000/jobs/<id>/expor
 
 The frontend (`frontend/public/config.json` has `apiBase` `http://localhost:8000`; serve the built site with
 `node scripts/serve-out.mjs --port 3000 --base /LipiParse` from `frontend/`) signs in with "Continue as dev user"
-(shown only with `DEV_LOGIN=1`), which sends `dev-token`. The core has no `/compare` yet (a later task);
-that screen gets a 404 until then.
+(shown only with `DEV_LOGIN=1`), which sends `dev-token`. For the compare screen also run
+`python -m uvicorn --factory modules.compare_ledger.app:create_app --host 127.0.0.1 --port 8105` and add
+`compare: http://127.0.0.1:8105` to `modules.yaml`.
 
 ## Test
 
 ```
-python -m pytest tests/test_tenancy.py tests/test_pipeline.py tests/test_export.py tests/test_identity.py tests/test_retention.py tests/test_history_search.py tests/test_revisions.py tests/test_pdf_unlock.py tests/test_locked_pdf.py tests/test_parties.py tests/test_drive.py tests/test_templates.py -q
+python -m pytest tests/test_tenancy.py tests/test_pipeline.py tests/test_export.py tests/test_identity.py tests/test_retention.py tests/test_history_search.py tests/test_revisions.py tests/test_pdf_unlock.py tests/test_locked_pdf.py tests/test_parties.py tests/test_drive.py tests/test_templates.py tests/test_compare.py -q
 ```

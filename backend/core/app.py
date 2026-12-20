@@ -17,6 +17,7 @@ from .jobs import ApiError, router as jobs_router
 from .parties import router as parties_router
 from .policy_client import PolicyClient
 from .registry import load_registry
+from .routes_compare import router as compare_router
 from .routes_export import router as export_router
 from .routes_results import router as results_router
 from .search import router as search_router
@@ -87,6 +88,7 @@ def create_app(config: Config | None = None) -> FastAPI:
     app.include_router(templates_router)
     app.include_router(results_router)
     app.include_router(export_router)
+    app.include_router(compare_router)
     app.include_router(settings_router)
     app.include_router(search_router)
     app.include_router(drive.router)

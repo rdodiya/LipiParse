@@ -224,9 +224,9 @@ def test_units_are_sandboxed_limited_and_never_run_as_root(name):
 
 def test_module_dropins_have_unique_ports_and_ocr_gets_the_biggest_limit():
     drop = {p.stem: p.read_text(encoding="utf-8") for p in (DEPLOY / "modules").glob("*.conf")}
-    assert set(drop) == {"ocr_liteparse", "doc_table", "export_xlsx", "policy_demo"}
+    assert set(drop) == {"ocr_liteparse", "doc_table", "export_xlsx", "policy_demo", "compare_ledger"}
     ports = {m: re.search(r"PORT=(\d+)", t).group(1) for m, t in drop.items()}
-    assert ports == {"ocr_liteparse": "8101", "doc_table": "8102", "export_xlsx": "8103", "policy_demo": "8104"}  # as in backend/README.md
+    assert ports == {"ocr_liteparse": "8101", "doc_table": "8102", "export_xlsx": "8103", "policy_demo": "8104", "compare_ledger": "8105"}  # as in backend/README.md
     limits = {m: int(re.search(r"^MemoryMax=(\d+)M$", t, re.M).group(1)) for m, t in drop.items()}
     assert limits["ocr_liteparse"] == max(limits.values())
     assert "OCR_TESSDATA" in drop["ocr_liteparse"] and "AssertPathExists" in drop["ocr_liteparse"]
@@ -253,7 +253,7 @@ def test_caddyfile_is_api_only_without_cors_and_caps_the_body():
 
 
 def test_merged_process_fallback_keeps_the_contract(tmp_path, monkeypatch):
-    """RUNBOOK step 12: doc_table, export and policy in one process, each under a path prefix; the registry accepts all three."""
+    """RUNBOOK step 12: doc_table, export, policy and compare in one process, each under a path prefix; the registry accepts all four."""
     import importlib.util
 
     monkeypatch.setenv("POLICY_DEMO_DB", str(tmp_path / "policy.db"))
@@ -262,9 +262,9 @@ def test_merged_process_fallback_keeps_the_contract(tmp_path, monkeypatch):
     spec.loader.exec_module(mod)
     with serve_in_thread(mod.create_app()) as url:
         reg = load_registry(str(EXAMPLE / "modules.yaml"))
-        reg.modules = {"document.table": f"{url}/doc_table", "export": f"{url}/export", "policy": f"{url}/policy"}
+        reg.modules = {"document.table": f"{url}/doc_table", "export": f"{url}/export", "policy": f"{url}/policy", "compare": f"{url}/compare"}
         got = {n: (s.status, s.kind) for n, s in reg.check().items()}
-    assert got == {"document.table": ("ok", "document"), "export": ("ok", "export"), "policy": ("ok", "policy")}
+    assert got == {"document.table": ("ok", "document"), "export": ("ok", "export"), "policy": ("ok", "policy"), "compare": ("ok", "compare")}
 
 
 @needs_bash
