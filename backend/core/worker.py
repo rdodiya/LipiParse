@@ -46,7 +46,8 @@ def process(store: Store, registry: Registry, job: Job, **options) -> None:
         data = store.read_input(job.client_id, job.id)  # a locked PDF's decrypted copy, never the encrypted original
         if data is None:
             raise PipelineError("file_missing", "The uploaded file is no longer stored.")
-        result = run_pipeline(job, build_steps(registry, names), data, document_type=doc_type, **options)
+        template = store.get_template(job.client_id, job.template_id) if job.template_id else None  # None: deleted since upload
+        result = run_pipeline(job, build_steps(registry, names), data, document_type=doc_type, template=template, **options)
         store.save_result(job.client_id, job.id, result)
         try:
             reindex(store, job.client_id, job.id)

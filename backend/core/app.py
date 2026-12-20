@@ -22,6 +22,7 @@ from .routes_results import router as results_router
 from .search import router as search_router
 from .settings import router as settings_router
 from .store import Store
+from .templates import router as templates_router
 
 
 def error(status: int, code: str, message: str, retryable: bool = False) -> JSONResponse:
@@ -83,6 +84,7 @@ def create_app(config: Config | None = None) -> FastAPI:
 
     app.include_router(jobs_router)
     app.include_router(parties_router)
+    app.include_router(templates_router)
     app.include_router(results_router)
     app.include_router(export_router)
     app.include_router(settings_router)

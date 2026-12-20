@@ -40,6 +40,16 @@ CREATE TABLE IF NOT EXISTS parties (
     created_at TEXT NOT NULL,
     UNIQUE (client_id, name_key)
 );
+CREATE TABLE IF NOT EXISTS templates (
+    id TEXT PRIMARY KEY,
+    client_id TEXT NOT NULL,
+    party_id TEXT,
+    name TEXT NOT NULL,
+    name_key TEXT NOT NULL,
+    mapping TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS templates_unique_name ON templates (client_id, COALESCE(party_id, ''), name_key);
 CREATE INDEX IF NOT EXISTS jobs_by_client ON jobs (client_id, seq);
 CREATE INDEX IF NOT EXISTS jobs_by_status ON jobs (status, seq);
 CREATE TABLE IF NOT EXISTS results (
@@ -111,6 +121,7 @@ class Job:
     locked: bool = False  # the stored original is an encrypted PDF; the worker reads the derived copy (`read_input`)
     drive_status: str | None = None  # None | pending | uploading | done | failed (core/drive_worker.py)
     drive_revision: int | None = None  # the result revision last saved to Drive; None: nothing saved yet
+    template_id: str | None = None  # the template the worker applies after /parse (core/templates.py)
 
     def __post_init__(self):
         self.edited_by_user = bool(self.edited_by_user)  # SQLite's 0 or 1
@@ -142,6 +153,8 @@ class Store:
             if "drive_status" not in columns:  # a B2-B11 database
                 db.execute("ALTER TABLE jobs ADD COLUMN drive_status TEXT")
                 db.execute("ALTER TABLE jobs ADD COLUMN drive_revision INTEGER")
+            if "template_id" not in columns:  # a B2-B12 database
+                db.execute("ALTER TABLE jobs ADD COLUMN template_id TEXT")
 
     @contextmanager
     def _db(self):
@@ -174,7 +187,7 @@ class Store:
 
     def create_job(self, client_id: str, user_id: str, name: str, data: bytes,
                    party_id: str | None = None, content_type: str | None = None, max_pages: int | None = None,
-                   decrypted: bytes | None = None) -> Job:
+                   decrypted: bytes | None = None, template_id: str | None = None) -> Job:
         """`data` is stored as uploaded (the download). `decrypted` (an encrypted PDF opened at upload) is stored beside
         it under its own key and marks the job `locked`: the worker reads that copy, never the original."""
         job_id = uuid.uuid4().hex
@@ -183,9 +196,10 @@ class Store:
             self.storage.put(self._input_key(client_id, job_id), decrypted)
         created = datetime.now(timezone.utc).isoformat()
         with self._db() as db:
-            db.execute("INSERT INTO jobs (id, client_id, user_id, name, party_id, content_type, created_at, max_pages, locked) "
-                       "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                       (job_id, client_id, user_id, name, party_id, content_type, created, max_pages, decrypted is not None))
+            db.execute("INSERT INTO jobs (id, client_id, user_id, name, party_id, content_type, created_at, max_pages, locked, "
+                       "template_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                       (job_id, client_id, user_id, name, party_id, content_type, created, max_pages, decrypted is not None,
+                        template_id))
         return self.get_job(client_id, job_id)
 
     def get_job(self, client_id: str, job_id: str) -> Job | None:
@@ -261,6 +275,41 @@ class Store:
     def has_party(self, client_id: str, party_id: str) -> bool:
         with self._db() as db:
             return db.execute("SELECT 1 FROM parties WHERE client_id = ? AND id = ?", (client_id, party_id)).fetchone() is not None
+
+    # ---- templates (core/templates.py holds the rules; `mapping` arrives already validated) ----
+
+    @staticmethod
+    def _template(row: sqlite3.Row) -> dict:
+        return {"id": row["id"], "name": row["name"], "party_id": row["party_id"], "mapping": json.loads(row["mapping"])}
+
+    def add_template(self, client_id: str, party_id: str | None, name: str, mapping: dict) -> dict | None:
+        """The new template, or None when this tenant already has that name (any case) for that party."""
+        template_id = uuid.uuid4().hex
+        try:
+            with self._db() as db:
+                db.execute("INSERT INTO templates (id, client_id, party_id, name, name_key, mapping, created_at) "
+                           "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                           (template_id, client_id, party_id, name, name.casefold(), json.dumps(mapping, ensure_ascii=False),
+                            datetime.now(timezone.utc).isoformat()))
+        except sqlite3.IntegrityError:  # templates_unique_name
+            return None
+        return {"id": template_id, "name": name, "party_id": party_id, "mapping": mapping}
+
+    def list_templates(self, client_id: str, party_id: str | None) -> list[dict]:
+        """In creation order; `party_id` None means the templates saved with no party."""
+        with self._db() as db:
+            rows = db.execute("SELECT * FROM templates WHERE client_id = ? AND party_id IS ? ORDER BY rowid",
+                              (client_id, party_id)).fetchall()
+        return [self._template(r) for r in rows]
+
+    def get_template(self, client_id: str, template_id: str) -> dict | None:
+        with self._db() as db:
+            row = db.execute("SELECT * FROM templates WHERE client_id = ? AND id = ?", (client_id, template_id)).fetchone()
+        return self._template(row) if row else None
+
+    def delete_template(self, client_id: str, template_id: str) -> bool:
+        with self._db() as db:
+            return db.execute("DELETE FROM templates WHERE client_id = ? AND id = ?", (client_id, template_id)).rowcount == 1
 
     # ---- history setting (core/history.py holds the rules) ----
 

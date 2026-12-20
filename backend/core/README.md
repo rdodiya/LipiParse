@@ -11,6 +11,7 @@ types or business rules and never imports `modules/`; it reaches modules over HT
 | `jobs.py` | `/jobs` routes (thin), `ApiError`, the `caller` auth dependency, `public_job()` (the JSON the frontend reads) |
 | `store.py` | `Store` and `Job`: the only code that touches SQLite and (through `storage.py`) the tenant files; every tenant query takes `client_id` |
 | `parties.py` | `GET /parties`, `POST /parties {name}`: a tenant's client workspaces; `clean_name` holds the name rules |
+| `templates.py` | `/templates` routes, `apply_mapping(columns, rows, mapping)` and `use_template(...)` (the worker's call): saved column mappings, see Templates below |
 | `pdf_unlock.py` | `unlock_pdf(data, password) -> bytes` and `open_pdf(...) -> (bytes, pages)`: opens a locked PDF in memory with pypdf; `PdfError` `password_required` / `password_wrong` / `corrupt_file` |
 | `storage.py` | `Storage` protocol (`put/get/delete/list`) and `LocalStorage(root)`: gzip at rest, strict keys `<client_id>/<job_id>` |
 | `history.py` | The per-user `keep_history` rule: 7-day grace when off, `delete_after`, candidates for retention |
@@ -227,7 +228,7 @@ Errors are always `{code, message, retryable}`.
 |---|---|---|
 | `GET /public-config` | none | `{brand:{name}, googleClientId, devLogin, documentTypes[], limits:{maxPages,maxFileMb}, screens[], plans?}` |
 | `GET /status` | none | `{core:"ok", modules:{name:{name,url,status,kind,version,contract_version,error}}}` |
-| `POST /jobs` | Bearer | multipart `file`, `party_id?`, `password?` (used in memory, never stored: see Locked PDFs). Checks in this order, each before the policy so a mistake never uses up a demo scan: size (`413 file_too_large`), `party_id` (`404 not_found` unless it is this tenant's party), locked PDF (`422 password_required` / `password_wrong`). Then policy `authorize` (with the file's page count when it is a readable PDF, `caller.email` and `caller.ip`): a denial returns the policy's reason as `code` (`trial_exhausted` 402, `page_limit` 422, `policy_unavailable` 503, other reasons 403). An allowed scan's `limits.max_pages` is stored on the job; the worker fails a longer file with `page_limit`. Over `limits.maxFileMb`: `413 file_too_large`. Stores the file and a `queued` job |
+| `POST /jobs` | Bearer | multipart `file`, `party_id?`, `template_id?` (see Templates), `password?` (used in memory, never stored: see Locked PDFs). Checks in this order, each before the policy so a mistake never uses up a demo scan: size (`413 file_too_large`), `party_id` (`404 not_found` unless it is this tenant's party), `template_id` (`404 not_found` unless it is this tenant's template; `422 template_party_mismatch` when the template has a party and the job has another or none), locked PDF (`422 password_required` / `password_wrong`). Then policy `authorize` (with the file's page count when it is a readable PDF, `caller.email` and `caller.ip`): a denial returns the policy's reason as `code` (`trial_exhausted` 402, `page_limit` 422, `policy_unavailable` 503, other reasons 403). An allowed scan's `limits.max_pages` is stored on the job; the worker fails a longer file with `page_limit`. Over `limits.maxFileMb`: `413 file_too_large`. Stores the file and a `queued` job |
 | `GET /parties` | Bearer | `[{id, name}]`, this tenant's parties in creation order (the frontend's `PartyPicker`) |
 | `POST /parties` | Bearer | Body `{"name": "..."}`; answers `200 {id, name}`. Name rules and duplicates in Parties below; a bad body or name is `422 invalid_request` |
 | `GET /jobs?party_id=` | Bearer | The caller's tenant's jobs, newest first; with `party_id` only that party's (an id of another tenant, or an unknown one, matches nothing) |
@@ -243,6 +244,9 @@ Errors are always `{code, message, retryable}`.
 | `POST /me/drive/callback` | Bearer | Body `{code, state}` from the redirect; `{drive_connected: true}`. `400 invalid_state`, `502 drive_error` |
 | `DELETE /me/drive`, `POST /me/drive/disconnect` | Bearer | Optional body `{delete_server_copies: bool}`; `{drive_connected: false, deleted_jobs}` |
 | `POST /jobs/{id}/drive/retry` | Bearer | The job's owner only (others `404`); done jobs (`409 not_ready`); needs a working connection (`409 drive_not_connected`). Queues the save; answers the job |
+| `GET /templates?party_id=` | Bearer | `[{id, name, party_id, mapping}]` in creation order: the tenant's templates of that party; without `party_id`, those saved with no party (another tenant's party id matches nothing) |
+| `POST /templates` | Bearer | Body `{name, party_id, mapping}` (`party_id` may be `null`, empty or left out); answers `200` with the template. `422 invalid_request` for a bad body, `404 not_found` for a party that is not this tenant's, `409 duplicate_name` |
+| `GET /templates/{id}`, `DELETE /templates/{id}` | Bearer | The template, or `204`; another tenant's or an unknown id is `404 not_found` |
 | `GET /jobs/{id}/export?format=xlsx\|csv\|md` | Bearer | The latest revision as a file (`Content-Disposition: attachment; filename*=UTF-8''<job name, extension swapped>`, exposed to the browser by CORS). Another tenant's job: `404`. Not finished: `409 not_ready` (retryable); failed: `409 job_failed`. Missing or unknown `format`: `422 invalid_request`. Policy `authorize(action='export')` runs first: a denial returns its reason as `code` (like job create); its `limits.max_rows` and `limits.watermark` are passed to the module as render options. Export module not configured, down, slow or refused: `503 module_unavailable` (retryable). A module refusal (`too_many_rows`, ...) is passed on with its own code |
 
 Job status: `queued`, `running`, `done`, `failed`. The worker takes jobs with `Store.claim_next_job()`, which serves
@@ -292,6 +296,40 @@ per `(client_id, name_key)`; created with `CREATE TABLE IF NOT EXISTS`, so an ol
   comes back, so this needs no error path. Two tenants may each have an `Acme Traders`: separate ids.
 - **Jobs.** `POST /jobs` with a `party_id` that is not this tenant's party (another tenant's, unknown, malformed) is
   `404 not_found` and nothing is stored. `GET /jobs?party_id=` filters history. There is no party delete or rename yet.
+
+## Templates
+
+A template is a saved column mapping for one party, or for no party (PRD 12.1 Task 14). Table `templates (id, client_id,
+party_id, name, name_key, mapping, created_at)`, created with `CREATE TABLE IF NOT EXISTS`; `jobs` gains `template_id`
+(added by `ALTER TABLE` on an older database). `mapping` is the frontend's `{field: header}`, taken from a job's columns.
+
+- **Name.** The party rules: trimmed, whitespace collapsed, NFC, 1 to 120 characters, no control characters. **Unique** per
+  tenant and party (no party counts as its own party), compared with Unicode case folding: a second `POST` with the same
+  name is `409 duplicate_name` (it never overwrites; delete the old one first). The mock core allows duplicates; the real core does not.
+- **Mapping.** An object of 1 to 200 entries. A key is a column id (`[A-Za-z0-9_.-]`, up to 64; not `__proto__`,
+  `constructor` or `prototype`); a value is a header text of up to 200 characters (empty allowed: an OCR column can have no
+  header), NFC with whitespace collapsed, no control characters. Anything else (numbers, null, nested values, extra body
+  keys, a body over 64 KB, NaN) is `422 invalid_request` and nothing is saved. Header text is stored and served as it is, so
+  a formula or markup is inert here; the export module escapes formulas.
+- **Party.** `party_id` must be this tenant's party (`404`), or empty. A template with a party can be used only for a job of
+  that party; a template with none can be used for any job.
+- **Applying.** `POST /jobs` takes an optional form field `template_id` (checked before the policy, see the table above;
+  an empty field is no template) and the job records it. The worker applies the mapping to the table `/parse` returned,
+  **before `/validate`**, so the checks run on the mapped table. This is revision 1; edits start from it.
+  `apply_mapping` (`templates.py`): for each `field: header`, in mapping order, take the file's column with that field id;
+  if there is none (or it is taken), the first free column whose header text equals `header` (NFC, whitespace collapsed, case
+  folded; an empty header never matches by text). A taken column comes out named `field` with the mapping's `header`, in
+  mapping order. Columns the mapping did not take **follow, in their own order, unchanged**: nothing is dropped. Cells that
+  no column names stay too, so the ragged-row check still sees them.
+- **Never fails a job.** A mapped column the file lacks is left out and reported as a failed check
+  `template_column_missing-N` (N: its place in the mapping, so ids are unique) whose message names the header. A template
+  deleted between upload and processing gives a failed check `template_unavailable`; a table the mapping cannot be applied
+  to gives `template_not_applied`. These checks come first; a later `PATCH` recomputes the checks as usual.
+- **Deleting** a template changes no finished job: its result keeps what was applied. There is no party delete, and
+  `Store.delete_job` and retention need no change.
+- **Frontend.** The templates screen lists, saves and deletes templates, and shows only when `public-config.screens` lists
+  `templates`. The example clients do not list it: the frontend has no way to pick a template at upload yet, so a saved
+  template is applied only when `template_id` is sent (for example `curl -F template_id=<id> ...`).
 
 ## Locked PDFs
 
@@ -415,11 +453,11 @@ curl -H "Authorization: Bearer dev-token" "http://127.0.0.1:8000/jobs/<id>/expor
 
 The frontend (`frontend/public/config.json` has `apiBase` `http://localhost:8000`; serve the built site with
 `node scripts/serve-out.mjs --port 3000 --base /LipiParse` from `frontend/`) signs in with "Continue as dev user"
-(shown only with `DEV_LOGIN=1`), which sends `dev-token`. The core has no `/templates` or `/compare` yet (later tasks);
-those screens get a 404 until then.
+(shown only with `DEV_LOGIN=1`), which sends `dev-token`. The core has no `/compare` yet (a later task);
+that screen gets a 404 until then.
 
 ## Test
 
 ```
-python -m pytest tests/test_tenancy.py tests/test_pipeline.py tests/test_export.py tests/test_identity.py tests/test_retention.py tests/test_history_search.py tests/test_revisions.py tests/test_pdf_unlock.py tests/test_locked_pdf.py tests/test_parties.py tests/test_drive.py -q
+python -m pytest tests/test_tenancy.py tests/test_pipeline.py tests/test_export.py tests/test_identity.py tests/test_retention.py tests/test_history_search.py tests/test_revisions.py tests/test_pdf_unlock.py tests/test_locked_pdf.py tests/test_parties.py tests/test_drive.py tests/test_templates.py -q
 ```

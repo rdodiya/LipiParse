@@ -86,7 +86,8 @@ router = APIRouter()
 
 @router.post("/jobs")
 def create_job(request: Request, file: UploadFile = File(...), party_id: str | None = Form(None),
-               password: str | None = Form(None), who: Caller = Depends(caller), store: Store = Depends(store_of)):
+               password: str | None = Form(None), template_id: str | None = Form(None),
+               who: Caller = Depends(caller), store: Store = Depends(store_of)):
     limits = request.app.state.config.public_config.get("limits", {})
     max_bytes = int(limits.get("maxFileMb", 10)) * 1024 * 1024
     data = file.file.read(max_bytes + 1)
@@ -98,13 +99,19 @@ def create_job(request: Request, file: UploadFile = File(...), party_id: str | N
     # demo policy counts a scan when it allows one, so a wrong password or party must not use one up.
     if party_id and not store.has_party(who.client_id, party_id):
         raise ApiError(404, "not_found", "No such party.")
+    if template_id:  # this tenant's, and for this job's party when it has one
+        template = store.get_template(who.client_id, template_id)
+        if not template:
+            raise ApiError(404, "not_found", "No such template.")
+        if template["party_id"] and template["party_id"] != (party_id or None):
+            raise ApiError(422, "template_party_mismatch", "That template belongs to another party.")
     decrypted, pages = read_pdf(data, password)
     decision = authorize(request, who, "scan", pages)
     max_pages = decision.limits.get("max_pages")
     max_pages = max_pages if isinstance(max_pages, int) and not isinstance(max_pages, bool) else None
     name = (file.filename or "upload").replace("\\", "/").rsplit("/", 1)[-1][:255] or "upload"
     job = store.create_job(who.client_id, who.user_id, name, data, party_id or None, file.content_type, max_pages=max_pages,
-                           decrypted=decrypted)
+                           decrypted=decrypted, template_id=template_id or None)
     return public_job(job)
 
 

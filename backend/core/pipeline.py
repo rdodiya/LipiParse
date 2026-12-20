@@ -12,6 +12,7 @@ import httpx
 
 from .results import JobResult
 from .store import Job
+from .templates import use_template
 
 
 @dataclass
@@ -58,9 +59,11 @@ def call(step: Step, path: str, *, attempts: int, backoff: float, sleep, timeout
 
 
 def run_pipeline(job: Job, steps: list[Step], data: bytes, *, document_type: str = "table", attempts: int = 3,
-                 backoff: float = 0.5, sleep=time.sleep, timeout: float = 120.0) -> JobResult:
+                 backoff: float = 0.5, sleep=time.sleep, timeout: float = 120.0, template: dict | None = None) -> JobResult:
     """The result (revision 1) of running `steps` over the job's file bytes, with `pages` set to the OCR page count.
     A file with more pages than `job.max_pages` (the policy's limit at upload) fails with `page_limit`.
+    A job with a `template_id` gets `template` (None: it was deleted since) applied between /parse and /validate, so the
+    checks run on the mapped table; what could not be applied comes first among the checks, never as an error.
     Raises PipelineError."""
     http = dict(attempts=attempts, backoff=backoff, sleep=sleep, timeout=timeout)
     ocr = table = None
@@ -75,9 +78,11 @@ def run_pipeline(job: Job, steps: list[Step], data: bytes, *, document_type: str
             if ocr is None:
                 raise PipelineError("pipeline_misconfigured", f"Step {step.name} needs an ocr step before it.")
             parsed = call(step, "/parse", json={"ocr": ocr, "document_type": document_type}, **http)
-            checks = call(step, "/validate", json={"columns": parsed.get("columns"), "rows": parsed.get("rows"),
-                                                   "document_type": document_type}, **http)
-            table = JobResult(parsed.get("columns") or [], parsed.get("rows") or [], checks.get("checks") or [], pages=pages)
+            columns, rows, notes = parsed.get("columns"), parsed.get("rows"), []
+            if job.template_id:
+                columns, rows, notes = use_template(template, columns or [], rows or [])
+            checks = call(step, "/validate", json={"columns": columns, "rows": rows, "document_type": document_type}, **http)
+            table = JobResult(columns or [], rows or [], notes + (checks.get("checks") or []), pages=pages)
         # ponytail: export is rendered on demand (B6), so a pipeline `export` step has nothing to do here.
     if table is None:
         raise PipelineError("pipeline_misconfigured", "The pipeline has no document step, so there is no result.")
