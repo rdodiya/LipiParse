@@ -25,7 +25,9 @@ types or business rules and never imports `modules/`; it reaches modules over HT
 | `policy_client.py` | `PolicyClient.authorize(..., email=, ip=) -> Decision` before a job, `PolicyClient.usage(...)` after: allow when no `policy` module is configured |
 | `identity.py` | `verify_google_token(id_token, config, transport) -> Caller{client_id, user_id, email}`, `client_ip(request, trusted_proxies)` |
 | `retention.py` | `run_retention(now) -> RetentionReport` and the `python -m core.retention` CLI |
-| `config.py` | `Config`, `load_config()`: reads `core.env`, then the environment |
+| `config.py` | `Config`, `load_config()`: reads `core.env`, then the environment; `drive_problem(config)` |
+| `drive.py` | Google Drive: `DriveClient` protocol, `HttpDriveClient` (OAuth + Drive v3 over httpx), `keys(config)` (Fernet), the `/me/drive/*` and `/jobs/{id}/drive/retry` routes |
+| `drive_worker.py` | `run_once(store, registry, client, fernet)`: one pending Drive save with retries (run by the worker) |
 
 ## Config
 
@@ -48,6 +50,11 @@ process environment, which wins.
 | `DEMO_CLIENT_IDS` | (empty) | Comma-separated tenants whose jobs are deleted after `DEMO_RETENTION_HOURS` |
 | `DEMO_RETENTION_HOURS` | `24` | Demo files' lifetime (PRD 5) |
 | `RETENTION_DAYS` | `30` | Every job's lifetime (PRD 10.1). The history-off grace is fixed at 7 days (`history.GRACE`) |
+| `DRIVE_ENABLED` | off | `1` turns Google Drive on (`drive: true` in `/public-config`). Then the four below are required: the core and the worker refuse to start without them or with a malformed key |
+| `DRIVE_CLIENT_ID` | (empty) | The Web OAuth client used for Drive (a separate client from sign-in is fine) |
+| `DRIVE_CLIENT_SECRET` | (empty) | Its secret. Environment or `core.env` (chmod 600) only; never committed, never logged |
+| `DRIVE_REDIRECT_URI` | (empty) | Where Google sends the browser back; must be an authorized redirect URI of that client |
+| `DRIVE_TOKEN_KEY` | (empty) | Fernet key(s) that encrypt the stored refresh tokens; comma separated for rotation (the first encrypts). Never defaulted |
 
 ## Identity
 
@@ -111,8 +118,67 @@ All file access goes through `storage.Storage` (`put(key, data)`, `get(key)` (`F
 (gzip, read back byte-identical). Keys are checked strictly: `/`-separated segments of letters, digits, `_`, `-` and
 inner dots only, at most 128 characters each; `..`, absolute paths, drive letters, backslashes, empty segments, NUL
 and Windows device names are refused (`ValueError`), and the resolved path must stay under the root. Files written
-raw before B8 are still read and deleted. A Google Drive or S3 adapter implements the same protocol and is passed as
-`Store(db, files, storage=...)`; it is not built yet.
+raw before B8 are still read and deleted. An S3 adapter implements the same protocol and is passed as
+`Store(db, files, storage=...)`; it is not built yet. (Google Drive is not a storage adapter: it is a copy saved into
+the user's own Drive, below.)
+
+## Google Drive
+
+PRD 10.1 and Task 12, option A: the server saves the original and the latest result (xlsx) into a `LipiParse/` folder
+in the user's own Drive, in the background, with a stored refresh token. **Real Google OAuth and Drive calls have not
+been exercised**: every test uses a fake client (`app.state.drive_client`).
+
+- **Scope** `https://www.googleapis.com/auth/drive.file` only (`drive.SCOPE`): the app sees only the files it creates.
+  The folder is looked up among those and created when missing.
+- **Connect** (authorization code + PKCE S256): `POST /me/drive/connect` answers `{authorize_url}` and stores a random
+  single-use `state` (32 bytes) with the caller's tenant and user, the PKCE verifier and a 10-minute expiry
+  (`drive_oauth_states`). The browser goes to `authorize_url` (`access_type=offline`, `prompt=consent`, so Google gives a
+  refresh token); Google sends it to `DRIVE_REDIRECT_URI?code=&state=`; that page sends `POST /me/drive/callback {code,
+  state}` with the caller's bearer token. The state is taken (deleted) only when it belongs to this caller, so an
+  unknown, tampered, used, expired or another user's (or tenant's) state is `400 invalid_state` and Google is never
+  asked. Google refusing the code: `502 drive_error`. The state is kept server-side rather than signed: unforgeable,
+  single use and bound to the caller, with no signing key to manage.
+- **Frontend gap.** `frontend/app/workspace/settings/page.tsx` sends `POST /me/drive/connect` and ignores the answer, and
+  no page reads `code`/`state` back. To work end to end the frontend must (1) `window.location.assign(authorize_url)`
+  and (2) on the page at `DRIVE_REDIRECT_URI`, when `code` and `state` are in the query, send `POST /me/drive/callback`
+  and refetch settings (on `error=access_denied`, say it was cancelled). Disconnect (`DELETE /me/drive`), the History
+  `drive_status` column and Retry already match.
+- **Token at rest.** The refresh token is encrypted with Fernet (AES-128-CBC + HMAC-SHA256, from `cryptography`) under
+  `DRIVE_TOKEN_KEY` and stored per tenant and user in `drive_tokens (client_id, user_id, ciphertext, needs_reconnect,
+  connected_at)`. It is a credential, so the "no encryption at rest" decision for documents does not cover it. Access
+  tokens are never stored. Tokens, codes, the verifier and the client secret never appear in logs, errors, audit rows or
+  responses; `DriveError` carries a short code only (`tests/test_drive.py::test_token_not_in_logs`). Every connection
+  sets `PRAGMA secure_delete`, so a deleted or replaced row is zeroed in the file.
+- **Key.** Generate: `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`.
+  Required when Drive is on, never defaulted; a missing or malformed key stops the core and the worker at startup with a
+  message that names the variable, not the value. **Rotation:** set `DRIVE_TOKEN_KEY=<new>,<old>` and restart both: new
+  tokens use the new key, old ones still decrypt. Remove the old key once every user has reconnected (ponytail: tokens
+  are not re-encrypted in place; add a re-encrypt pass with `MultiFernet.rotate` if rotations become routine). A token
+  no listed key can read (the key was lost or replaced) is not a crash: that save fails, the warning names
+  `DRIVE_TOKEN_KEY`, and the user is asked to reconnect.
+- **When a save is queued** (`jobs.drive_status = 'pending'`, `Store.queue_drive_upload`), always only for a done job
+  whose owner has a working connection: when the worker finishes the job; when the owner exports and the latest
+  revision is newer than the one saved (so an edited result reaches Drive, PRD question 33); and by `POST
+  /jobs/{id}/drive/retry`. Another user's export never queues with the owner's token, and a job is only ever saved with
+  its owner's token.
+- **The save** runs in the worker process between jobs (`drive_worker.run_once`), never in a request, so it can never
+  fail a job or an export. It claims one job (`uploading`, so one job is never saved twice at once; a crash leaves it
+  `uploading` and the next worker start puts it back to `pending`), renders the latest revision as xlsx through the
+  export module with the policy's export limits (a trial watermark applies to the Drive copy too), and saves the
+  original (first time only) and the xlsx. Up to 3 attempts, pauses `backoff`, `2*backoff` (injectable `sleep`); a
+  file saved in an earlier attempt is not saved again. `invalid_grant` or a 401 means the connection is dead: no
+  retry, `needs_reconnect` is set, `GET /me/settings` shows `drive_connected: false, drive_reconnect_needed: true`
+  until the user connects again. A failed save sets `drive_status = 'failed'` and logs a warning with the job id and a
+  short code. Party sub-folders (PRD Task 13) are not built: everything goes into `LipiParse/`.
+- **Disconnect** (`DELETE /me/drive`, or `POST /me/drive/disconnect`): deletes the token row, checkpoints and truncates
+  the WAL (so the ciphertext is in neither `core.db` nor `core.db-wal`), then revokes the token at Google best effort
+  (a failure is logged with its code only). Files in Drive stay; they are the user's. Optional body
+  `{"delete_server_copies": true}` (default false) also deletes the caller's own jobs in this tenant (not running ones)
+  through `Store.delete_job`, each audited (`user_delete`, reason `drive_disconnect`). Answer `{drive_connected: false,
+  deleted_jobs}`.
+- **Retention and history deletion never touch Drive files**: they delete the server copy only.
+- **Drive off** (`DRIVE_ENABLED` unset): every Drive route is `404 not_available`, `/public-config` has `drive: false`,
+  `GET /me/settings` has no `drive_connected`, nothing is queued.
 
 ## Search
 
@@ -165,14 +231,18 @@ Errors are always `{code, message, retryable}`.
 | `GET /parties` | Bearer | `[{id, name}]`, this tenant's parties in creation order (the frontend's `PartyPicker`) |
 | `POST /parties` | Bearer | Body `{"name": "..."}`; answers `200 {id, name}`. Name rules and duplicates in Parties below; a bad body or name is `422 invalid_request` |
 | `GET /jobs?party_id=` | Bearer | The caller's tenant's jobs, newest first; with `party_id` only that party's (an id of another tenant, or an unknown one, matches nothing) |
-| `GET /jobs/{id}` | Bearer | `{id, status, name, party_id, created_at, edited_by_user, error?}` (`party_id` is `null` without a party; the party's name comes from `GET /parties`); another tenant's job is `404` |
+| `GET /jobs/{id}` | Bearer | `{id, status, name, party_id, created_at, edited_by_user, drive_status, error?}` (`drive_status`: `null`, `pending`, `done` or `failed`; `party_id` is `null` without a party; the party's name comes from `GET /parties`); another tenant's job is `404` |
 | `DELETE /jobs/{id}` | Bearer | `204`; removes the file, row, results and search rows, writes an audit row (`user_delete`); another tenant's job is `404` |
 | `GET /jobs/{id}/file` | Bearer | The original upload, byte-identical (read through the storage adapter), as an attachment. For a locked PDF this is the encrypted file as uploaded |
-| `GET /me/settings` | Bearer | `{keep_history, delete_after?}` for this user in this tenant; `delete_after` (ISO time) only while history is off. `drive_connected` is absent (no Drive yet) |
+| `GET /me/settings` | Bearer | `{keep_history, delete_after?}` for this user in this tenant; `delete_after` (ISO time) only while history is off. With Drive on also `drive_connected` and, when the connection stopped working, `drive_reconnect_needed: true` |
 | `PUT /me/settings` | Bearer | Body exactly `{"keep_history": true\|false}` (a JSON boolean; any other body or extra key: `422 invalid_request`). Returns the same shape as GET |
 | `GET /search?q=&offset=` | Bearer | `[{job_id, job_name, row, text}]`: `row` is the 0-based result row, `null` when the job name matched; `text` is the plain row text (the frontend marks the term). Only the caller's own jobs (client_id **and** user_id). 50 hits per call, best first; `offset` 0 to 500; `q` over 200 characters or a bad `offset`: `422 invalid_request`. A `q` with no words (`*`, `"`, `(`) returns `[]` |
 | `GET /jobs/{id}/result?revision=` | Bearer | `JobResult` of the latest (or the given) revision. `409 not_ready` (retryable) while `queued`/`running`, `409 job_failed` with the job's message when failed, `404` for another tenant's job or an unknown revision |
 | `PATCH /jobs/{id}/result` | Bearer | Body exactly `{"base_revision": n, "rows": [...]}`; returns the new revision's `JobResult` (`revision` n+1, `edited_by_user: true`, same `columns`, the saved `rows`, recomputed `checks`). Rules and errors in "Result revisions" below |
+| `POST /me/drive/connect` | Bearer | `{authorize_url}` (Google Drive below). Drive off: `404 not_available` (all Drive routes) |
+| `POST /me/drive/callback` | Bearer | Body `{code, state}` from the redirect; `{drive_connected: true}`. `400 invalid_state`, `502 drive_error` |
+| `DELETE /me/drive`, `POST /me/drive/disconnect` | Bearer | Optional body `{delete_server_copies: bool}`; `{drive_connected: false, deleted_jobs}` |
+| `POST /jobs/{id}/drive/retry` | Bearer | The job's owner only (others `404`); done jobs (`409 not_ready`); needs a working connection (`409 drive_not_connected`). Queues the save; answers the job |
 | `GET /jobs/{id}/export?format=xlsx\|csv\|md` | Bearer | The latest revision as a file (`Content-Disposition: attachment; filename*=UTF-8''<job name, extension swapped>`, exposed to the browser by CORS). Another tenant's job: `404`. Not finished: `409 not_ready` (retryable); failed: `409 job_failed`. Missing or unknown `format`: `422 invalid_request`. Policy `authorize(action='export')` runs first: a denial returns its reason as `code` (like job create); its `limits.max_rows` and `limits.watermark` are passed to the module as render options. Export module not configured, down, slow or refused: `503 module_unavailable` (retryable). A module refusal (`too_many_rows`, ...) is passed on with its own code |
 
 Job status: `queued`, `running`, `done`, `failed`. The worker takes jobs with `Store.claim_next_job()`, which serves
@@ -345,11 +415,11 @@ curl -H "Authorization: Bearer dev-token" "http://127.0.0.1:8000/jobs/<id>/expor
 
 The frontend (`frontend/public/config.json` has `apiBase` `http://localhost:8000`; serve the built site with
 `node scripts/serve-out.mjs --port 3000 --base /LipiParse` from `frontend/`) signs in with "Continue as dev user"
-(shown only with `DEV_LOGIN=1`), which sends `dev-token`. The core has no `/me/drive`, `/templates` or `/compare` yet (later tasks);
+(shown only with `DEV_LOGIN=1`), which sends `dev-token`. The core has no `/templates` or `/compare` yet (later tasks);
 those screens get a 404 until then.
 
 ## Test
 
 ```
-python -m pytest tests/test_tenancy.py tests/test_pipeline.py tests/test_export.py tests/test_identity.py tests/test_retention.py tests/test_history_search.py tests/test_revisions.py tests/test_pdf_unlock.py tests/test_locked_pdf.py tests/test_parties.py -q
+python -m pytest tests/test_tenancy.py tests/test_pipeline.py tests/test_export.py tests/test_identity.py tests/test_retention.py tests/test_history_search.py tests/test_revisions.py tests/test_pdf_unlock.py tests/test_locked_pdf.py tests/test_parties.py tests/test_drive.py -q
 ```

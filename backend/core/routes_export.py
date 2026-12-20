@@ -3,6 +3,7 @@
 Order of checks: tenant (404), format (422), job state (409), policy (`export` action; its limits `max_rows` and
 `watermark` become render options), then the module (down, slow or refused: 503 module_unavailable, retryable).
 """
+import logging
 import re
 from urllib.parse import quote
 
@@ -11,6 +12,9 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import Response
 
 from .jobs import ApiError, Caller, authorize, caller, owned_job, store_of
+from .policy_client import Decision
+from .registry import Registry
+from .results import JobResult
 from .store import Store
 
 FORMATS = {"xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "csv": "text/csv", "md": "text/markdown"}
@@ -18,6 +22,7 @@ OPTIONS = ("max_rows", "watermark")  # the policy limits that are render options
 UNSAFE = re.compile(r'[\x00-\x1f\x7f/\\:*?"<>|;]')  # control characters and what file systems or headers dislike
 
 router = APIRouter()
+log = logging.getLogger("core.export")
 
 
 def download_name(job_name: str, fmt: str) -> str:
@@ -40,17 +45,32 @@ def export_job(request: Request, job_id: str, format: str = "", who: Caller = De
         raise ApiError(404, "not_found", "The job has no result.")
 
     decision = authorize(request, who, "export")
-    options = {k: decision.limits[k] for k in OPTIONS if decision.limits.get(k) is not None}
+    content = render(request.app.state.registry, result, format, render_options(decision))
+    # The export has succeeded; saving to Drive is queued after it (core/drive_worker.py) and can never undo it.
+    if request.app.state.config.drive_enabled and job.user_id == who.user_id:
+        try:
+            store.queue_drive_upload(who.client_id, job_id)
+        except Exception as e:
+            log.warning("job %s: drive upload not queued: %s", job_id, type(e).__name__)
+    return Response(content, media_type=FORMATS[format],
+                    headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(download_name(job.name, format))}"})
 
+
+def render_options(decision: Decision) -> dict:
+    return {k: decision.limits[k] for k in OPTIONS if decision.limits.get(k) is not None}
+
+
+def render(registry: Registry, result: JobResult, fmt: str, options: dict) -> bytes:
+    """The file from the export module, or ApiError (503 module_unavailable, the module's own refusal, 502)."""
     unavailable = ApiError(503, "module_unavailable", "The export service is not available. Try again shortly.", retryable=True)
     try:
-        url = request.app.state.registry.url("export")
+        url = registry.url("export")
     except LookupError:  # refused (unsupported contract version)
         raise unavailable
     if url is None:
         raise unavailable
     try:
-        r = httpx.post(f"{url}/render", timeout=60, json={"columns": result.columns, "rows": result.rows, "format": format, "options": options})
+        r = httpx.post(f"{url}/render", timeout=60, json={"columns": result.columns, "rows": result.rows, "format": fmt, "options": options})
     except httpx.HTTPError:
         raise unavailable
     if r.status_code >= 500:
@@ -61,5 +81,4 @@ def export_job(request: Request, job_id: str, format: str = "", who: Caller = De
             raise ApiError(r.status_code, str(body["code"]), str(body["message"]), bool(body.get("retryable")))
         except (ValueError, KeyError, TypeError):
             raise ApiError(502, "module_error", "The export service sent an unreadable answer.")
-    return Response(r.content, media_type=FORMATS[format],
-                    headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(download_name(job.name, format))}"})
+    return r.content

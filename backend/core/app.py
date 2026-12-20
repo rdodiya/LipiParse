@@ -10,7 +10,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
-from .config import Config, load_config
+from . import drive
+from .config import Config, drive_problem, load_config
 from .identity import CertsTransport
 from .jobs import ApiError, router as jobs_router
 from .parties import router as parties_router
@@ -29,6 +30,8 @@ def error(status: int, code: str, message: str, retryable: bool = False) -> JSON
 
 def create_app(config: Config | None = None) -> FastAPI:
     config = config or load_config()
+    if problem := drive_problem(config):  # a Config built in code is checked like core.env
+        raise ValueError(problem)
     registry = load_registry(config.modules_file)
 
     @asynccontextmanager
@@ -43,6 +46,9 @@ def create_app(config: Config | None = None) -> FastAPI:
     app.state.policy = PolicyClient(registry)
     app.state.google_transport = CertsTransport()  # tests replace it, so no test fetches Google's certificates
     app.state.clock = lambda: datetime.now(timezone.utc)  # tests replace it
+    app.state.drive_keys = drive.keys(config) if config.drive_enabled else None
+    app.state.drive_client = (drive.HttpDriveClient(config.drive_client_id, config.drive_client_secret, config.drive_redirect_uri)
+                              if config.drive_enabled else None)  # tests replace it
 
     @app.exception_handler(ApiError)
     async def api_error(_: Request, e: ApiError):
@@ -68,7 +74,8 @@ def create_app(config: Config | None = None) -> FastAPI:
 
     @app.get("/public-config")
     def public_config():
-        return {**config.public_config, "googleClientId": config.google_client_id, "devLogin": config.dev_login}
+        return {**config.public_config, "googleClientId": config.google_client_id, "devLogin": config.dev_login,
+                "drive": config.drive_enabled}  # on only when fully configured (drive_problem)
 
     @app.get("/status")
     def status():
@@ -80,4 +87,5 @@ def create_app(config: Config | None = None) -> FastAPI:
     app.include_router(export_router)
     app.include_router(settings_router)
     app.include_router(search_router)
+    app.include_router(drive.router)
     return app

@@ -51,6 +51,19 @@ Set `CORS_ORIGIN=https://<user>.github.io` (origin only: no `/LipiParse`, no tra
 Cloud console, APIs and Services, Credentials, OAuth client ID, type Web application, authorized JavaScript origin
 `https://<user>.github.io`. Put the same id in `public-config.json`. Meaning of every setting: `clients/example-client/README.md`.
 
+### Google Drive (optional, off by default)
+
+Leave it off until the owner has done the Google side (PRD question 20): an OAuth consent screen asking only for
+`https://www.googleapis.com/auth/drive.file`, Google's app verification for it, and a **separate** Web OAuth client with
+the redirect URI below as an authorized redirect URI. Then, in `core.env` (chmod 600): `DRIVE_ENABLED=1`,
+`DRIVE_CLIENT_ID`, `DRIVE_CLIENT_SECRET`, `DRIVE_REDIRECT_URI` (the frontend page that finishes the connection, for
+example `https://<user>.github.io/LipiParse/workspace/settings/`) and `DRIVE_TOKEN_KEY`, generated on the VM with
+`/opt/lipiparse/venv/bin/python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`.
+Back the key up with the database: without it the stored tokens cannot be read and every user must connect again.
+The core and the worker refuse to start with Drive on and any of these missing or a malformed key. The frontend's
+Settings page cannot finish the OAuth redirect yet (see `backend/core/README.md`, Google Drive); real Google OAuth has
+not been exercised.
+
 ## 4. Dry run
 
 ```

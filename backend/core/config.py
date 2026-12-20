@@ -4,6 +4,8 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from cryptography.fernet import Fernet
+
 from .store import SAFE_ID  # client ids name tenant folders
 
 # Dev login: token -> (client_id, user). Accepted only when DEV_LOGIN is on (never in production).
@@ -35,6 +37,30 @@ class Config:
     demo_client_ids: frozenset[str] = frozenset()  # tenants whose jobs are deleted after demo_retention_hours
     retention_days: int = 30
     demo_retention_hours: int = 24
+    # Google Drive (core/drive.py). Off by default; on needs all four below. The secret and the key: environment only.
+    drive_enabled: bool = False
+    drive_client_id: str = ""
+    drive_client_secret: str = field(default="", repr=False)
+    drive_redirect_uri: str = ""
+    drive_token_key: str = field(default="", repr=False)  # Fernet key(s), comma separated: the first encrypts
+
+
+def drive_problem(config: Config) -> str | None:
+    """Why Drive cannot run as configured, or None. Never quotes a secret or the key."""
+    if not config.drive_enabled:
+        return None
+    for name in ("drive_client_id", "drive_client_secret", "drive_redirect_uri", "drive_token_key"):
+        if not getattr(config, name).strip():
+            return f"DRIVE_ENABLED is on but {name.upper()} is not set"
+    try:
+        [Fernet(k.strip()) for k in config.drive_token_key.split(",")]
+    except (ValueError, TypeError):
+        return "DRIVE_TOKEN_KEY is not a valid Fernet key (see core/README.md, Google Drive, to generate one)"
+    return None
+
+
+def on(value: str | None) -> bool:
+    return (value or "").strip().lower() in ("1", "true", "yes", "on")
 
 
 def read_env_file(path: str) -> dict[str, str]:
@@ -59,7 +85,7 @@ def load_config(env_file: str = "core.env") -> Config:
     config.modules_file = env.get("MODULES_FILE", config.modules_file)
     if env.get("PUBLIC_CONFIG_FILE"):
         config.public_config = json.loads(Path(env["PUBLIC_CONFIG_FILE"]).read_text(encoding="utf-8"))
-    config.dev_login = env.get("DEV_LOGIN", "").strip().lower() in ("1", "true", "yes", "on")
+    config.dev_login = on(env.get("DEV_LOGIN"))
     config.google_client_id = env.get("GOOGLE_CLIENT_ID", "").strip()
     config.allowed_email_domains = csv_set(env.get("ALLOWED_EMAIL_DOMAINS"), lower=True)
     config.allowed_emails = csv_set(env.get("ALLOWED_EMAILS"), lower=True)
@@ -68,6 +94,13 @@ def load_config(env_file: str = "core.env") -> Config:
     config.demo_client_ids = csv_set(env.get("DEMO_CLIENT_IDS"))
     config.retention_days = int(env.get("RETENTION_DAYS", config.retention_days))
     config.demo_retention_hours = int(env.get("DEMO_RETENTION_HOURS", config.demo_retention_hours))
+    config.drive_enabled = on(env.get("DRIVE_ENABLED"))
+    config.drive_client_id = env.get("DRIVE_CLIENT_ID", "").strip()
+    config.drive_client_secret = env.get("DRIVE_CLIENT_SECRET", "").strip()
+    config.drive_redirect_uri = env.get("DRIVE_REDIRECT_URI", "").strip()
+    config.drive_token_key = env.get("DRIVE_TOKEN_KEY", "").strip()
+    if problem := drive_problem(config):
+        raise ValueError(problem)
     if not SAFE_ID.match(config.default_client_id):
         raise ValueError("DEFAULT_CLIENT_ID may hold only letters, digits, '-' and '_' (1 to 64)")
     if config.retention_days < 1 or config.demo_retention_hours < 1:

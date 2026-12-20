@@ -7,7 +7,9 @@ import logging
 import time
 from pathlib import Path
 
+from . import drive_worker
 from .config import load_config
+from .drive import HttpDriveClient, keys as drive_keys
 from .pipeline import PipelineError, Step, run_pipeline
 from .policy_client import PolicyClient
 from .registry import Registry, load_registry
@@ -54,6 +56,10 @@ def process(store: Store, registry: Registry, job: Job, **options) -> None:
         # After done, never before: a usage call that fails is logged and the job stays done.
         if not PolicyClient(registry).usage(job.client_id, job.user_id, "scan", result.pages or 0, job.id):
             log.warning("job %s: policy usage not recorded", job.id)
+        try:  # the Drive save runs later (core/drive_worker.py); queueing it can never fail the job
+            store.queue_drive_upload(job.client_id, job.id)
+        except Exception as e:
+            log.warning("job %s: drive upload not queued: %s", job.id, type(e).__name__)
     except PipelineError as e:
         store.finish_job(job.id, "failed", e.code, e.message)
     except Exception as e:  # a bug must not stop the queue; log the type only, the message could hold content
@@ -77,10 +83,16 @@ def main(poll_seconds: float = 2.0) -> None:
     config = load_config()
     store = Store(str(Path(config.data_dir) / "core.db"), str(Path(config.data_dir) / "files"))
     registry = load_registry(config.modules_file)
+    drive_step = None
+    if config.drive_enabled:  # Drive saves run between jobs, in this one process
+        store.reset_drive_uploads()
+        client = HttpDriveClient(config.drive_client_id, config.drive_client_secret, config.drive_redirect_uri)
+        fernet = drive_keys(config)
+        drive_step = lambda: drive_worker.run_once(store, registry, client, fernet)  # noqa: E731
     log.info("worker started")
     try:
         while True:
-            if not run_once(store, registry):
+            if not run_once(store, registry) and not (drive_step and drive_step()):
                 time.sleep(poll_seconds)
     except KeyboardInterrupt:
         log.info("worker stopped")

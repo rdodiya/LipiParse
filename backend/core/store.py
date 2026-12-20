@@ -11,6 +11,7 @@ from contextlib import closing, contextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import NamedTuple
 
 from .results import JobResult
 from .storage import LocalStorage, Storage
@@ -64,6 +65,21 @@ CREATE TABLE IF NOT EXISTS user_settings (
     history_off_at TEXT,
     PRIMARY KEY (client_id, user_id)
 );
+CREATE TABLE IF NOT EXISTS drive_tokens (
+    client_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    ciphertext BLOB NOT NULL,
+    needs_reconnect INTEGER NOT NULL DEFAULT 0,
+    connected_at TEXT NOT NULL,
+    PRIMARY KEY (client_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS drive_oauth_states (
+    state TEXT PRIMARY KEY,
+    client_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    verifier TEXT NOT NULL,
+    expires_at TEXT NOT NULL
+);
 CREATE VIRTUAL TABLE IF NOT EXISTS search_index USING fts5(
     text, client_id UNINDEXED, user_id UNINDEXED, job_id UNINDEXED, row UNINDEXED,
     tokenize = "unicode61 remove_diacritics 0 categories 'L* N* Co M*'"
@@ -93,6 +109,8 @@ class Job:
     max_pages: int | None = None  # from the policy's limits at upload; the worker fails a longer file (page_limit)
     edited_by_user: bool = False  # the latest result revision is an edit (get_job and list_jobs only)
     locked: bool = False  # the stored original is an encrypted PDF; the worker reads the derived copy (`read_input`)
+    drive_status: str | None = None  # None | pending | uploading | done | failed (core/drive_worker.py)
+    drive_revision: int | None = None  # the result revision last saved to Drive; None: nothing saved yet
 
     def __post_init__(self):
         self.edited_by_user = bool(self.edited_by_user)  # SQLite's 0 or 1
@@ -101,6 +119,11 @@ class Job:
     @classmethod
     def of(cls, row: sqlite3.Row) -> "Job":
         return cls(**{k: row[k] for k in cls.__dataclass_fields__ if k in row.keys()})
+
+
+class DriveToken(NamedTuple):
+    ciphertext: bytes  # the Fernet-encrypted refresh token; never decrypted here
+    needs_reconnect: bool
 
 
 class Store:
@@ -116,12 +139,16 @@ class Store:
                 db.execute("ALTER TABLE jobs ADD COLUMN max_pages INTEGER")
             if "locked" not in columns:  # a B2-B9 database
                 db.execute("ALTER TABLE jobs ADD COLUMN locked INTEGER NOT NULL DEFAULT 0")
+            if "drive_status" not in columns:  # a B2-B11 database
+                db.execute("ALTER TABLE jobs ADD COLUMN drive_status TEXT")
+                db.execute("ALTER TABLE jobs ADD COLUMN drive_revision INTEGER")
 
     @contextmanager
     def _db(self):
         # One connection per call: safe across FastAPI's threadpool and the separate worker process.
         with closing(sqlite3.connect(self.db_path, timeout=10, isolation_level=None)) as db:
             db.row_factory = sqlite3.Row
+            db.execute("PRAGMA secure_delete = ON")  # deleted or replaced rows (Drive tokens, results) are zeroed
             yield db
 
     @contextmanager
@@ -262,6 +289,82 @@ class Store:
                               "WHERE s.keep_history = 0 AND s.history_off_at < ? AND j.created_at < ? "
                               "AND j.status IN ('done', 'failed') ORDER BY j.seq", (before, before)).fetchall()
         return [(r["client_id"], r["id"]) for r in rows]
+
+    def list_user_jobs(self, client_id: str, user_id: str) -> list[Job]:
+        with self._db() as db:
+            rows = db.execute(f"SELECT {JOB_COLUMNS} FROM jobs WHERE client_id = ? AND user_id = ? ORDER BY seq",
+                              (client_id, user_id)).fetchall()
+        return [Job.of(r) for r in rows]
+
+    # ---- Google Drive (core/drive.py and core/drive_worker.py hold the rules; the token is stored encrypted) ----
+
+    def put_drive_token(self, client_id: str, user_id: str, ciphertext: bytes, at: str) -> None:
+        with self._db() as db:
+            db.execute("INSERT INTO drive_tokens (client_id, user_id, ciphertext, needs_reconnect, connected_at) "
+                       "VALUES (?, ?, ?, 0, ?) ON CONFLICT (client_id, user_id) DO UPDATE SET "
+                       "ciphertext = excluded.ciphertext, needs_reconnect = 0, connected_at = excluded.connected_at",
+                       (client_id, user_id, ciphertext, at))
+
+    def get_drive_token(self, client_id: str, user_id: str) -> DriveToken | None:
+        with self._db() as db:
+            row = db.execute("SELECT ciphertext, needs_reconnect FROM drive_tokens WHERE client_id = ? AND user_id = ?",
+                             (client_id, user_id)).fetchone()
+        return DriveToken(bytes(row["ciphertext"]), bool(row["needs_reconnect"])) if row else None
+
+    def set_drive_reconnect(self, client_id: str, user_id: str, needed: bool = True) -> None:
+        with self._db() as db:
+            db.execute("UPDATE drive_tokens SET needs_reconnect = ? WHERE client_id = ? AND user_id = ?",
+                       (int(needed), client_id, user_id))
+
+    def delete_drive_token(self, client_id: str, user_id: str) -> None:
+        """Delete the row (zeroed in place by secure_delete), then fold the WAL back and truncate it, so the ciphertext
+        is left in neither core.db nor core.db-wal. A reader holding the WAL open can delay the truncate."""
+        with self._db() as db:
+            db.execute("DELETE FROM drive_tokens WHERE client_id = ? AND user_id = ?", (client_id, user_id))
+            db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+
+    def add_drive_state(self, state: str, client_id: str, user_id: str, verifier: str, expires_at: str, now: str) -> None:
+        with self._db() as db:
+            db.execute("DELETE FROM drive_oauth_states WHERE expires_at < ?", (now,))
+            db.execute("INSERT INTO drive_oauth_states (state, client_id, user_id, verifier, expires_at) VALUES (?, ?, ?, ?, ?)",
+                       (state, client_id, user_id, verifier, expires_at))
+
+    def take_drive_state(self, state: str, client_id: str, user_id: str) -> sqlite3.Row | None:
+        """Use up the caller's own OAuth state: (verifier, expires_at), or None (unknown, used, another user's)."""
+        with self._db() as db:
+            return db.execute("DELETE FROM drive_oauth_states WHERE state = ? AND client_id = ? AND user_id = ? "
+                              "RETURNING verifier, expires_at", (state, client_id, user_id)).fetchone()
+
+    def queue_drive_upload(self, client_id: str, job_id: str) -> bool:
+        """Mark a done job `pending` when its owner has a working Drive connection and there is something new to save:
+        nothing saved yet, a failed save, or a newer result revision than the one saved. True when queued now."""
+        with self._db() as db:
+            return db.execute(
+                "UPDATE jobs SET drive_status = 'pending' WHERE client_id = ? AND id = ? AND status = 'done' "
+                "AND (drive_status IS NULL OR drive_status = 'failed' OR (drive_status = 'done' AND "
+                "     COALESCE(drive_revision, 0) < (SELECT MAX(revision) FROM results r WHERE r.job_id = jobs.id))) "
+                "AND EXISTS (SELECT 1 FROM drive_tokens t WHERE t.client_id = jobs.client_id "
+                "            AND t.user_id = jobs.user_id AND t.needs_reconnect = 0)", (client_id, job_id)).rowcount == 1
+
+    def claim_drive_upload(self) -> Job | None:
+        """Worker only (cross-tenant, like `claim_next_job`): the oldest `pending` job, marked `uploading`, so a job is
+        never uploaded twice at once."""
+        with self._tx() as db:
+            row = db.execute(f"SELECT {JOB_COLUMNS} FROM jobs WHERE drive_status = 'pending' ORDER BY seq LIMIT 1").fetchone()
+            if row:
+                db.execute("UPDATE jobs SET drive_status = 'uploading' WHERE id = ?", (row["id"],))
+        return replace(Job.of(row), drive_status="uploading") if row else None
+
+    def finish_drive_upload(self, job_id: str, status: str, revision: int | None = None) -> None:
+        """Worker only: `done` (with the revision saved) or `failed`."""
+        with self._db() as db:
+            db.execute("UPDATE jobs SET drive_status = ?, drive_revision = COALESCE(?, drive_revision) "
+                       "WHERE id = ? AND drive_status = 'uploading'", (status, revision, job_id))
+
+    def reset_drive_uploads(self) -> None:
+        """Worker start: an upload cut off by a crash or restart goes back to `pending`."""
+        with self._db() as db:
+            db.execute("UPDATE jobs SET drive_status = 'pending' WHERE drive_status = 'uploading'")
 
     # ---- search rows (core/search.py builds the text and the query) ----
 

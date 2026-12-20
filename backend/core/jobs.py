@@ -51,7 +51,8 @@ def store_of(request: Request) -> Store:
 def public_job(job: Job) -> dict:
     """The shape the frontend reads (frontend/mock-core/server.mjs publicJob)."""
     out = {"id": job.id, "status": job.status, "name": job.name, "party_id": job.party_id,
-           "created_at": job.created_at, "edited_by_user": job.edited_by_user}
+           "created_at": job.created_at, "edited_by_user": job.edited_by_user,
+           "drive_status": "pending" if job.drive_status == "uploading" else job.drive_status}  # null | pending | done | failed
     if job.status == "failed":
         out["error"] = {"code": job.error_code, "message": job.error_message}
     return out
