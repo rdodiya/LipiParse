@@ -39,7 +39,7 @@ const partySelect = async () => {
   return screen.getByRole('combobox', { name: 'Party' });
 };
 const upload = async () => {
-  await screen.findByText('Drop a PDF, image or Word file here');
+  await screen.findByText('Drop a PDF or image file here');
   const input = document.querySelector('input[type=file]') as HTMLInputElement;
   fireEvent.change(input, { target: { files: [new File(['%PDF-1.4 x'], 'april.pdf', { type: 'application/pdf' })] } });
 };

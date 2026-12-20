@@ -9,7 +9,7 @@ import { useAuth } from '@/lib/auth';
 import type { AppConfig } from '@/lib/config';
 import type { Job } from '@/lib/useJobPoll';
 
-const TYPES = ['pdf', 'jpg', 'jpeg', 'png', 'docx'];
+const TYPES = ['pdf', 'jpg', 'jpeg', 'png', 'tif', 'tiff']; // what the OCR module reads; Word (.docx) is not supported yet
 const ACCEPT = TYPES.map((t) => `.${t}`).join(',');
 const MB = 1024 * 1024;
 
@@ -36,7 +36,7 @@ export function uploadMessage(reason: UploadProblem, file: Candidate, limits: Ap
     case 'empty':
       return `${file.name} is empty. Choose a file that has pages in it.`;
     case 'unsupported_type':
-      return `${file.name} is not a type LipiParse can read. Choose a PDF, JPG, PNG or Word (.docx) file.`;
+      return `${file.name} is not a type LipiParse can read. Choose a PDF, JPG, PNG or TIFF file.`;
   }
 }
 
@@ -114,7 +114,7 @@ export default function UploadBox({
         <svg className="i i-lg" viewBox="0 0 16 16" aria-hidden="true">
           <path d="M8 11V2.5M4.5 6L8 2.5 11.5 6M2.5 13.5h11" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
-        <span className="drop-title">Drop a PDF, image or Word file here</span>
+        <span className="drop-title">Drop a PDF or image file here</span>
         <span className="muted">or choose a file. Up to {limits.maxFileMb} MB and {limits.maxPages} pages.</span>
         <input
           type="file"

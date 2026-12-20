@@ -20,6 +20,8 @@ function cspOf(html) {
   return content == null ? null : content.replaceAll('&#x27;', "'").replaceAll('&quot;', '"').replaceAll('&amp;', '&');
 }
 
+export { FORBIDDEN }; // the test builds its company-name case from this, so the name is spelled out only above
+
 /** Returns a list of problems with the site in `out` (empty when it is fine). */
 export function checkOut(out) {
   const errors = [];

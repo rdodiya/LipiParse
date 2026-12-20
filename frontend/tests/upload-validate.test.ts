@@ -17,8 +17,14 @@ describe('validateUpload', () => {
   it('refuses a type LipiParse cannot read, whatever the case of the extension', () => {
     expect(validateUpload({ name: 'notes.txt', size: 5 }, limits)).toEqual({ ok: false, reason: 'unsupported_type' });
     expect(validateUpload({ name: 'noextension', size: 5 }, limits)).toEqual({ ok: false, reason: 'unsupported_type' });
-    for (const name of ['a.PDF', 'b.jpg', 'c.JPEG', 'd.png', 'e.docx']) {
+    for (const name of ['a.PDF', 'b.jpg', 'c.JPEG', 'd.png', 'e.tif', 'f.TIFF']) {
       expect(validateUpload({ name, size: 5 }, limits)).toEqual({ ok: true });
+    }
+  });
+
+  it('refuses Word files: the service cannot read them yet', () => {
+    for (const name of ['letter.docx', 'old.doc']) {
+      expect(validateUpload({ name, size: 5 }, limits)).toEqual({ ok: false, reason: 'unsupported_type' });
     }
   });
 
@@ -28,6 +34,8 @@ describe('validateUpload', () => {
     expect(big).toContain('14.2 MB');
     expect(big).toContain('10 MB');
     expect(uploadMessage('empty', { name: 'none.pdf', size: 0 }, limits)).toMatch(/empty/);
-    expect(uploadMessage('unsupported_type', { name: 'notes.txt', size: 5 }, limits)).toMatch(/PDF, JPG, PNG or Word/);
+    const type = uploadMessage('unsupported_type', { name: 'notes.txt', size: 5 }, limits);
+    expect(type).toMatch(/PDF, JPG, PNG or TIFF/);
+    expect(type).not.toMatch(/Word|docx/);
   });
 });

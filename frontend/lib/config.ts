@@ -12,6 +12,8 @@ export interface AppConfig {
   drive?: boolean;
   /** Prices and pack sizes, set by the service. The site holds none of its own. Absent means no plans are offered yet. */
   plans?: Plans;
+  /** The free trial's limits, set by the service when a policy enforces them. Absent means the site makes no trial claim. */
+  trial?: { scans: number; pages: number };
 }
 
 export interface Plans {

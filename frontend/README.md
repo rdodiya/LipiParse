@@ -32,7 +32,7 @@ lib/
   configContext.tsx     ConfigProvider, useConfig, RequireConfig
   api.ts                createApi, ApiError
   auth.tsx              AuthProvider, useAuth, safeNext
-  preview.ts            previewKind(filename): pdf | image | docx | grid | text | none
+  preview.ts            previewKind(filename): pdf | image | grid | text | none
   results.ts            getResult, saveEdit, runChecks, formatMoney, parseMoney, JobResult, Check
   useResultEditor.ts    draft rows, live checks, save, revert, stale-revision conflict, revisions, toast
   useJobPoll.ts         polls GET /jobs/{id} until done or failed
@@ -116,10 +116,11 @@ Rendering is native, chosen after checking the Open File Viewer packages on npm 
 | --- | --- | --- |
 | pdf | `<iframe>` of an object URL typed `application/pdf` | browser |
 | jpg, jpeg, png | `<img>` | browser |
-| docx | `docx-preview` 0.4.1, loaded on demand (a separate ~77 KB gzip chunk, not in first load) | Apache-2.0 (needs `jszip`, MIT or GPL, used under MIT) |
 | csv | read-only table, first 500 rows, loaded on demand | `papaparse` 5.7.2 (MIT) |
 | md, txt | plain text in a `<pre>` (never parsed as HTML), first 200,000 characters | browser |
 | xlsx and anything else | "No preview, download only" and a Download button | none: no MIT spreadsheet parser was vetted; the extracted rows are in the result grid (Task 6) |
+
+Word (.docx) is neither uploaded nor previewed: the OCR module cannot read it, so the upload box refuses it (and the core answers `415 unsupported_type`). The earlier `docx-preview` renderer was removed with it: it set links from the document as `href` with no scheme check, and the CSP's `'unsafe-inline'` would have let a `javascript:` link run.
 
 The CSP allows exactly this: `frame-src blob:` and `img-src blob: data:` (checked in a real browser: the PDF viewer renders under `object-src 'none'`).
 
@@ -139,7 +140,7 @@ Compose with `const editor = useResultEditor(jobId)` (`lib/useResultEditor.ts`) 
 `app/workspace/job/page.tsx` is one static route, `/workspace/job/?id=<id>`, so a refresh or deep link works on Pages. It reads `id` with `useSearchParams()` inside `<Suspense>`. No `id` shows "No job selected" and a link to Upload; an unknown id shows "This job was not found". Queued, running and failed jobs show `JobStatus` (a failed one shows the server message and "Upload another file"); a done job shows the split view: the original (`FilePreview`) beside the grid, with checks and revisions below the data.
 
 - **Split view / Editor** toggle: Editor hides the original and moves checks to a 340px right column; the choice is kept in `localStorage` (`lp-job-view`). Under 1100px everything is one column: data, checks, original.
-- **Row to original**: selecting a row (click, focus or from the check list) highlights the original's matching line (text, CSV and docx previews, matched on the row's longest text cell) and scrolls it into view over 240ms. A PDF or image cannot be searched, so there the row is only selected in the grid. `ResultEditor` takes `onSelectRow` and `footer` props for this.
+- **Row to original**: selecting a row (click, focus or from the check list) highlights the original's matching line (text and CSV previews, matched on the row's longest text cell) and scrolls it into view over 240ms. A PDF or image cannot be searched, so there the row is only selected in the grid. `ResultEditor` takes `onSelectRow` and `footer` props for this.
 - **Export** (Excel, CSV, Markdown): `GET /jobs/{id}/export?format=xlsx|csv|md` through `api.blob`, then a download named `<file name>.<format>`. It always exports the latest saved revision, so unsaved edits are saved as a new revision first; if that save fails (for example a conflict) nothing is exported.
 - The sidebar's "Current job" link is set from this page's `?id=` by `app/workspace/layout.tsx` (`lib/currentJob.ts`).
 
@@ -166,6 +167,7 @@ The PRD names no endpoints for these, so the frontend assumed the shapes below. 
 - **Template picker at upload** (`components/TemplatePicker.tsx`, next to the party picker on `/workspace/`): shown only when `screens` lists `templates`. An optional "Template" select, default "None". With no party it lists `GET /templates` (the no-party templates, which fit any job); with a party chosen it lists that party's (`GET /templates?party_id=`) and the no-party ones, marked "(any party)". It resets to None when the party changes. `UploadBox` sends `template_id` in the form only when one is chosen. The core answers `422 template_party_mismatch` when a party's template meets a job of another party (shown with "Choose that template's party, or set Template to None.") and `404` for an unknown one. The mock records `template_id` without applying it and applies the same two checks.
 - **Compare** (`/workspace/compare/`): pick two finished jobs from `GET /jobs`, then `POST /compare {job_id_1, job_id_2}` returns `{matched, only_in_1, only_in_2, amount_differs, period_mismatch?}`. Entries are `{date, narration, amount}`; `amount_differs` entries are `{date, narration, amount_1, amount_2}`. Four labelled groups with counts, a ruled table each (amounts right-aligned, Indian grouping), a tick on Matched and a cross on Amount differs, "None in this group" for an empty one, and a bordered warning when `period_mismatch` is true.
 - **Plans** (`/workspace/plans/`): prices come only from `public-config.plans`: `{currency?: "INR", packs?: [{id, pages, price}], annual?: {price}}`. With none, the page says "Plans and prices are not available yet." Trial pages left come from `GET /me/plan` as `{trial_pages_left?: number}`. There is no buy button yet (payment is a later step); the page says buying online is not open.
+- **Trial claim**: the sign-in page states the trial ("N scans of up to M pages each") only from `public-config.trial` (`{scans, pages}`); without it the site makes no trial claim, and the landing page never does (it is prerendered, with no config).
 - **`trial_exhausted`**: the upload box adds a "See plans" link to that error when the plans screen is on (`PlansLink`).
 
 ## Security headers (CSP) and hardening

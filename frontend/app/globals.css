@@ -169,7 +169,7 @@ main { padding: var(--s8); max-width: 1480px; width: 100%; flex: 1; }
 .prose ul { list-style: disc; }
 .prose ol { list-style: decimal; }
 .prose a { text-decoration: underline; }
-.prose code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-size: 0.93em; }
+.prose code { font-family: inherit; font-size: 0.93em; } /* DESIGN: one type family */
 
 /* ---- service unreachable: a ruled sheet, flat, 2px radius, failure carried by a rule and text ---- */
 .service-down {

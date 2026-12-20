@@ -48,7 +48,7 @@ const open = (path = '/workspace/') => {
   );
 };
 const upload = async (name = 'april.pdf') => {
-  await screen.findByText('Drop a PDF, image or Word file here');
+  await screen.findByText('Drop a PDF or image file here');
   const input = document.querySelector('input[type=file]') as HTMLInputElement;
   fireEvent.change(input, { target: { files: [new File(['%PDF-1.4 x'], name, { type: 'application/pdf' })] } });
 };

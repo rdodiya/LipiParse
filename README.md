@@ -80,6 +80,8 @@ python -m pytest -q             # everything; takes several minutes
 - The deployment steps and the VM benchmark have not been run; only the local checks in `deploy/RUNBOOK.md` ("What has NOT been verified") exist.
 - OCRia-nano is not pulled and Tesseract is the default OCR, pending a decision on the model licence.
 - The free trial has a page cap only; there is no time cap.
+- Word (.docx) upload is not supported yet, although `PRODUCT.md` lists "Doc to Excel": the OCR module has no .docx reader. The core refuses such a file with `415 unsupported_type` before the policy counts a scan, and the upload screen accepts PDF, PNG, JPG and TIFF only.
+- The demo export's row cap (`DEMO_EXPORT_MAX_ROWS`, default 20) is a placeholder; the PRD says "limited to the first rows" without a number.
 - The table reader's row and column thresholds are fixed heuristics, not tuned on real scans.
 - No payments. Packs and the annual plan are granted by an operator; the plans screen has no buy button, and no prices are set in this repository.
 - The Templates, Compare and Plans screens are off unless `public-config.screens` lists them.

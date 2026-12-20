@@ -27,13 +27,13 @@ const json = (body: unknown, status = 200) =>
   ({ ok: status < 400, status, json: async () => body }) as Response;
 
 /** Fake network: config loads (unless `down`), GET /jobs answers `jobsStatus`. */
-function stubNetwork({ down = false, jobsStatus = 200 } = {}) {
+function stubNetwork({ down = false, jobsStatus = 200, extra = {} as Record<string, unknown> } = {}) {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string) => {
       if (url.endsWith('/config.json')) return json({ apiBase: 'http://api.test' });
       if (down) throw new TypeError('Failed to fetch');
-      if (url.endsWith('/public-config')) return json(publicConfig);
+      if (url.endsWith('/public-config')) return json({ ...publicConfig, ...extra });
       if (url.endsWith('/jobs')) return json(jobsStatus === 200 ? [] : { code: 'unauthorized' }, jobsStatus);
       return json({}, 404);
     }),
@@ -126,6 +126,21 @@ describe('login page', () => {
     app(<LoginPage />);
     expect(screen.getByRole('heading', { name: 'Sign in' })).toBeTruthy();
     expect(await screen.findByRole('button', { name: 'Retry' })).toBeTruthy();
+  });
+
+  it('states trial numbers only when the service reports them', async () => {
+    app(<LoginPage />);
+    await screen.findByRole('button', { name: 'Continue as dev user' });
+    expect(document.body.textContent).not.toMatch(/scans?|trial/i); // no invented claim
+    cleanup();
+    stubNetwork({ extra: { trial: { scans: 2, pages: 3 } } });
+    app(<LoginPage />);
+    expect(await screen.findByText('The free trial includes 2 scans of up to 3 pages each.')).toBeTruthy();
+  });
+
+  it('landing page makes no trial claim of its own', () => {
+    app(<Landing />);
+    expect(document.body.textContent).not.toMatch(/\d+ scans?|pages each/i);
   });
 
   it('does not load Google Identity Services without a googleClientId', async () => {

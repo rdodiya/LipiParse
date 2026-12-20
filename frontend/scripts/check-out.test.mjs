@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { checkOut } from './check-out.mjs';
+import { FORBIDDEN, checkOut } from './check-out.mjs';
 
 const CSP = "default-src 'self'; script-src 'self' 'unsafe-inline'; connect-src 'self' http://localhost:8000";
 const page = (title, csp = CSP) =>
@@ -63,7 +63,7 @@ describe('checkOut', () => {
     ['client_secret', 'var a = "client_secret";'],
     ['a private key header', '-----BEGIN RSA PRIVATE KEY-----'],
     ['a private registry host', 'https://artifactory.example.com/x'],
-    ['a client company name', 'Navaera Software'],
+    ['the client company name, in any case', FORBIDDEN.at(-1).source.toUpperCase()], // never spelled out in a test
   ])('fails when a file contains %s', (_name, body) => {
     site();
     put('_next/static/chunks/a.js', body);

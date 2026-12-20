@@ -29,7 +29,7 @@ afterEach(() => {
 describe('previewKind', () => {
   it('previewKind maps extensions', () => {
     const k = previewKind;
-    expect([k('a.pdf'), k('a.JPG'), k('a.jpeg'), k('a.png'), k('a.docx')]).toEqual(['pdf', 'image', 'image', 'image', 'docx']);
+    expect([k('a.pdf'), k('a.JPG'), k('a.jpeg'), k('a.png'), k('a.docx')]).toEqual(['pdf', 'image', 'image', 'image', 'none']);
     expect([k('a.xlsx'), k('a.csv'), k('a.md'), k('a.txt')]).toEqual(['grid', 'grid', 'text', 'text']);
     expect([k('a.pages'), k('noextension'), k('trailingdot.'), k('.pdf.exe')]).toEqual(['none', 'none', 'none', 'none']);
   });

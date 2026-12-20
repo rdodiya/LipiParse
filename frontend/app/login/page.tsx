@@ -14,8 +14,14 @@ function SignInOptions() {
   if (!config.googleClientId && !config.devLogin) {
     return <p className="muted">Sign-in is not set up on this server yet.</p>;
   }
+  const { trial } = config;
   return (
     <>
+      {trial && Number.isInteger(trial.scans) && Number.isInteger(trial.pages) && (
+        <p className="muted">
+          {`The free trial includes ${trial.scans} scan${trial.scans === 1 ? '' : 's'} of up to ${trial.pages} page${trial.pages === 1 ? '' : 's'} each.`}
+        </p>
+      )}
       {config.googleClientId && (
         <GoogleSignIn clientId={config.googleClientId} onCredential={signIn} onError={() => setGsiFailed(true)} />
       )}
@@ -44,7 +50,7 @@ function Login() {
     <div className="narrow wall">
       <div className="pane login-pane">
         <h1>Sign in</h1>
-        <p className="muted">Use your Google account. The free trial includes 2 scans of up to 3 pages each.</p>
+        <p className="muted">Use your Google account.</p>
         <RequireConfig>
           <SignInOptions />
         </RequireConfig>

@@ -1,9 +1,8 @@
-export type PreviewKind = 'pdf' | 'image' | 'docx' | 'grid' | 'text' | 'none';
+export type PreviewKind = 'pdf' | 'image' | 'grid' | 'text' | 'none';
 
 const KINDS: Record<string, PreviewKind> = {
   pdf: 'pdf',
   jpg: 'image', jpeg: 'image', png: 'image',
-  docx: 'docx',
   xlsx: 'grid', csv: 'grid',
   md: 'text', txt: 'text',
 };

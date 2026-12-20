@@ -176,6 +176,7 @@ export function createMockCore({ origin, screens = ALL_SCREENS, plans = SAMPLE_P
           devLogin: true,
           documentTypes: ['bank_statement', 'invoice'],
           limits: { maxPages: 3, maxFileMb: 10 },
+          trial: { scans: 2, pages: 3 }, // sample numbers, as a policy_demo service reports them
           screens,
           ...(plans && { plans }),
           ...(drive && { drive: true }),

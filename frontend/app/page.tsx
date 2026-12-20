@@ -37,7 +37,7 @@ export default function Landing() {
               See a sample
             </Link>
           </div>
-          <p className="muted small">Free trial: 2 scans, up to 3 pages each. Sign in with Google.</p>
+          <p className="muted small">Sign in with Google to start.</p>
           <ul className="legend" aria-label="Check marks">
             <li><Mark kind="ok" />Agrees with the original</li>
             <li><Mark kind="fail" />Differs, needs review</li>

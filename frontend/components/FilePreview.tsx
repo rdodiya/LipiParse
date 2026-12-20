@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ApiError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { saveBlob } from '@/lib/download';
@@ -12,8 +12,7 @@ const MAX_ROWS = 500;
 type Body =
   | { t: 'url'; url: string }
   | { t: 'text'; text: string; cut: boolean }
-  | { t: 'rows'; rows: string[][]; cut: boolean }
-  | { t: 'docx' };
+  | { t: 'rows'; rows: string[][]; cut: boolean };
 
 /** Read-only view of the original upload. Native rendering only: no document content leaves the browser or reaches a log. */
 export default function FilePreview({ jobId, fileName, contentType }: { jobId: string; fileName: string; contentType?: string }) {
@@ -23,7 +22,6 @@ export default function FilePreview({ jobId, fileName, contentType }: { jobId: s
   const viewable = kind !== 'none' && !(kind === 'grid' && !/\.csv$/i.test(fileName));
   const [body, setBody] = useState<Body | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const docx = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!viewable) return;
@@ -46,12 +44,6 @@ export default function FilePreview({ jobId, fileName, contentType }: { jobId: s
         const [{ default: Papa }, text] = await Promise.all([import('papaparse'), blob.text()]);
         const rows = Papa.parse<string[]>(text, { skipEmptyLines: true }).data;
         if (!off) setBody({ t: 'rows', rows: rows.slice(0, MAX_ROWS + 1), cut: rows.length > MAX_ROWS + 1 });
-      } else if (kind === 'docx') {
-        const { renderAsync } = await import('docx-preview');
-        if (off || !docx.current) return;
-        docx.current.replaceChildren();
-        await renderAsync(blob, docx.current, undefined, { inWrapper: false, useBase64URL: true });
-        if (!off) setBody({ t: 'docx' });
       }
     })().catch((e: unknown) => {
       if (!off) setError(e instanceof ApiError ? e.message : 'This file could not be previewed. You can still download it.');
@@ -77,8 +69,6 @@ export default function FilePreview({ jobId, fileName, contentType }: { jobId: s
     page = <p>No preview, download only.</p>;
   } else if (error) {
     page = <p role="alert">{error}</p>;
-  } else if (kind === 'docx') {
-    page = <div ref={docx} className="doc-docx" aria-label={label} />;
   } else if (!body) {
     page = <p className="doc-note">Loading the original</p>;
   } else if (body.t === 'url') {
@@ -104,14 +94,10 @@ export default function FilePreview({ jobId, fileName, contentType }: { jobId: s
       </>
     );
   }
-  // For docx the container must exist before the render starts, so it is in `page` above while loading too.
-  const loadingDocx = kind === 'docx' && !body && !error;
-
   return (
     <section className="pane orig" aria-label="Original">
       <div className="pane-title"><p className="strong">Original</p><p className="muted small">Read only</p></div>
       <div className="doc" tabIndex={0} aria-busy={viewable && !body && !error}>
-        {loadingDocx && <p className="doc-note">Loading the original</p>}
         {page}
       </div>
       <button type="button" className="btn btn-quiet" onClick={download}>Download {fileName}</button>

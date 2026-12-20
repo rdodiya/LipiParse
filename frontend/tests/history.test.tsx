@@ -283,7 +283,7 @@ describe('PartyPicker', () => {
   it('the upload sends party_id when a party is chosen', async () => {
     const calls = stubCore();
     renderPage(<UploadBox limits={baseConfig.limits} partyId="p1" onStarted={() => {}} />);
-    await screen.findByText('Drop a PDF, image or Word file here');
+    await screen.findByText('Drop a PDF or image file here');
     const input = document.querySelector('input[type=file]') as HTMLInputElement;
     fireEvent.change(input, { target: { files: [new File(['%PDF-1.4 x'], 'april.pdf', { type: 'application/pdf' })] } });
     await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path === '/jobs')).toBe(true));
