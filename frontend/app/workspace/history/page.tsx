@@ -13,7 +13,8 @@ import { useConfig } from '@/lib/configContext';
 import { saveBlob } from '@/lib/download';
 import { isActive, type Job } from '@/lib/useJobPoll';
 
-interface Hit { job_id: string; job_name: string; row: number; text: string }
+/** `row` is null when only the job's name matched. */
+interface Hit { job_id: string; job_name: string; row: number | null; text: string }
 
 const DEBOUNCE_MS = 300;
 const lang = (s: string) => (/[઀-૿]/.test(s) ? 'gu' : /[ऀ-ॿ]/.test(s) ? 'hi' : undefined);
@@ -120,7 +121,7 @@ export default function HistoryPage() {
               {hits?.map((h) => (
                 <li key={`${h.job_id}-${h.row}`}>
                   <Link className="strong" href={jobHref(h.job_id)} lang={lang(h.job_name)}>{h.job_name}</Link>
-                  <span className="muted small"> {partyName(jobParty(h.job_id)) ?? 'No party'}, row {h.row + 1}</span>
+                  <span className="muted small"> {partyName(jobParty(h.job_id)) ?? 'No party'}, {h.row === null ? 'Job name' : `row ${h.row + 1}`}</span>
                   <p lang={lang(h.text)}><Snippet text={h.text} term={term} /></p>
                 </li>
               ))}

@@ -48,6 +48,7 @@ function stubCore(opts: { config?: Record<string, unknown>; settings?: Record<st
       if (p === '/search') {
         if (opts.searchStatus) return json({ code: 'internal', message: 'Search is down.', retryable: true }, opts.searchStatus);
         const q = url.searchParams.get('q') ?? '';
+        if (q === 'april') return json([{ job_id: '1', job_name: 'april.pdf', row: null, text: 'april.pdf' }]); // only the job name matched
         return json(q === 'nomatch' ? [] : [{ job_id: '1', job_name: 'april.pdf', row: 2, text: 'GST payment, CGST' }]);
       }
       if (p === '/parties' && method === 'GET') return json(parties);
@@ -113,6 +114,19 @@ describe('history and search', () => {
     expect(item.textContent).toContain('april.pdf');
     expect(item.textContent).toContain('Patel & Co');
     expect(within(item).getByRole('link', { name: /april\.pdf/ }).getAttribute('href')).toMatch(/\?id=1$/);
+  });
+
+  it('a hit on the job name alone says "Job name", not a row number', async () => {
+    stubCore();
+    renderPage(<History />);
+    fireEvent.change(await screen.findByRole('searchbox', { name: 'Search inside your documents' }), { target: { value: 'april' } });
+    const item = (await screen.findByRole('link', { name: /april\.pdf/ }, { timeout: 2000 })).closest('li')!;
+    expect(item.textContent).toContain('Job name');
+    expect(item.textContent).not.toMatch(/row|NaN/);
+    // a row hit still shows its 1-based row
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search inside your documents' }), { target: { value: 'gst' } });
+    const rowHit = (await screen.findByText(/payment/, undefined, { timeout: 2000 })).closest('li')!;
+    expect(rowHit.textContent).toContain('row 3');
   });
 
   it('says what happened and what to do when nothing matches or search fails', async () => {

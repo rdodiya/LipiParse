@@ -44,10 +44,12 @@ export function uploadMessage(reason: UploadProblem, file: Candidate, limits: Ap
 export default function UploadBox({
   limits,
   partyId,
+  templateId,
   onStarted,
 }: {
   limits: AppConfig['limits'];
   partyId?: string;
+  templateId?: string;
   onStarted: (job: Job) => void;
 }) {
   const { api } = useAuth();
@@ -64,6 +66,7 @@ export default function UploadBox({
       const form = new FormData();
       form.append('file', file);
       if (partyId) form.append('party_id', partyId);
+      if (templateId) form.append('template_id', templateId);
       if (password) form.append('password', password); // plain request body only
       const job = await api.post<Job>('/jobs', form);
       setLocked(null);
@@ -74,7 +77,8 @@ export default function UploadBox({
       } else {
         setLocked(null);
         const msg = e instanceof Error ? e.message : 'The upload failed.';
-        setNotice({ text: e instanceof ApiError && e.retryable ? `${msg} Try again in a moment.` : msg, trial: e instanceof ApiError && e.code === 'trial_exhausted' });
+        const hint = e instanceof ApiError && e.code === 'template_party_mismatch' ? `${msg} Choose that template's party, or set Template to None.` : msg;
+        setNotice({ text: e instanceof ApiError && e.retryable ? `${msg} Try again in a moment.` : hint, trial: e instanceof ApiError && e.code === 'trial_exhausted' });
       }
     } finally {
       setBusy(false);

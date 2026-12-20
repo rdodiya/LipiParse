@@ -367,6 +367,7 @@ button.chk-btn:hover { background: var(--surface2); }
 
 /* ---- party picker, history, settings ---- */
 .party-picker { display: flex; flex-wrap: wrap; gap: var(--s3); align-items: flex-end; }
+.pick-row { display: flex; flex-wrap: wrap; gap: var(--s3) var(--s6); align-items: flex-start; }
 .party-new { display: flex; flex-wrap: wrap; gap: var(--s3); align-items: flex-end; width: 100%; }
 .party-new .msg-fail { width: 100%; }
 .hist-controls { display: flex; flex-wrap: wrap; gap: var(--s6); align-items: flex-end; margin-bottom: var(--s6); }
@@ -389,6 +390,9 @@ button.chk-btn:hover { background: var(--surface2); }
 .settings-wall { display: grid; gap: var(--gap); max-width: 720px; }
 .settings-wall .pane { display: grid; gap: var(--s3); justify-items: start; }
 .pane-h { font-size: 1.125rem; line-height: 1.55; letter-spacing: 0; }
+.check { display: inline-flex; align-items: center; gap: var(--s3); min-height: 40px; cursor: pointer; }
+.check input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+.check input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .switch { position: relative; display: inline-flex; align-items: center; gap: var(--s3); min-height: 40px; cursor: pointer; }
 .switch input { position: absolute; inset-block: 8px; inset-inline-start: 0; width: 40px; height: 24px; margin: 0; opacity: 0; cursor: pointer; }
 .switch-ui { position: relative; flex: none; width: 40px; height: 24px; border: 1px solid var(--line2); border-radius: var(--r-pill); background: var(--surface2); transition: background-color var(--t-feedback) var(--ease), border-color var(--t-feedback) var(--ease); }

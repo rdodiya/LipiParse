@@ -1,5 +1,5 @@
 // Stand-in for the LipiParse core API, for frontend development, tests and Playwright. Node `http` only, in-memory.
-// Usage: node mock-core/server.mjs --port 8000 --origin http://localhost:3000 [--screens upload,history,templates] [--plans none]
+// Usage: node mock-core/server.mjs --port 8000 --origin http://localhost:3000 [--screens upload,history,templates] [--plans none] [--drive]
 // Dev conventions: token `dev-token`; a file whose name contains "locked" needs password `secret`;
 // a file whose name contains "fail" ends in a failed job.
 import { createServer } from 'node:http';
@@ -120,11 +120,14 @@ const MIME = { pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg
 const ext = (name) => name.split('.').pop().toLowerCase();
 
 /** `screens` and `plans` are what public-config reports; pass `plans: null` for a service with no plan data. */
-export function createMockCore({ origin, screens = ALL_SCREENS, plans = SAMPLE_PLANS }) {
+export function createMockCore({ origin, screens = ALL_SCREENS, plans = SAMPLE_PLANS, drive = false }) {
   const jobs = new Map(); // id -> job
   const parties = [];
   const templates = [];
   const settings = { keep_history: true };
+  const driveStates = new Set(); // issued by /me/drive/connect, each good for one callback
+  let driveConnected = false;
+  const settingsOut = () => (drive ? { ...settings, drive_connected: driveConnected } : settings);
   let seq = 100;
 
   const send = (res, status, body, headers = {}) => {
@@ -175,7 +178,17 @@ export function createMockCore({ origin, screens = ALL_SCREENS, plans = SAMPLE_P
           limits: { maxPages: 3, maxFileMb: 10 },
           screens,
           ...(plans && { plans }),
+          ...(drive && { drive: true }),
         });
+      }
+
+      // Stands in for Google's consent page: sends the browser back to the settings page like Google does after consent.
+      // (The frontend only navigates to accounts.google.com, so this is reached by hand, never by the Connect button.)
+      if (drive && req.method === 'GET' && path === '/mock/drive/authorize') {
+        const back = new URL('/workspace/settings/', origin);
+        back.searchParams.set('code', 'mock-code');
+        back.searchParams.set('state', q.get('state') ?? '');
+        return send(res, 302, '', { Location: back.href });
       }
 
       if (req.headers.authorization !== `Bearer ${TOKEN}`) return fail(res, 401, 'unauthorized', 'Sign in to continue.');
@@ -191,11 +204,33 @@ export function createMockCore({ origin, screens = ALL_SCREENS, plans = SAMPLE_P
         }
       }
 
-      // The mock has no Google Drive: public-config sets no `drive`, and there are no /me/drive routes.
-      if (req.method === 'GET' && path === '/me/settings') return send(res, 200, settings);
+      // Google Drive is off unless createMockCore({drive: true}) / --drive: then public-config says so and /me/drive/* works,
+      // without Google: connect answers a local authorize_url, callback accepts any issued state once. Off: 404 not_available.
+      if (path.startsWith('/me/drive')) {
+        if (!drive) return fail(res, 404, 'not_available', 'Google Drive is not available on this service.');
+        if (req.method === 'POST' && path === '/me/drive/connect') {
+          const state = `mock-state-${++seq}`;
+          driveStates.add(state);
+          return send(res, 200, { authorize_url: `http://${req.headers.host}/mock/drive/authorize?state=${state}` });
+        }
+        if (req.method === 'POST' && path === '/me/drive/callback') {
+          const { code, state } = JSON.parse((await readBody(req)).toString() || '{}');
+          if (!code || !driveStates.delete(state)) return fail(res, 400, 'invalid_state', 'This connection link is no longer valid. Connect again.');
+          driveConnected = true;
+          return send(res, 200, { drive_connected: true });
+        }
+        if ((req.method === 'DELETE' && path === '/me/drive') || (req.method === 'POST' && path === '/me/drive/disconnect')) {
+          const { delete_server_copies } = JSON.parse((await readBody(req)).toString() || '{}');
+          driveConnected = false;
+          const deleted_jobs = delete_server_copies === true ? jobs.size : 0;
+          if (delete_server_copies === true) jobs.clear();
+          return send(res, 200, { drive_connected: false, deleted_jobs });
+        }
+      }
+      if (req.method === 'GET' && path === '/me/settings') return send(res, 200, settingsOut());
       if (req.method === 'PUT' && path === '/me/settings') {
         Object.assign(settings, JSON.parse((await readBody(req)).toString() || '{}'));
-        return send(res, 200, settings);
+        return send(res, 200, settingsOut());
       }
 
       if (req.method === 'GET' && path === '/me/plan') return send(res, 200, { trial_pages_left: 6 });
@@ -233,6 +268,8 @@ export function createMockCore({ origin, screens = ALL_SCREENS, plans = SAMPLE_P
         const hits = [];
         if (needle) {
           for (const job of jobs.values()) {
+            // A job whose name alone matches is a hit with row null, like the real core's name row.
+            if (job.name.toLowerCase().includes(needle)) hits.push({ job_id: job.id, job_name: job.name, row: null, text: job.name });
             latest(job).rows.forEach((r, row) => {
               if (String(r.narration).toLowerCase().includes(needle)) hits.push({ job_id: job.id, job_name: job.name, row, text: r.narration });
             });
@@ -253,12 +290,19 @@ export function createMockCore({ origin, screens = ALL_SCREENS, plans = SAMPLE_P
             if (!fields.password) return fail(res, 422, 'password_required', 'This PDF is locked. Enter its password.');
             if (fields.password !== 'secret') return fail(res, 422, 'password_wrong', 'That password did not open the PDF.');
           }
+          // template_id is recorded, not applied. Same checks as the real core: the tenant's template, and a party template needs that party.
+          const template = fields.template_id ? templates.find((t) => t.id === fields.template_id) : undefined;
+          if (fields.template_id && !template) return fail(res, 404, 'not_found', 'No such template.');
+          if (template?.party_id && template.party_id !== (fields.party_id || null)) {
+            return fail(res, 422, 'template_party_mismatch', 'That template belongs to another party.');
+          }
           const id = String(++seq);
           jobs.set(id, {
             id,
             name: file.name,
             file,
             party_id: fields.party_id || undefined,
+            template_id: template?.id,
             created: Date.now(),
             polls: 0,
             error: file.name.includes('fail') ? { code: 'ocr_failed', message: 'The text could not be read from this file.' } : undefined,
@@ -339,5 +383,6 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const origin = arg('origin', 'http://localhost:3000');
   const screens = arg('screens', '') ? arg('screens', '').split(',') : undefined; // e.g. --screens upload,history
   const plans = arg('plans', '') === 'none' ? null : undefined; // --plans none: public-config has no plans
-  createMockCore({ origin, screens, plans }).listen(port, () => console.log(`mock core on http://localhost:${port}, CORS origin ${origin}, token ${TOKEN}`));
+  const drive = process.argv.includes('--drive'); // --drive: public-config says drive: true and /me/drive/* works
+  createMockCore({ origin, screens, plans, drive }).listen(port, () => console.log(`mock core on http://localhost:${port}, CORS origin ${origin}, token ${TOKEN}`));
 }
