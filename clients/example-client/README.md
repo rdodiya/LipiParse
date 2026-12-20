@@ -57,7 +57,7 @@ or `your-`, and the unsafe values above, **before** it changes anything.
 | Google client id, `CORS_ORIGIN` | own | own |
 | `CORE_PORT` | 8000 | 8010 (and its own Caddy site block and domain) |
 | `document.table` in `modules.yaml` | `http://127.0.0.1:8102` (`modules/doc_table`) | `http://127.0.0.1:8106` (another build of the `document` contract) |
-| `policy` | absent: no limits | `policy_demo` on 8104: free-trial limits |
+| `policy` | absent: no limits | `policy_demo` on 8104: free-trial limits (a paid client would use `policy_plans` on 8107 instead, with its `plans` block in `public-config.json`: `backend/modules/policy_plans/README.md`) |
 | Users | named firm domain | any Google account (`*`), files deleted after 24 h |
 
 Modules are processes shared by every client on the VM (one OCR process is all 1 GB can carry); the installer starts

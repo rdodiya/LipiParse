@@ -150,6 +150,13 @@ def test_usage_recorded_after_a_finished_job(tmp_path):
         assert DemoPolicy(db).pages_used({"client_id": "demo", "user_id": "u1@local"}) == 1  # the ocr stub's one page
 
 
+def test_demo_has_no_balance_so_me_plan_is_empty(tmp_path):
+    """The optional GET /balance is a 404 in the error shape here (the demo counts scans, not pages): the core shows nothing."""
+    assert TestClient(create_app(str(tmp_path / "p.db"))).get("/balance", params={"client_id": "c", "user_id": "u"}).status_code == 404
+    with demo_policy(tmp_path) as (url, _), core(tmp_path, {"policy": url}) as client:
+        assert client.get("/me/plan", headers=h("u1")).json() == {}
+
+
 def test_contract_suite_passes_against_the_real_module(tmp_path):
     with serve_in_thread(create_app(str(tmp_path / "contract.db"))) as url:
         result = subprocess.run(

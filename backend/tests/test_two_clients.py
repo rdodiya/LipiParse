@@ -224,13 +224,17 @@ def test_units_are_sandboxed_limited_and_never_run_as_root(name):
 
 def test_module_dropins_have_unique_ports_and_ocr_gets_the_biggest_limit():
     drop = {p.stem: p.read_text(encoding="utf-8") for p in (DEPLOY / "modules").glob("*.conf")}
-    assert set(drop) == {"ocr_liteparse", "doc_table", "export_xlsx", "policy_demo", "compare_ledger"}
+    assert set(drop) == {"ocr_liteparse", "doc_table", "export_xlsx", "policy_demo", "compare_ledger", "policy_plans"}
     ports = {m: re.search(r"PORT=(\d+)", t).group(1) for m, t in drop.items()}
-    assert ports == {"ocr_liteparse": "8101", "doc_table": "8102", "export_xlsx": "8103", "policy_demo": "8104", "compare_ledger": "8105"}  # as in backend/README.md
+    assert ports == {"ocr_liteparse": "8101", "doc_table": "8102", "export_xlsx": "8103", "policy_demo": "8104", "compare_ledger": "8105",
+                     "policy_plans": "8107"}  # as in backend/README.md
     limits = {m: int(re.search(r"^MemoryMax=(\d+)M$", t, re.M).group(1)) for m, t in drop.items()}
     assert limits["ocr_liteparse"] == max(limits.values())
     assert "OCR_TESSDATA" in drop["ocr_liteparse"] and "AssertPathExists" in drop["ocr_liteparse"]
     assert "POLICY_DEMO_DB" in drop["policy_demo"]
+    plans = drop["policy_plans"]
+    assert "POLICY_PLANS_DB" in plans and "POLICY_PLANS_CONFIG" in plans and re.search(r"^MemoryMax=64M$", plans, re.M)
+    assert "POLICY_PLANS_ADMIN_TOKEN" not in re.sub(r"(?m)^#.*$", "", plans)  # the secret is never in the repository
 
 
 def test_retention_timer_is_daily_and_persistent():

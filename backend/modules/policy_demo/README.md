@@ -14,7 +14,9 @@ Kind `policy`, port 8104. The free demo's limits (PRD 5), on the `ca-extract/1` 
 - Without `caller.ip` only the per-user limit applies. The core always sends `ip` (the peer address, or the
   `X-Forwarded-For` client from a trusted proxy, see `core/README.md`).
 - `/usage` records pages used by finished jobs (the worker calls it after `done`); it does not change the limits.
-- The numbers are constants in `service.py`. Prices and plans are a later policy module (PRD Task 16).
+- The numbers are constants in `service.py`. Prices and plans are in `modules/policy_plans` (PRD Task 16), another `policy` module.
+- The optional `GET /balance` is not implemented (404 in the error shape): the demo counts scans, not pages, so the core's
+  `GET /me/plan` answers `{}` for it.
 - Taking `policy` out of `modules.yaml` removes every limit: the core then allows every scan.
 
 ## Run

@@ -15,6 +15,7 @@ from .config import Config, drive_problem, load_config
 from .identity import CertsTransport
 from .jobs import ApiError, router as jobs_router
 from .parties import router as parties_router
+from .plan import router as plan_router
 from .policy_client import PolicyClient
 from .registry import load_registry
 from .routes_compare import router as compare_router
@@ -90,6 +91,7 @@ def create_app(config: Config | None = None) -> FastAPI:
     app.include_router(export_router)
     app.include_router(compare_router)
     app.include_router(settings_router)
+    app.include_router(plan_router)
     app.include_router(search_router)
     app.include_router(drive.router)
     return app

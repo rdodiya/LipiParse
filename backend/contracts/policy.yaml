@@ -47,8 +47,35 @@ paths:
           content:
             application/json:
               schema: { $ref: "common.yaml#/components/schemas/Error" }
+  /balance:
+    get:
+      operationId: balance
+      summary: What does this user have left? (optional)
+      description: |
+        Optional. The core calls it for `GET /me/plan` (the plans screen). A module with nothing to report answers 404 in
+        the Error shape, and the core then shows nothing. The core only ever asks about the signed-in caller.
+      parameters:
+        - { name: client_id, in: query, required: true, schema: { type: string, minLength: 1 } }
+        - { name: user_id, in: query, required: true, schema: { type: string, minLength: 1 } }
+      responses:
+        "200":
+          description: What is left; every field is optional
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BalanceResult" }
+        "4XX":
+          description: Error (404 when the module has no balance to report)
+          content:
+            application/json:
+              schema: { $ref: "common.yaml#/components/schemas/Error" }
 components:
   schemas:
+    BalanceResult:
+      type: object
+      properties:
+        trial_pages_left: { type: integer, minimum: 0, description: "Free trial pages not yet used" }
+        pages_left: { type: integer, minimum: 0, description: "Pages left from granted packs" }
+        annual_until: { type: string, description: "ISO 8601 time the annual plan ends, only while it is active" }
     Caller:
       type: object
       required: [client_id, user_id]

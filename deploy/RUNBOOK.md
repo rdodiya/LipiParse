@@ -6,9 +6,11 @@ Placeholders in `<angle brackets>`: `<id>` client folder name, `<api-host>` the 
 Layout the installer creates: code and venv in `/opt/lipiparse` (root-owned), config in `/etc/lipiparse/<id>/`, data in
 `/var/lib/lipiparse/<id>/`, shared module state in `/var/lib/lipiparse/modules/`, Tesseract data in
 `/var/lib/lipiparse/tessdata/`. Users: `lipiparse` (modules) and `lipiparse-<id>` (that client's core, worker, retention).
-Units: one templated `lipiparse-module@<folder>` (ocr_liteparse, doc_table, export_xlsx, policy_demo, compare_ledger; simpler than five
+Units: one templated `lipiparse-module@<folder>` (ocr_liteparse, doc_table, export_xlsx, policy_demo, compare_ledger, policy_plans; simpler than six
 near-identical files, per-module port and memory limit live in `deploy/modules/<folder>.conf`), plus
-`lipiparse-core@<id>`, `lipiparse-worker@<id>`, `lipiparse-retention@<id>` and its timer.
+`lipiparse-core@<id>`, `lipiparse-worker@<id>`, `lipiparse-retention@<id>` and its timer. `policy_plans` is optional and needs
+two files you create first (`/etc/lipiparse/policy_plans.yaml`, and `/etc/lipiparse/policy_plans.env` for its operator token):
+see `backend/modules/policy_plans/README.md`, "Deploy".
 
 ## 1. Provision the VM
 
@@ -214,6 +216,8 @@ Read the numbers from step 9 first. If the sum of idle RSS plus the OCR peak plu
    re-run step 5, `sudo systemctl enable --now lipiparse-module@merged`, and `sudo systemctl disable --now` the three separate modules.
    The installer's module auto-enable looks for the shipped ports, so it will not re-enable them for URLs on 8109.
    A second client may share the merged process.
+   `policy_plans` (port 8107, `MemoryMax=64M`) is not in the merged process: it refuses to start without its config, so it
+   stays its own small unit and keeps its own `policy` URL (`policy: http://127.0.0.1:8107`) when the others are merged.
 2. Still too tight: leave `policy` out of `modules.yaml` for clients that need no limits (everything is allowed); keep one client per VM; or scale the VM (PRD 8.5).
 3. Re-run step 9 and fill the table.
 

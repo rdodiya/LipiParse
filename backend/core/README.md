@@ -24,7 +24,8 @@ types or business rules and never imports `modules/`; it reaches modules over HT
 | `routes_export.py` | `GET /jobs/{id}/export`: renders the latest revision through the `export` module |
 | `routes_compare.py` | `POST /compare`: `pick_columns` (headers to date/amount/narration), `ledger_of`, the `compare` module call, the frontend's shape |
 | `registry.py` | `load_registry(path) -> Registry`, `Registry.check() -> dict[str, ModuleStatus]`, `Registry.url(name)` |
-| `policy_client.py` | `PolicyClient.authorize(..., email=, ip=) -> Decision` before a job, `PolicyClient.usage(...)` after: allow when no `policy` module is configured |
+| `policy_client.py` | `PolicyClient.authorize(..., email=, ip=) -> Decision` before a job, `PolicyClient.usage(...)` after, `PolicyClient.balance(...)` for `/me/plan`: allow when no `policy` module is configured |
+| `plan.py` | `GET /me/plan` |
 | `identity.py` | `verify_google_token(id_token, config, transport) -> Caller{client_id, user_id, email}`, `client_ip(request, trusted_proxies)` |
 | `retention.py` | `run_retention(now) -> RetentionReport` and the `python -m core.retention` CLI |
 | `config.py` | `Config`, `load_config()`: reads `core.env`, then the environment; `drive_problem(config)` |
@@ -41,7 +42,7 @@ process environment, which wins.
 | `CORS_ORIGIN` | `http://localhost:3000` | The only browser origin allowed. A request with any other `Origin` gets `403 forbidden_origin` |
 | `DATA_DIR` | `data` | `core.db` (SQLite, WAL) and `files/<client_id>/<job_id>.gz` |
 | `MODULES_FILE` | `modules.yaml` | The registry file (below). Missing file: no modules, no policy |
-| `PUBLIC_CONFIG_FILE` | (built-in defaults) | JSON served at `GET /public-config`; `googleClientId` and `devLogin` in it are always replaced by `GOOGLE_CLIENT_ID` and `DEV_LOGIN` |
+| `PUBLIC_CONFIG_FILE` | (built-in defaults) | JSON served at `GET /public-config`; `googleClientId` and `devLogin` in it are always replaced by `GOOGLE_CLIENT_ID` and `DEV_LOGIN`. Its optional `plans` block is served as it is (see Plans below) |
 | `CORE_ENV` | `core.env` | Where to read the env file |
 | `GOOGLE_CLIENT_ID` | (empty) | The OAuth client id: the only accepted token audience, and `googleClientId` in `/public-config`. Empty: every Google token is refused (`401`) |
 | `ALLOWED_EMAIL_DOMAINS` | (empty) | Comma-separated email domains accepted, for example `firm.example`. `*` accepts any verified Google account (the public demo) |
@@ -212,6 +213,7 @@ modules:                                  # name -> base URL; names are free, th
   export: http://127.0.0.1:8103           # modules/export_xlsx; the name must be `export`
   compare: http://127.0.0.1:8105          # modules/compare_ledger; the name must be `compare`; optional (the compare screen needs it)
   policy: http://127.0.0.1:8104           # modules/policy_demo; optional; absent means every action is allowed
+  # policy: http://127.0.0.1:8107         # or modules/policy_plans: trial page cap, packs, annual plan (one policy per client)
 pipelines:                                # document type -> steps in order (the worker uses the first one for now)
   table: [ocr, document.table, export]
   bank_statement: [ocr, document.bank, export]
@@ -238,6 +240,7 @@ Errors are always `{code, message, retryable}`.
 | `DELETE /jobs/{id}` | Bearer | `204`; removes the file, row, results and search rows, writes an audit row (`user_delete`); another tenant's job is `404` |
 | `GET /jobs/{id}/file` | Bearer | The original upload, byte-identical (read through the storage adapter), as an attachment. For a locked PDF this is the encrypted file as uploaded |
 | `GET /me/settings` | Bearer | `{keep_history, delete_after?}` for this user in this tenant; `delete_after` (ISO time) only while history is off. With Drive on also `drive_connected` and, when the connection stopped working, `drive_reconnect_needed: true` |
+| `GET /me/plan` | Bearer | `{trial_pages_left?, pages_left?, annual_until?}` for this user in this tenant, from the policy module's optional `GET /balance`; `{}` when there is no policy, it has no balance (404), it is down or refused, or it answers nonsense. Only those three fields, only well-formed values. The ids sent to the policy come from the token: a query string cannot ask about someone else. See Plans below |
 | `PUT /me/settings` | Bearer | Body exactly `{"keep_history": true\|false}` (a JSON boolean; any other body or extra key: `422 invalid_request`). Returns the same shape as GET |
 | `GET /search?q=&offset=` | Bearer | `[{job_id, job_name, row, text}]`: `row` is the 0-based result row, `null` when the job name matched; `text` is the plain row text (the frontend marks the term). Only the caller's own jobs (client_id **and** user_id). 50 hits per call, best first; `offset` 0 to 500; `q` over 200 characters or a bad `offset`: `422 invalid_request`. A `q` with no words (`*`, `"`, `(`) returns `[]` |
 | `GET /jobs/{id}/result?revision=` | Bearer | `JobResult` of the latest (or the given) revision. `409 not_ready` (retryable) while `queued`/`running`, `409 job_failed` with the job's message when failed, `404` for another tenant's job or an unknown revision |
@@ -254,6 +257,22 @@ Errors are always `{code, message, retryable}`.
 
 Job status: `queued`, `running`, `done`, `failed`. The worker takes jobs with `Store.claim_next_job()`, which serves
 tenants round-robin (the tenant served longest ago goes next), and ends each with `Store.finish_job()`.
+
+## Plans
+
+The plans screen (PRD Task 16) needs two things from the service, and the core has no plan logic of its own:
+
+- **Prices and pack sizes** are the `plans` block of `public-config.json` (`PUBLIC_CONFIG_FILE`), served by `GET /public-config`
+  as written: `{currency?, packs?: [{id, pages, price}], annual?: {price}}`. Without a `plans` key the frontend says plans are not
+  available yet. No price is set by this project: they are whatever the client's files say.
+- **What this user has left** is `GET /me/plan`, which asks the `policy` module's optional `GET /balance?client_id=&user_id=`
+  (`contracts/policy.yaml`). `modules/policy_plans` answers it; `policy_demo` answers 404, so the core returns `{}`.
+
+`policy_plans` enforces from its own plans YAML while the core publishes from `public-config.json`, so the two must say the
+same. The single source is the plans YAML: `python -m modules.policy_plans.service <plans.yaml>` prints the `plans` block for
+`public-config.json`, and setting `POLICY_PLANS_PUBLIC_CONFIG` on the module makes it refuse to start when the file differs.
+The core does not import the module (`ci/check_layering.py`). Packs and the annual plan are granted by the operator for now
+(`POST /grant` on the module, see its README); payment comes later.
 
 ## Ledger compare
 
@@ -430,7 +449,9 @@ For each job the worker re-checks the registry, then runs the pipeline's steps i
 
 The result is saved as revision 1 (`Store.save_result`; an existing revision is never overwritten) and the job becomes
 `done`; then the worker sends the policy `POST /usage {caller, action: scan, pages, job_id}` (pages = the OCR page
-count). A failed usage call is logged and the job stays `done`. A pipeline without a `document` step fails with
+count). A failed usage call is logged and the job stays `done`. A job that ends `failed` reports `pages: 0` the same way, so
+a policy that reserved pages at `authorize` (`policy_plans`) gives them back; the policy must treat a repeated `job_id` as
+one report (both policies here do). A pipeline without a `document` step fails with
 `pipeline_misconfigured`. A job whose OCR returns more pages than its `max_pages` fails with `page_limit`.
 
 - **Retries:** only errors whose body has `retryable: true` are retried: 3 attempts, pauses of `backoff`, `2*backoff`

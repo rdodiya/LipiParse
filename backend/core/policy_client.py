@@ -52,6 +52,33 @@ class PolicyClient:
             return Decision(True, None, limits)
         return Decision(False, str(data.get("reason") or "denied"), limits)
 
+    def balance(self, client_id: str, user_id: str) -> dict:
+        """What this user has left, from the policy's optional `GET /balance` (for `GET /me/plan`). Only the three known
+        fields with well-formed values are passed on. `{}` when there is nothing to show: no policy, a policy without
+        `/balance` (404), down, refused or answering nonsense. Informational, so never raises and never denies."""
+        try:
+            url = self.registry.url("policy")
+        except LookupError:
+            return {}
+        if url is None:
+            return {}
+        try:
+            r = httpx.get(f"{url}/balance", params={"client_id": client_id, "user_id": user_id}, timeout=self.timeout)
+            r.raise_for_status()
+            data = r.json()
+        except (httpx.HTTPError, ValueError):
+            return {}
+        if not isinstance(data, dict):
+            return {}
+        out: dict = {}
+        for key in ("trial_pages_left", "pages_left"):
+            value = data.get(key)
+            if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+                out[key] = value
+        if isinstance(data.get("annual_until"), str) and 0 < len(data["annual_until"]) <= 64:
+            out["annual_until"] = data["annual_until"]
+        return out
+
     def usage(self, client_id: str, user_id: str, action: str, pages: int, job_id: str | None = None) -> bool:
         """Record what a finished job used. True when recorded or no policy is configured; never raises."""
         try:

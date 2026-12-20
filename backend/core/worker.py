@@ -63,10 +63,19 @@ def process(store: Store, registry: Registry, job: Job, **options) -> None:
             log.warning("job %s: drive upload not queued: %s", job.id, type(e).__name__)
     except PipelineError as e:
         store.finish_job(job.id, "failed", e.code, e.message)
+        release_policy_hold(registry, job)
     except Exception as e:  # a bug must not stop the queue; log the type only, the message could hold content
         log.error("job %s crashed: %s", job.id, type(e).__name__)
         store.finish_job(job.id, "failed", "internal_error", "Something went wrong while reading this file.")
+        release_policy_hold(registry, job)
     log.info("job %s finished", job.id)
+
+
+def release_policy_hold(registry: Registry, job: Job) -> None:
+    """A failed job used no pages: report 0 so a policy that reserved pages at `authorize` (policy_plans) gives them back.
+    Never raises; a policy that does not hear of it expires its own reservation."""
+    if not PolicyClient(registry).usage(job.client_id, job.user_id, "scan", 0, job.id):
+        log.warning("job %s: policy usage not recorded", job.id)
 
 
 def run_once(store: Store, registry: Registry, **options) -> bool:

@@ -1,0 +1,17 @@
+# SAMPLE plans config for development. THE NUMBERS BELOW ARE PLACEHOLDERS, NOT REAL PRICES OR REAL LIMITS:
+# no price has been set for LipiParse (PRODUCT.md). Copy this file, put the real numbers in the copy, and point
+# POLICY_PLANS_CONFIG at the copy. Nothing in the code knows any price; everything customers see comes from here.
+#
+# After editing, regenerate the `plans` block of the client's public-config.json (the core serves it to the frontend):
+#   python -m modules.policy_plans.service plans.yaml
+# and set POLICY_PLANS_PUBLIC_CONFIG to that file so the module refuses to start if the two ever disagree.
+
+trial_pages: 10        # required. Free pages per user. 0 means no free trial.
+currency: INR          # optional, shown by the plans screen
+packs:                 # optional. A pack adds `pages` to a user's balance when the operator grants it.
+  - { id: pack-s, pages: 100, price: 100 }
+  - { id: pack-m, pages: 500, price: 400 }
+annual:                # optional. While active it removes the page cap.
+  price: 1000
+  days: 365            # how long one grant lasts; granting again extends from the current end
+# hold_minutes: 120    # optional. How long pages reserved for a job nobody reports on stay reserved.

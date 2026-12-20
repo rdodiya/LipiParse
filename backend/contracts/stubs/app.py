@@ -163,6 +163,10 @@ def policy_routes(app, body_of, json_body):
         body_of("UsageRequest", await json_body(request))
         return {"ok": True}
 
+    @app.get("/balance")
+    def balance(client_id: str, user_id: str):
+        return {}  # nothing to report; the route is optional in the contract
+
 
 # ---- compare ---------------------------------------------------------------------------------------------------
 
