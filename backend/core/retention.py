@@ -4,7 +4,8 @@ row, its results, its file and its search rows, all through `Store.delete_job`.
 
 Each deletion goes through the tenant-scoped `Store.delete_job(client_id, job_id)` and writes an audit row with the
 job id, tenant, reason and time, never content. Running it twice deletes nothing the second time. Demo tenants are the
-client ids in DEMO_CLIENT_IDS.
+client ids in DEMO_CLIENT_IDS. A job still `running` STUCK_RUNNING_HOURS after upload is first failed (`worker_restarted`,
+audited), so the rules above apply to it instead of skipping it for ever.
 
 Run nightly from backend/:  python -m core.retention      (see core/README.md for the cron line with flock)
 """
@@ -19,6 +20,9 @@ from .config import Config, load_config
 from .store import Store
 
 log = logging.getLogger("core.retention")
+# A job `running` for longer than this (from upload) is taken as stuck. Generous: OCR of the largest allowed file takes
+# minutes, so only a job no worker is on gets near it. Its policy hold is not released here; holds expire on their own.
+STUCK_RUNNING_HOURS = 24
 
 
 @dataclass
@@ -39,6 +43,10 @@ def run_retention(now: datetime | None = None, *, store: Store | None = None, co
     config = config or load_config()
     store = store or Store(str(Path(config.data_dir) / "core.db"), str(Path(config.data_dir) / "files"))
     report = RetentionReport(now.isoformat())
+    # A job still `running` past the ceiling has no live worker on it (the worker's own start sweep missed it, e.g. the
+    # worker never restarted): fail it, so it ends for the user and the rules below can delete it.
+    for job in store.fail_running_jobs((now - timedelta(hours=STUCK_RUNNING_HOURS)).isoformat()):
+        store.add_audit(job.client_id, job.id, "worker_restarted", "stuck_running", now.isoformat())
     candidates = [(c, j, "demo_expired") for c, j in
                   store.expired_jobs((now - timedelta(hours=config.demo_retention_hours)).isoformat(), config.demo_client_ids)]
     candidates += [(c, j, "retention_expired") for c, j in

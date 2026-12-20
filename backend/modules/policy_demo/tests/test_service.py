@@ -25,6 +25,14 @@ def test_two_lifetime_scans_then_trial_exhausted(policy):
     assert third == {"allow": False, "reason": "trial_exhausted", "limits": {"max_pages": 3}}
 
 
+def test_export_is_allowed_with_a_row_cap_and_a_watermark(tmp_path):
+    answer = DemoPolicy(str(tmp_path / "p.db")).authorize(who(), "export", None, NOW)
+    assert answer["allow"] is True and answer["limits"]["max_rows"] == 20
+    assert isinstance(answer["limits"]["watermark"], str) and "20" in answer["limits"]["watermark"]
+    assert DemoPolicy(str(tmp_path / "q.db"), export_max_rows=5).authorize(who(), "export", None, NOW)["limits"]["max_rows"] == 5
+    assert DemoPolicy(str(tmp_path / "q.db")).authorize(who(), "compare", None, NOW) == {"allow": True, "reason": None, "limits": {}}
+
+
 def test_allowed_scan_reports_the_page_limit(policy):
     assert policy.authorize(who(), "scan", None, NOW) == {"allow": True, "reason": None, "limits": {"max_pages": 3}}
 

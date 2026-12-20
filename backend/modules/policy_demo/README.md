@@ -8,7 +8,10 @@ Kind `policy`, port 8104. The free demo's limits (PRD 5), on the `ca-extract/1` 
 | Scans per IP address per UTC day, across users and tenants | 3 | `trial_exhausted` (402) |
 | Pages per scan | 3 | `page_limit` (422) when `pages` is sent; allowed scans return `limits.max_pages: 3`, which the core stores on the job and the worker enforces after OCR (the job fails with `page_limit`) |
 
-- Only `action: scan` is limited; other actions (`export`, ...) are allowed with no limits.
+- `action: scan` is limited as above. `action: export` is allowed with `limits: {max_rows, watermark}` (PRD 5: the demo's
+  download is watermarked and holds only the first rows): `max_rows` is `DEMO_EXPORT_MAX_ROWS` from the environment
+  (default 20, a placeholder: set it to the PRD value once decided), `watermark` a short note naming the cap. Other
+  actions (`compare`, ...) are allowed with no limits.
 - A scan is counted when `/authorize` allows it, in one SQLite write transaction, so parallel uploads cannot pass the
   limit. A job that later fails still used its scan. A refused request counts nothing.
 - Without `caller.ip` only the per-user limit applies. The core always sends `ip` (the peer address, or the

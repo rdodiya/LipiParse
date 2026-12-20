@@ -53,7 +53,7 @@ class FakeCerts:
 def token(now=None, private=PRIVATE, **claims) -> str:
     now = int(now if now is not None else time.time())
     payload = {"iss": "https://accounts.google.com", "aud": AUDIENCE, "sub": "1001", "email": "asha@firm.test",
-               "email_verified": True, "iat": now, "exp": now + 3600, **claims}
+               "email_verified": True, "hd": "firm.test", "iat": now, "exp": now + 3600, **claims}
     payload = {k: v for k, v in payload.items() if v is not None}
     return jwt.encode(crypt.RSASigner.from_string(private, key_id=KID), payload).decode()
 
@@ -145,7 +145,18 @@ def test_disallowed_domain_is_403_and_allow_lists_work(tmp_path):
     with make_client(tmp_path, allowed_email_domains=frozenset()) as client:  # nothing configured: nobody (fail closed)
         assert_error(client.get("/jobs", headers=bearer(token())), 403, "forbidden")
     with make_client(tmp_path, allowed_email_domains=frozenset({"*"})) as client:  # the public demo: any verified account
-        assert client.get("/jobs", headers=bearer(token(email="anyone@gmail.com"))).status_code == 200
+        assert client.get("/jobs", headers=bearer(token(email="anyone@gmail.com", hd=None))).status_code == 200
+
+
+def test_domain_allow_list_needs_the_workspace_hd_claim(tmp_path):
+    with make_client(tmp_path) as client:
+        # a personal Google account registered with a firm address: verified email, but no (or another) Workspace domain
+        assert_error(client.get("/jobs", headers=bearer(token(hd=None))), 403, "forbidden")
+        assert_error(client.get("/jobs", headers=bearer(token(hd="gmail.com"))), 403, "forbidden")
+        assert_error(client.get("/jobs", headers=bearer(token(email="x@evil-firm.test", hd="evil-firm.test"))), 403, "forbidden")
+        assert client.get("/jobs", headers=bearer(token(hd="FIRM.test"))).status_code == 200
+    with make_client(tmp_path, allowed_emails=frozenset({"asha@firm.test"})) as client:  # an exact entry needs no hd
+        assert client.get("/jobs", headers=bearer(token(hd=None))).status_code == 200
 
 
 def test_google_certs_unreachable_is_503_retryable_not_401(tmp_path):

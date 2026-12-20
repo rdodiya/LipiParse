@@ -174,12 +174,20 @@ def test_dry_run_of_a_filled_bundle_prints_actions_and_touches_nothing(tmp_path)
     ({"DEFAULT_CLIENT_ID": "example-client"}, "DEFAULT_CLIENT_ID"),
     ({"DEV_LOGIN": "1"}, "DEV_LOGIN"),
     ({"TRUSTED_PROXIES": "0.0.0.0"}, "TRUSTED_PROXIES"),
+    ({"ALLOWED_EMAIL_DOMAINS": "*"}, "DEMO_CLIENT_IDS"),  # a public demo whose strangers would share one workspace
+    ({"ALLOWED_EMAIL_DOMAINS": "*", "DEMO_CLIENT_IDS": "other"}, "DEMO_CLIENT_IDS"),
 ])
 def test_installer_refuses_placeholders_and_unsafe_values_before_doing_anything(tmp_path, override, named):
     r = dry_run(make_bundle(tmp_path, **override))
     assert r.returncode != 0
     assert named in r.stdout + r.stderr
     assert "useradd" not in r.stdout  # validation happens before any action is planned
+
+
+@needs_bash
+def test_installer_accepts_a_public_demo_that_lists_its_tenant(tmp_path):
+    r = dry_run(make_bundle(tmp_path, ALLOWED_EMAIL_DOMAINS="*", DEMO_CLIENT_IDS="x,acme"))
+    assert r.returncode == 0, r.stdout + r.stderr
 
 
 @needs_bash

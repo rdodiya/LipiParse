@@ -45,12 +45,12 @@ process environment, which wins.
 | `PUBLIC_CONFIG_FILE` | (built-in defaults) | JSON served at `GET /public-config`; `googleClientId` and `devLogin` in it are always replaced by `GOOGLE_CLIENT_ID` and `DEV_LOGIN`. Its optional `plans` block is served as it is (see Plans below) |
 | `CORE_ENV` | `core.env` | Where to read the env file |
 | `GOOGLE_CLIENT_ID` | (empty) | The OAuth client id: the only accepted token audience, and `googleClientId` in `/public-config`. Empty: every Google token is refused (`401`) |
-| `ALLOWED_EMAIL_DOMAINS` | (empty) | Comma-separated email domains accepted, for example `firm.example`. `*` accepts any verified Google account (the public demo) |
+| `ALLOWED_EMAIL_DOMAINS` | (empty) | Comma-separated Google Workspace domains accepted, for example `firm.example`: the token's `hd` claim must equal one of them (the email domain alone is not enough). `*` accepts any verified Google account (the public demo; then list the tenant in `DEMO_CLIENT_IDS`) |
 | `ALLOWED_EMAILS` | (empty) | Comma-separated single addresses accepted on top of the domains. Both empty: nobody is accepted (`403`) |
 | `DEFAULT_CLIENT_ID` | `default` | The tenant every accepted Google user belongs to (letters, digits, `-`, `_`) |
 | `DEV_LOGIN` | off | `1` accepts `Bearer dev-token` (`client_id "dev"`) and shows "Continue as dev user" (`devLogin: true`). Local development only; never in production |
 | `TRUSTED_PROXIES` | (empty) | Comma-separated peer addresses (for example `127.0.0.1` for Caddy on the same VM) whose `X-Forwarded-For` is believed. Empty: the peer address is the client's IP |
-| `DEMO_CLIENT_IDS` | (empty) | Comma-separated tenants whose jobs are deleted after `DEMO_RETENTION_HOURS` |
+| `DEMO_CLIENT_IDS` | (empty) | Comma-separated demo tenants: each user sees only their own jobs, parties and templates (another user's is `404`), and jobs are deleted after `DEMO_RETENTION_HOURS`. **A public demo must list its tenant here**, or strangers share one workspace (the installer refuses `ALLOWED_EMAIL_DOMAINS=*` without it) |
 | `DEMO_RETENTION_HOURS` | `24` | Demo files' lifetime (PRD 5) |
 | `RETENTION_DAYS` | `30` | Every job's lifetime (PRD 10.1). The history-off grace is fixed at 7 days (`history.GRACE`) |
 | `DRIVE_ENABLED` | off | `1` turns Google Drive on (`drive: true` in `/public-config`). Then the four below are required: the core and the worker refuse to start without them or with a malformed key |
@@ -70,8 +70,14 @@ running never looks at the token, so a token that expires mid-job does not affec
   certificates, audience `GOOGLE_CLIENT_ID`, issuer `accounts.google.com`, expiry. `email_verified` must be true.
 - **Mapping rule.** One deployment is one client's single-tenant bundle: every accepted user gets `client_id =
   DEFAULT_CLIENT_ID` and `user_id = google:<sub>` (Google's stable id). Accepted means the email is in `ALLOWED_EMAILS`
-  or its domain is in `ALLOWED_EMAIL_DOMAINS` (`*` = any). The public demo: `DEFAULT_CLIENT_ID=demo`,
-  `ALLOWED_EMAIL_DOMAINS=*`, `DEMO_CLIENT_IDS=demo` and `policy` pointing at `policy_demo`.
+  (exact match), or its domain is in `ALLOWED_EMAIL_DOMAINS` **and** equals the token's `hd` (Workspace domain) claim, or
+  the list is `*`. A personal Google account registered with a firm address has no `hd` and is refused. The public demo:
+  `DEFAULT_CLIENT_ID=demo`, `ALLOWED_EMAIL_DOMAINS=*`, `DEMO_CLIENT_IDS=demo` and `policy` pointing at `policy_demo`.
+- **Scope.** On a firm tenant colleagues share the tenant's jobs, parties and templates. On a tenant in `DEMO_CLIENT_IDS`
+  the caller gets `Caller.owner = user_id` (set once, in `caller_from_header`) and every job, party and template read or
+  delete in `Store` also filters on it, so a stranger's job is `404` on every route (list, get, file, result, PATCH,
+  delete, export, compare, Drive retry). Search, settings and Drive are per user everywhere. Retention and the worker
+  stay cross-tenant.
 - Errors: missing, malformed, forged, expired or wrong-audience token `401 unauthorized`; valid token but unverified email
   or not accepted `403 forbidden`; Google's certificates unreachable `503 auth_unavailable` (retryable). Never a 500.
 - `Bearer dev-token` works only with `DEV_LOGIN=1` (off by default). Local development: put `DEV_LOGIN=1` in `core.env`.
@@ -85,7 +91,10 @@ running never looks at the token, so a token that expires mid-job does not affec
 
 `run_retention(now) -> RetentionReport` deletes jobs (file, row, results and search rows, all in `Store.delete_job`, the
 one delete path) created before `now - DEMO_RETENTION_HOURS` for tenants in `DEMO_CLIENT_IDS`, before
-`now - RETENTION_DAYS` for every tenant, and the history-off jobs below. Running jobs are skipped. Each deletion goes
+`now - RETENTION_DAYS` for every tenant, and the history-off jobs below. Running jobs are skipped, except that a job
+still `running` `retention.STUCK_RUNNING_HOURS` (24) after upload is first failed (`worker_restarted`, audited with
+reason `stuck_running`) and then follows the rules above. The worker itself fails every job left `running` when it
+starts (`worker.recover_running_jobs`: `failed`, `worker_restarted`, policy hold released, audited). Each deletion goes
 through the tenant-scoped `Store.delete_job(client_id, job_id)` and writes an `audit` row (`client_id, job_id, event
 'retention_delete', reason 'demo_expired' | 'retention_expired' | 'history_off', at`), never content. A second run
 deletes nothing. A job whose file cannot be deleted is logged (id and exception type) and left whole for the next run;
@@ -232,7 +241,7 @@ Errors are always `{code, message, retryable}`.
 |---|---|---|
 | `GET /public-config` | none | `{brand:{name}, googleClientId, devLogin, documentTypes[], limits:{maxPages,maxFileMb}, screens[], plans?}` |
 | `GET /status` | none | `{core:"ok", modules:{name:{name,url,status,kind,version,contract_version,error}}}` |
-| `POST /jobs` | Bearer | multipart `file`, `party_id?`, `template_id?` (see Templates), `password?` (used in memory, never stored: see Locked PDFs). Checks in this order, each before the policy so a mistake never uses up a demo scan: size (`413 file_too_large`), `party_id` (`404 not_found` unless it is this tenant's party), `template_id` (`404 not_found` unless it is this tenant's template; `422 template_party_mismatch` when the template has a party and the job has another or none), locked PDF (`422 password_required` / `password_wrong`). Then policy `authorize` (with the file's page count when it is a readable PDF, `caller.email` and `caller.ip`): a denial returns the policy's reason as `code` (`trial_exhausted` 402, `page_limit` 422, `policy_unavailable` 503, other reasons 403). An allowed scan's `limits.max_pages` is stored on the job; the worker fails a longer file with `page_limit`. Over `limits.maxFileMb`: `413 file_too_large`. Stores the file and a `queued` job |
+| `POST /jobs` | Bearer | multipart `file`, `party_id?`, `template_id?` (see Templates), `password?` (used in memory, never stored: see Locked PDFs). Checks in this order, each before the policy so a mistake never uses up a demo scan: size (`413 file_too_large`), type (`415 unsupported_type` unless the first bytes are PDF, PNG, JPEG or TIFF, the OCR module's rule; Word `.docx` is not supported yet), `party_id` (`404 not_found` unless it is this tenant's party), `template_id` (`404 not_found` unless it is this tenant's template; `422 template_party_mismatch` when the template has a party and the job has another or none), locked PDF (`422 password_required` / `password_wrong`). Then policy `authorize` (with the file's page count when it is a readable PDF, `caller.email` and `caller.ip`): a denial returns the policy's reason as `code` (`trial_exhausted` 402, `page_limit` 422, `policy_unavailable` 503, other reasons 403). An allowed scan's `limits.max_pages` is stored on the job; the worker fails a longer file with `page_limit`. Over `limits.maxFileMb`: `413 file_too_large`. Stores the file and a `queued` job |
 | `GET /parties` | Bearer | `[{id, name}]`, this tenant's parties in creation order (the frontend's `PartyPicker`) |
 | `POST /parties` | Bearer | Body `{"name": "..."}`; answers `200 {id, name}`. Name rules and duplicates in Parties below; a bad body or name is `422 invalid_request` |
 | `GET /jobs?party_id=` | Bearer | The caller's tenant's jobs, newest first; with `party_id` only that party's (an id of another tenant, or an unknown one, matches nothing) |

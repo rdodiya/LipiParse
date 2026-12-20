@@ -176,6 +176,18 @@ def test_export_uses_policy_limits_when_policy_configured(tmp_path):
                                         "action": "export"}  # TestClient's peer address
 
 
+def test_demo_policy_caps_rows_and_watermarks_the_export_end_to_end(tmp_path, monkeypatch):
+    from modules.policy_demo.app import create_app as create_policy
+    monkeypatch.setenv("DEMO_EXPORT_MAX_ROWS", "3")
+    with system(tmp_path, create_policy(str(tmp_path / "policy.db"))) as (client, store):
+        job = done_job(store)
+        rows = csv_rows(client.get(f"/jobs/{job.id}/export?format=csv", headers=A))
+        assert rows[:4] == [["Date", "Amount"], *([r["date"], r["amount"]] for r in ROWS[:3])]
+        assert len(rows) == 1 + 3 + 1 and "3 rows" in rows[-1][0]  # header, three data rows, the watermark
+        ws = load_workbook(io.BytesIO(client.get(f"/jobs/{job.id}/export?format=xlsx", headers=A).content)).active
+        assert "free demo" in ws["A1"].value.lower() and ws.max_row == 1 + 1 + 3
+
+
 def test_export_without_policy_has_no_limits(tmp_path):
     with system(tmp_path) as (client, store):
         assert len(csv_rows(client.get(f"/jobs/{done_job(store).id}/export?format=csv", headers=A))) == 1 + 8

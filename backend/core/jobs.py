@@ -11,6 +11,10 @@ from .policy_client import Decision
 from .store import Job, Store
 
 MIME = {"pdf": "application/pdf", "png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg"}
+# What the OCR module reads (modules/ocr_liteparse/service.py ACCEPTED; the core may not import it): PNG, JPEG, TIFF by
+# their first bytes, PDF by `%PDF` in the first 1024 bytes (looks_like_pdf). Word (.docx) is not supported yet.
+IMAGE_MAGIC = (b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"II*\x00", b"MM\x00*")
+SUPPORTED = "PDF, PNG, JPG/JPEG and TIFF"
 
 
 class ApiError(Exception):
@@ -75,7 +79,7 @@ def read_pdf(data: bytes, password: str | None) -> tuple[bytes | None, int | Non
 
 
 def owned_job(job_id: str, who: Caller, store: Store) -> Job:
-    job = store.get_job(who.client_id, job_id)
+    job = store.get_job(who.client_id, job_id, who.owner)
     if not job:
         raise ApiError(404, "not_found", "No such job.")
     return job
@@ -95,12 +99,14 @@ def create_job(request: Request, file: UploadFile = File(...), party_id: str | N
         raise ApiError(413, "file_too_large", f"The file is larger than {max_bytes // (1024 * 1024)} MB.")
     if not data:
         raise ApiError(422, "invalid", "No file in the upload.")
-    # Everything that can refuse the upload for the user's own mistake (party, locked PDF) runs before `authorize`: the
-    # demo policy counts a scan when it allows one, so a wrong password or party must not use one up.
-    if party_id and not store.has_party(who.client_id, party_id):
+    # Everything that can refuse the upload for the user's own mistake (type, party, locked PDF) runs before `authorize`:
+    # the demo policy counts a scan when it allows one, so a wrong file, password or party must not use one up.
+    if not (data.startswith(IMAGE_MAGIC) or looks_like_pdf(data)):
+        raise ApiError(415, "unsupported_type", f"This file type is not supported. Upload a {SUPPORTED} file.")
+    if party_id and not store.has_party(who.client_id, party_id, who.owner):
         raise ApiError(404, "not_found", "No such party.")
     if template_id:  # this tenant's, and for this job's party when it has one
-        template = store.get_template(who.client_id, template_id)
+        template = store.get_template(who.client_id, template_id, who.owner)
         if not template:
             raise ApiError(404, "not_found", "No such template.")
         if template["party_id"] and template["party_id"] != (party_id or None):
@@ -117,7 +123,7 @@ def create_job(request: Request, file: UploadFile = File(...), party_id: str | N
 
 @router.get("/jobs")
 def list_jobs(party_id: str | None = None, who: Caller = Depends(caller), store: Store = Depends(store_of)):
-    return [public_job(j) for j in store.list_jobs(who.client_id, party_id or None)]
+    return [public_job(j) for j in store.list_jobs(who.client_id, party_id or None, who.owner)]
 
 
 @router.get("/jobs/{job_id}")
@@ -127,7 +133,7 @@ def get_job(job_id: str, who: Caller = Depends(caller), store: Store = Depends(s
 
 @router.delete("/jobs/{job_id}", status_code=204)
 def delete_job(request: Request, job_id: str, who: Caller = Depends(caller), store: Store = Depends(store_of)):
-    if not store.delete_job(who.client_id, job_id):
+    if not store.delete_job(who.client_id, job_id, who.owner):
         raise ApiError(404, "not_found", "No such job.")
     store.add_audit(who.client_id, job_id, "user_delete", None, request.app.state.clock().isoformat())
     return Response(status_code=204)

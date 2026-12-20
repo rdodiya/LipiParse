@@ -5,6 +5,7 @@ A failed job never stops the worker; the uploaded file is never deleted by a fai
 """
 import logging
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 from . import drive_worker
@@ -78,6 +79,17 @@ def release_policy_hold(registry: Registry, job: Job) -> None:
         log.warning("job %s: policy usage not recorded", job.id)
 
 
+def recover_running_jobs(store: Store, registry: Registry, clock=lambda: datetime.now(timezone.utc)) -> list[Job]:
+    """Worker start, before polling (one worker per deployment, so nothing else is running): jobs left `running` by a
+    crash, restart or OOM kill are failed, not requeued (a file that kills the worker would crash-loop it into systemd's
+    StartLimitBurst and stop the whole queue). Each one's policy hold is released and audited, never with content."""
+    jobs = store.fail_running_jobs()
+    for job in jobs:
+        release_policy_hold(registry, job)
+        store.add_audit(job.client_id, job.id, "worker_restarted", None, clock().isoformat())
+    return jobs
+
+
 def run_once(store: Store, registry: Registry, **options) -> bool:
     """Take the next queued job and run it to done or failed. False when the queue is empty.
     `options` go to run_pipeline (attempts, backoff, sleep, timeout)."""
@@ -93,6 +105,8 @@ def main(poll_seconds: float = 2.0) -> None:
     config = load_config()
     store = Store(str(Path(config.data_dir) / "core.db"), str(Path(config.data_dir) / "files"))
     registry = load_registry(config.modules_file)
+    if recovered := recover_running_jobs(store, registry):
+        log.warning("worker start: %d job(s) left running were failed", len(recovered))
     drive_step = None
     if config.drive_enabled:  # Drive saves run between jobs, in this one process
         store.reset_drive_uploads()

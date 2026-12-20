@@ -24,7 +24,8 @@ class ModuleError(Exception):
 
 def create_app(db_path: str | None = None) -> FastAPI:
     manifest = service.load_manifest()
-    policy = service.DemoPolicy(db_path or os.environ.get("POLICY_DEMO_DB", "data/policy_demo.db"))
+    policy = service.DemoPolicy(db_path or os.environ.get("POLICY_DEMO_DB", "data/policy_demo.db"),
+                                int(os.environ.get("DEMO_EXPORT_MAX_ROWS", service.EXPORT_MAX_ROWS)))
     app = FastAPI(title=manifest.name)
 
     def answer(e: ModuleError) -> JSONResponse:

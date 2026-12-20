@@ -124,7 +124,7 @@ def use_template(template: dict | None, columns: list[dict], rows: list[dict]) -
 
 @router.get("/templates")
 def list_templates(party_id: str | None = None, who: Caller = Depends(caller), store: Store = Depends(store_of)):
-    return store.list_templates(who.client_id, party_id or None)  # another tenant's party id matches nothing
+    return store.list_templates(who.client_id, party_id or None, who.owner)  # another tenant's party id matches nothing
 
 
 @router.post("/templates")
@@ -140,9 +140,9 @@ async def create_template(request: Request, who: Caller = Depends(caller), store
 
 
 def save_template(store: Store, who: Caller, name: str, party_id: str | None, mapping: dict) -> dict:
-    if party_id and not store.has_party(who.client_id, party_id):
+    if party_id and not store.has_party(who.client_id, party_id, who.owner):
         raise ApiError(404, "not_found", "No such party.")
-    template = store.add_template(who.client_id, party_id, name, mapping)
+    template = store.add_template(who.client_id, party_id, name, mapping, who.owner)
     if template is None:
         raise ApiError(409, "duplicate_name", "This party already has a template with that name. Choose another name.")
     return template
@@ -150,7 +150,7 @@ def save_template(store: Store, who: Caller, name: str, party_id: str | None, ma
 
 @router.get("/templates/{template_id}")
 def get_template(template_id: str, who: Caller = Depends(caller), store: Store = Depends(store_of)):
-    template = store.get_template(who.client_id, template_id)
+    template = store.get_template(who.client_id, template_id, who.owner)
     if not template:
         raise ApiError(404, "not_found", "No such template.")
     return template
@@ -158,6 +158,6 @@ def get_template(template_id: str, who: Caller = Depends(caller), store: Store =
 
 @router.delete("/templates/{template_id}", status_code=204)
 def delete_template(template_id: str, who: Caller = Depends(caller), store: Store = Depends(store_of)):
-    if not store.delete_template(who.client_id, template_id):
+    if not store.delete_template(who.client_id, template_id, who.owner):
         raise ApiError(404, "not_found", "No such template.")
     return Response(status_code=204)

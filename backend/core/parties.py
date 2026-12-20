@@ -36,13 +36,13 @@ def parse_body(raw: bytes | None) -> str:
         if not isinstance(body, dict):
             raise ValueError
         return clean_name(body.get("name"))
-    except ValueError:  # also json and unicode decode errors; the message never repeats what was sent
+    except (ValueError, RecursionError):  # also json, unicode and nesting errors; the message never repeats what was sent
         raise ApiError(422, "invalid_request", f"A party needs a name of 1 to {MAX_NAME} characters, without control characters.")
 
 
 @router.get("/parties")
 def list_parties(who: Caller = Depends(caller), store: Store = Depends(store_of)):
-    return store.list_parties(who.client_id)
+    return store.list_parties(who.client_id, who.owner)
 
 
 @router.post("/parties")
@@ -54,4 +54,4 @@ async def create_party(request: Request, who: Caller = Depends(caller), store: S
             break
         chunks.append(chunk)
     name = parse_body(b"".join(chunks) if size <= MAX_BODY else None)
-    return await run_in_threadpool(store.add_party, who.client_id, name)
+    return await run_in_threadpool(store.add_party, who.client_id, name, who.owner)

@@ -93,6 +93,13 @@ if [ -f "$bundle/core.env" ]; then
     ! is_placeholder "$domains" || bad "ALLOWED_EMAIL_DOMAINS is still a placeholder in core.env: $domains"
     ! is_placeholder "$emails" || bad "ALLOWED_EMAILS is still a placeholder in core.env: $emails"
   fi
+  case ",$(printf '%s' "$domains" | tr -d ' ')," in
+    *,\*,*)  # a public demo: strangers share the tenant, so it must be scoped per user (DEMO_CLIENT_IDS)
+      case ",$(val "$bundle/core.env" DEMO_CLIENT_IDS | tr -d ' ')," in
+        *",$(val "$bundle/core.env" DEFAULT_CLIENT_ID),"*) ;;
+        *) bad "ALLOWED_EMAIL_DOMAINS=* (a public demo) needs DEFAULT_CLIENT_ID in DEMO_CLIENT_IDS, or strangers would see each other's files" ;;
+      esac ;;
+  esac
   [ "$(val "$bundle/core.env" TRUSTED_PROXIES)" = 127.0.0.1 ] || bad "TRUSTED_PROXIES must be exactly 127.0.0.1 (Caddy on this VM is the only proxy; the core would otherwise see Caddy's address as every user's IP)"
   case $(val "$bundle/core.env" DEV_LOGIN | tr 'A-Z' 'a-z') in
     ""|0|false|no|off) ;;

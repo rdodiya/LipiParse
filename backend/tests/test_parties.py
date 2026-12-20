@@ -146,6 +146,8 @@ def test_unreadable_or_huge_body_is_invalid_request_not_500(client):
     assert_invalid(client.post("/parties", headers=json_headers, content=b"\xff\xfe"))
     assert_invalid(client.post("/parties", headers=json_headers, content=b'{"name": "' + b"x" * 100_000 + b'"}'))
     assert_invalid(client.post("/parties", headers=A))
+    assert_invalid(client.post("/parties", headers=json_headers, content=b"[" * 2000 + b"]" * 2000))  # RecursionError
+    assert_invalid(client.post("/parties", headers=json_headers, content=b'{"name": ' + b"[" * 1900 + b"]" * 1900 + b"}"))
 
 
 def test_sql_in_a_name_is_just_text(client):

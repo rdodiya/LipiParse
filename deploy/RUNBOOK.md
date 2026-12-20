@@ -53,6 +53,17 @@ Set `CORS_ORIGIN=https://<user>.github.io` (origin only: no `/LipiParse`, no tra
 Cloud console, APIs and Services, Credentials, OAuth client ID, type Web application, authorized JavaScript origin
 `https://<user>.github.io`. Put the same id in `public-config.json`. Meaning of every setting: `clients/example-client/README.md`.
 
+`ALLOWED_EMAIL_DOMAINS` entries are Google Workspace domains: a token is accepted only when its `hd` claim matches, so a
+personal Gmail account registered with a firm address is refused; list such people in `ALLOWED_EMAILS` instead.
+
+**A public demo (`ALLOWED_EMAIL_DOMAINS=*`) must list its tenant in `DEMO_CLIENT_IDS`** (for example
+`DEFAULT_CLIENT_ID=demo` and `DEMO_CLIENT_IDS=demo`, as in `clients/second-example`). Only then does each stranger see
+just their own files; without it every signed-in user shares one workspace. The installer refuses the bundle otherwise.
+Set `trial` in its `public-config.json` (`{"scans": 2, "pages": 3}` for `policy_demo`) so the sign-in page states the
+real limits; without it the frontend makes no trial claim. The demo export carries a watermark and only the first
+`DEMO_EXPORT_MAX_ROWS` rows (default 20, a placeholder until the PRD sets the number; set it in the `policy_demo`
+module's environment).
+
 ### Google Drive (optional, off by default)
 
 Leave it off until the owner has done the Google side (PRD question 20): an OAuth consent screen asking only for

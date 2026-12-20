@@ -1,5 +1,5 @@
 """The only place that touches SQLite and, through the `Storage` adapter, the tenant files. Every tenant query takes
-`client_id`.
+`client_id`; job, party and template queries also take `owner` (`Caller.owner`: the user on a demo tenant, else None).
 
 The one deliberate exception is `claim_next_job`: the worker serves all tenants, round-robin.
 """
@@ -49,7 +49,6 @@ CREATE TABLE IF NOT EXISTS templates (
     mapping TEXT NOT NULL,
     created_at TEXT NOT NULL
 );
-CREATE UNIQUE INDEX IF NOT EXISTS templates_unique_name ON templates (client_id, COALESCE(party_id, ''), name_key);
 CREATE INDEX IF NOT EXISTS jobs_by_client ON jobs (client_id, seq);
 CREATE INDEX IF NOT EXISTS jobs_by_status ON jobs (status, seq);
 CREATE TABLE IF NOT EXISTS results (
@@ -155,6 +154,16 @@ class Store:
                 db.execute("ALTER TABLE jobs ADD COLUMN drive_revision INTEGER")
             if "template_id" not in columns:  # a B2-B12 database
                 db.execute("ALTER TABLE jobs ADD COLUMN template_id TEXT")
+            for table in ("parties", "templates"):  # the owner on demo tenants (Caller.owner); NULL: the whole tenant
+                if "user_id" not in {r["name"] for r in db.execute(f"PRAGMA table_info({table})")}:  # constant names
+                    db.execute(f"ALTER TABLE {table} ADD COLUMN user_id TEXT")
+            try:  # FTS5 drops a deleted row's tokens at once, not at the next segment merge (stored in the table's config)
+                db.execute("INSERT INTO search_index (search_index, rank) VALUES ('secure-delete', 1)")
+            except sqlite3.OperationalError:  # an SQLite without the option: deleted words linger until FTS5 merges
+                pass
+            db.execute("DROP INDEX IF EXISTS templates_unique_name")  # before user_id: one name per tenant and party
+            db.execute("CREATE UNIQUE INDEX IF NOT EXISTS templates_unique_name_v2 ON templates "
+                       "(client_id, COALESCE(user_id, ''), COALESCE(party_id, ''), name_key)")
 
     @contextmanager
     def _db(self):
@@ -195,23 +204,33 @@ class Store:
         if decrypted is not None:
             self.storage.put(self._input_key(client_id, job_id), decrypted)
         created = datetime.now(timezone.utc).isoformat()
-        with self._db() as db:
-            db.execute("INSERT INTO jobs (id, client_id, user_id, name, party_id, content_type, created_at, max_pages, locked, "
-                       "template_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                       (job_id, client_id, user_id, name, party_id, content_type, created, max_pages, decrypted is not None,
-                        template_id))
+        try:
+            with self._db() as db:
+                db.execute("INSERT INTO jobs (id, client_id, user_id, name, party_id, content_type, created_at, max_pages, "
+                           "locked, template_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                           (job_id, client_id, user_id, name, party_id, content_type, created, max_pages,
+                            decrypted is not None, template_id))
+        except BaseException:  # no row: retention would never find these files, so remove them now
+            self.storage.delete(self._input_key(client_id, job_id))
+            self.storage.delete(self._key(client_id, job_id))
+            raise
         return self.get_job(client_id, job_id)
 
-    def get_job(self, client_id: str, job_id: str) -> Job | None:
+    # `owner` (Caller.owner): on a demo tenant only that user's rows; None: the whole tenant. Another user's job is
+    # then simply not found, so routes answer 404, never 403.
+
+    def get_job(self, client_id: str, job_id: str, owner: str | None = None) -> Job | None:
         with self._db() as db:
-            row = db.execute(f"SELECT {JOB_COLUMNS} FROM jobs WHERE client_id = ? AND id = ?", (client_id, job_id)).fetchone()
+            row = db.execute(f"SELECT {JOB_COLUMNS} FROM jobs WHERE client_id = ? AND id = ? AND (? IS NULL OR user_id = ?)",
+                             (client_id, job_id, owner, owner)).fetchone()
         return Job.of(row) if row else None
 
-    def list_jobs(self, client_id: str, party_id: str | None = None) -> list[Job]:
+    def list_jobs(self, client_id: str, party_id: str | None = None, owner: str | None = None) -> list[Job]:
         """Newest first; with party_id only that party's jobs."""
         with self._db() as db:
             rows = db.execute(f"SELECT {JOB_COLUMNS} FROM jobs WHERE client_id = ? AND (? IS NULL OR party_id = ?) "
-                              "ORDER BY seq DESC", (client_id, party_id, party_id)).fetchall()
+                              "AND (? IS NULL OR user_id = ?) ORDER BY seq DESC",
+                              (client_id, party_id, party_id, owner, owner)).fetchall()
         return [Job.of(r) for r in rows]
 
     @classmethod
@@ -238,11 +257,11 @@ class Store:
         except FileNotFoundError:
             return None
 
-    def delete_job(self, client_id: str, job_id: str) -> bool:
+    def delete_job(self, client_id: str, job_id: str, owner: str | None = None) -> bool:
         """Remove the job's files (original and decrypted copy), then its row, results and search rows in one transaction.
         The one delete path (user delete and retention). The files go first: if that fails, nothing is gone and the
         delete can be retried."""
-        if not self.get_job(client_id, job_id):
+        if not self.get_job(client_id, job_id, owner):
             return False
         self.storage.delete(self._input_key(client_id, job_id))
         self.storage.delete(self._key(client_id, job_id))
@@ -255,26 +274,30 @@ class Store:
 
     # ---- parties (core/parties.py holds the name rules) ----
 
-    def add_party(self, client_id: str, name: str) -> dict:
-        """The tenant's party called `name` (compared case-insensitively): the existing one, or a new one."""
-        key = name.casefold()
+    def add_party(self, client_id: str, name: str, owner: str | None = None) -> dict:
+        """The tenant's (or owner's) party called `name` (compared case-insensitively): the existing one, or a new one."""
+        # The table's UNIQUE (client_id, name_key) predates owners, so an owner's key carries the owner: two demo users
+        # may each have "Acme Traders".
+        key = name.casefold() if owner is None else f"{owner}\x1f{name.casefold()}"
         with self._tx() as db:
             row = db.execute("SELECT id, name FROM parties WHERE client_id = ? AND name_key = ?", (client_id, key)).fetchone()
             if row:
                 return dict(row)
             party_id = uuid.uuid4().hex
-            db.execute("INSERT INTO parties (id, client_id, name, name_key, created_at) VALUES (?, ?, ?, ?, ?)",
-                       (party_id, client_id, name, key, datetime.now(timezone.utc).isoformat()))
+            db.execute("INSERT INTO parties (id, client_id, user_id, name, name_key, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                       (party_id, client_id, owner, name, key, datetime.now(timezone.utc).isoformat()))
         return {"id": party_id, "name": name}
 
-    def list_parties(self, client_id: str) -> list[dict]:
+    def list_parties(self, client_id: str, owner: str | None = None) -> list[dict]:
         with self._db() as db:
-            rows = db.execute("SELECT id, name FROM parties WHERE client_id = ? ORDER BY rowid", (client_id,)).fetchall()
+            rows = db.execute("SELECT id, name FROM parties WHERE client_id = ? AND (? IS NULL OR user_id = ?) ORDER BY rowid",
+                              (client_id, owner, owner)).fetchall()
         return [dict(r) for r in rows]
 
-    def has_party(self, client_id: str, party_id: str) -> bool:
+    def has_party(self, client_id: str, party_id: str, owner: str | None = None) -> bool:
         with self._db() as db:
-            return db.execute("SELECT 1 FROM parties WHERE client_id = ? AND id = ?", (client_id, party_id)).fetchone() is not None
+            return db.execute("SELECT 1 FROM parties WHERE client_id = ? AND id = ? AND (? IS NULL OR user_id = ?)",
+                              (client_id, party_id, owner, owner)).fetchone() is not None
 
     # ---- templates (core/templates.py holds the rules; `mapping` arrives already validated) ----
 
@@ -282,34 +305,36 @@ class Store:
     def _template(row: sqlite3.Row) -> dict:
         return {"id": row["id"], "name": row["name"], "party_id": row["party_id"], "mapping": json.loads(row["mapping"])}
 
-    def add_template(self, client_id: str, party_id: str | None, name: str, mapping: dict) -> dict | None:
-        """The new template, or None when this tenant already has that name (any case) for that party."""
+    def add_template(self, client_id: str, party_id: str | None, name: str, mapping: dict, owner: str | None = None) -> dict | None:
+        """The new template, or None when this tenant (or owner) already has that name (any case) for that party."""
         template_id = uuid.uuid4().hex
         try:
             with self._db() as db:
-                db.execute("INSERT INTO templates (id, client_id, party_id, name, name_key, mapping, created_at) "
-                           "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                           (template_id, client_id, party_id, name, name.casefold(), json.dumps(mapping, ensure_ascii=False),
-                            datetime.now(timezone.utc).isoformat()))
-        except sqlite3.IntegrityError:  # templates_unique_name
+                db.execute("INSERT INTO templates (id, client_id, user_id, party_id, name, name_key, mapping, created_at) "
+                           "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                           (template_id, client_id, owner, party_id, name, name.casefold(),
+                            json.dumps(mapping, ensure_ascii=False), datetime.now(timezone.utc).isoformat()))
+        except sqlite3.IntegrityError:  # templates_unique_name_v2
             return None
         return {"id": template_id, "name": name, "party_id": party_id, "mapping": mapping}
 
-    def list_templates(self, client_id: str, party_id: str | None) -> list[dict]:
+    def list_templates(self, client_id: str, party_id: str | None, owner: str | None = None) -> list[dict]:
         """In creation order; `party_id` None means the templates saved with no party."""
         with self._db() as db:
-            rows = db.execute("SELECT * FROM templates WHERE client_id = ? AND party_id IS ? ORDER BY rowid",
-                              (client_id, party_id)).fetchall()
+            rows = db.execute("SELECT * FROM templates WHERE client_id = ? AND party_id IS ? AND (? IS NULL OR user_id = ?) "
+                              "ORDER BY rowid", (client_id, party_id, owner, owner)).fetchall()
         return [self._template(r) for r in rows]
 
-    def get_template(self, client_id: str, template_id: str) -> dict | None:
+    def get_template(self, client_id: str, template_id: str, owner: str | None = None) -> dict | None:
         with self._db() as db:
-            row = db.execute("SELECT * FROM templates WHERE client_id = ? AND id = ?", (client_id, template_id)).fetchone()
+            row = db.execute("SELECT * FROM templates WHERE client_id = ? AND id = ? AND (? IS NULL OR user_id = ?)",
+                             (client_id, template_id, owner, owner)).fetchone()
         return self._template(row) if row else None
 
-    def delete_template(self, client_id: str, template_id: str) -> bool:
+    def delete_template(self, client_id: str, template_id: str, owner: str | None = None) -> bool:
         with self._db() as db:
-            return db.execute("DELETE FROM templates WHERE client_id = ? AND id = ?", (client_id, template_id)).rowcount == 1
+            return db.execute("DELETE FROM templates WHERE client_id = ? AND id = ? AND (? IS NULL OR user_id = ?)",
+                              (client_id, template_id, owner, owner)).rowcount == 1
 
     # ---- history setting (core/history.py holds the rules) ----
 
@@ -484,6 +509,16 @@ class Store:
         with self._db() as db:
             db.execute("UPDATE jobs SET status = ?, error_code = ?, error_message = ? WHERE id = ?",
                        (status, error_code, error_message, job_id))
+
+    def fail_running_jobs(self, created_before: str | None = None,
+                          message: str = "Reading this file was cut off by a restart of the service. Upload it again.") -> list[Job]:
+        """Worker start and retention only (cross-tenant): jobs left `running` by a worker that died (restart, reboot,
+        OOM kill) become `failed` with `worker_restarted`; with `created_before`, only jobs created before that ISO time."""
+        with self._db() as db:
+            rows = db.execute("UPDATE jobs SET status = 'failed', error_code = 'worker_restarted', error_message = ? "
+                              "WHERE status = 'running' AND (? IS NULL OR created_at < ?) RETURNING *",
+                              (message, created_before, created_before)).fetchall()
+        return sorted((Job.of(r) for r in rows), key=lambda j: j.created_at)
 
     def save_result(self, client_id: str, job_id: str, result: JobResult,
                     search_rows: list[tuple[int | None, str]] | None = None) -> None:

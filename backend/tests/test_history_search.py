@@ -157,6 +157,12 @@ def test_existing_database_and_files_are_migrated(tmp_path):
     Store(str(db_path), str(files))  # opening twice is fine
 
 
+def test_search_index_uses_fts5_secure_delete(store):
+    """Deleted documents' words are removed from the FTS5 index at once, not left in old segments until a merge."""
+    with store._db() as db:
+        assert db.execute("SELECT v FROM search_index_config WHERE k = 'secure-delete'").fetchone()[0] == 1
+
+
 # ---- retention and history ---------------------------------------------------------------------------------------
 
 def test_job_older_than_30_days_removed(store):
@@ -208,7 +214,7 @@ def test_deletion_writes_audit_row_without_content(store, client):
         {"client_id": "firm", "job_id": job.id, "event": "retention_delete", "reason": "history_off", "at": NOW.isoformat()}]
     assert "SECRET" not in repr(rows)
     # a user's own delete is audited too
-    up = client.post("/jobs", headers=A, files={"file": ("SECRET.pdf", b"SECRET-BYTES", "application/pdf")}).json()
+    up = client.post("/jobs", headers=A, files={"file": ("SECRET.pdf", b"%PDF-1.4 SECRET-BYTES", "application/pdf")}).json()
     assert client.delete(f"/jobs/{up['id']}", headers=A).status_code == 204
     rows = audit_rows(client.app.state.store)
     assert [(r["client_id"], r["job_id"], r["event"]) for r in rows] == [("tenant-a", up["id"], "user_delete")]

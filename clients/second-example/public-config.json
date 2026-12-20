@@ -3,5 +3,6 @@
   "googleClientId": "REPLACE_ME_DEMO.apps.googleusercontent.com",
   "documentTypes": ["table"],
   "limits": { "maxPages": 3, "maxFileMb": 10 },
+  "trial": { "scans": 2, "pages": 3 },
   "screens": ["upload", "history", "settings"]
 }

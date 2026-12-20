@@ -179,7 +179,8 @@ def test_bad_mappings_are_422_and_nothing_is_saved(api, mapping):
 
 
 @pytest.mark.parametrize("raw", [b"{not json", b"\xff\xfe", b"[]", b'"x"', b"null", b'{"name": "x", "mapping": {"c1": "a"}, "extra": 1}',
-                                 b'{"name": "x", "mapping": {"c1": NaN}}', b'{"name": "x"}', b"", b"[" * 5000])
+                                 b'{"name": "x", "mapping": {"c1": NaN}}', b'{"name": "x"}', b"", b"[" * 5000,
+                                 b"[" * 2000 + b"]" * 2000, b'{"name": "x", "mapping": ' + b"{\"a\":" * 1500 + b"1" + b"}" * 1501])
 def test_unreadable_bodies_are_422_not_500(api, raw):
     client, *_ = api
     r = client.post("/templates", headers={**A, "Content-Type": "application/json"}, content=raw)

@@ -301,7 +301,7 @@ def test_a_finished_job_spends_the_pages_it_read_not_the_pages_held(tmp_path):
         assert client.get("/me/plan", headers=h("u1")).json() == {"trial_pages_left": 2}  # 3 held
         run_worker(client)  # the ocr stub reads 1 page
         assert client.get("/me/plan", headers=h("u1")).json() == {"trial_pages_left": 4}
-        image = client.post("/jobs", headers=h("u1"), files={"file": ("s.png", b"\x89PNG data", "image/png")})
+        image = client.post("/jobs", headers=h("u1"), files={"file": ("s.png", b"\x89PNG\r\n\x1a\n data", "image/png")})
         assert image.status_code == 200  # page count unknown: 1 page held
         assert client.get("/me/plan", headers=h("u1")).json() == {"trial_pages_left": 3}
         run_worker(client)  # the stub reads 1 page from it

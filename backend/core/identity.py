@@ -3,8 +3,9 @@
 
 Mapping rule (one deployment = one client's VM bundle): every accepted Google user belongs to the tenant
 `DEFAULT_CLIENT_ID`; `user_id` is `google:<sub>` (Google's stable account id; an email can change). An account is
-accepted when its email is verified and is in `ALLOWED_EMAILS` or its domain is in `ALLOWED_EMAIL_DOMAINS`
-(`*` = any domain, for the public demo). Nothing configured = nobody (fail closed).
+accepted when its email is verified and is in `ALLOWED_EMAILS` or its domain is in `ALLOWED_EMAIL_DOMAINS` and equals
+the token's `hd` claim (`*` = any domain, for the public demo). Nothing configured = nobody (fail closed).
+On tenants in `DEMO_CLIENT_IDS` the caller is scoped to their own data (`Caller.owner`).
 
 Bad, expired or forged token: 401 `unauthorized`. Valid token, account not accepted: 403 `forbidden`. Google's
 certificates unreachable: 503 `auth_unavailable` (retryable), so a network blip does not sign everyone out.
@@ -33,6 +34,9 @@ class Caller:
     client_id: str
     user_id: str
     email: str | None = None
+    # Demo tenants (DEMO_CLIENT_IDS) are shared by strangers, so there the caller sees only their own jobs, parties and
+    # templates: `owner` is their user_id and every Store read or delete filters on it. None: the whole tenant (a firm).
+    owner: str | None = None
 
 
 class AuthError(Exception):
@@ -69,9 +73,12 @@ class CertsTransport:
         return SimpleNamespace(status=r.status_code, headers=dict(r.headers), data=r.content)
 
 
-def accepted(email: str, config: Config) -> bool:
+def accepted(email: str, config: Config, hd: str | None = None) -> bool:
+    """An exact ALLOWED_EMAILS entry, `*`, or a listed domain that is also the token's `hd` (Google Workspace domain):
+    the email domain alone is not enough, as a personal Google account can be registered with a firm address."""
     domains = config.allowed_email_domains
-    return email in config.allowed_emails or "*" in domains or email.rsplit("@", 1)[-1] in domains
+    domain = email.rsplit("@", 1)[-1]
+    return email in config.allowed_emails or "*" in domains or (domain in domains and hd == domain)
 
 
 def verify_google_token(id_token: str, config: Config, transport) -> Caller:
@@ -94,7 +101,8 @@ def verify_google_token(id_token: str, config: Config, transport) -> Caller:
     if not isinstance(email, str) or info.get("email_verified") not in (True, "true"):
         raise AuthError(403, "forbidden", "This Google account has no verified email address.")
     email = email.strip().lower()
-    if not accepted(email, config):
+    hd = info.get("hd")
+    if not accepted(email, config, hd.strip().lower() if isinstance(hd, str) else None):
         raise forbidden()
     return Caller(config.default_client_id, f"google:{sub}", email)
 
@@ -106,8 +114,12 @@ def caller_from_header(authorization: str | None, config: Config, transport) -> 
     if scheme.lower() != "bearer" or not token:
         raise unauthorized()
     if config.dev_login and token in config.tokens:
-        return Caller(*config.tokens[token])
-    return verify_google_token(token, config, transport)
+        who = Caller(*config.tokens[token])
+    else:
+        who = verify_google_token(token, config, transport)
+    if who.client_id in config.demo_client_ids:  # the one place the per-user scope is decided
+        who.owner = who.user_id
+    return who
 
 
 def client_ip(request: Request, trusted_proxies: frozenset[str]) -> str | None:

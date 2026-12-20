@@ -18,6 +18,9 @@ MANIFEST_PATH = Path(__file__).with_name("manifest.yaml")
 LIFETIME_SCANS = 2
 MAX_PAGES = 3
 SCANS_PER_IP_PER_DAY = 3
+# PRD 5: "the Excel download is watermarked or limited to the first rows". The PRD gives no number: 20 is a placeholder,
+# set DEMO_EXPORT_MAX_ROWS to the PRD value once it is decided.
+EXPORT_MAX_ROWS = 20
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS scans (
@@ -47,8 +50,8 @@ def load_manifest(path: Path = MANIFEST_PATH) -> Manifest:
 
 
 class DemoPolicy:
-    def __init__(self, db_path: str):
-        self.db_path = db_path
+    def __init__(self, db_path: str, export_max_rows: int = EXPORT_MAX_ROWS):
+        self.db_path, self.export_max_rows = db_path, export_max_rows
         Path(db_path).parent.mkdir(parents=True, exist_ok=True)
         with self._db() as db:
             db.execute("PRAGMA journal_mode=WAL")
@@ -62,6 +65,10 @@ class DemoPolicy:
     def authorize(self, caller: dict, action: str, pages: int | None, now: datetime) -> dict:
         """`caller` has client_id, user_id and optionally ip. Without an ip only the per-user limit applies."""
         limits = {"max_pages": MAX_PAGES}
+        if action == "export":  # the core passes these to the export module as render options
+            n = self.export_max_rows
+            return {"allow": True, "reason": None, "limits": {
+                "max_rows": n, "watermark": f"LipiParse free demo: first {n} rows only. The paid plan exports every row."}}
         if action != "scan":
             return {"allow": True, "reason": None, "limits": {}}
         if pages is not None and pages > MAX_PAGES:

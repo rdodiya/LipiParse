@@ -89,9 +89,30 @@ def test_retention_is_idempotent_and_audited_without_content(store):
 
 
 def test_running_job_is_not_deleted_under_the_worker(store):
-    running = job_aged(store, "demo", timedelta(days=2), status="running")
-    run_retention(NOW, store=store, config=config())
-    assert store.get_job("demo", running.id) is not None
+    running = job_aged(store, "demo", timedelta(hours=23), status="running")  # under STUCK_RUNNING_HOURS
+    run_retention(NOW, store=store, config=config(demo_retention_hours=1))
+    assert store.get_job("demo", running.id).status == "running"
+
+
+def test_job_running_past_the_ceiling_is_failed_then_deleted_by_the_normal_rules(store):
+    stuck_demo = job_aged(store, "demo", timedelta(hours=25), status="running")
+    stuck_firm = job_aged(store, "firm", timedelta(hours=25), status="running", name="b.pdf")
+    report = run_retention(NOW, store=store, config=config())
+    assert gone(store, "demo", stuck_demo)  # failed, then past the demo's 24 hours
+    job = store.get_job("firm", stuck_firm.id)  # failed, but kept for the firm's 30 days
+    assert (job.status, job.error_code) == ("failed", "worker_restarted")
+    assert [(d.job_id, d.reason) for d in report.deleted] == [(stuck_demo.id, "demo_expired")]
+    events = [(r["job_id"], r["event"]) for r in audit_rows(store)]
+    assert (stuck_firm.id, "worker_restarted") in events and (stuck_demo.id, "worker_restarted") in events
+    assert "SECRET" not in repr(audit_rows(store))
+
+
+def test_files_are_removed_when_the_job_row_cannot_be_written(store):
+    with sqlite3.connect(store.db_path) as db:
+        db.execute("ALTER TABLE jobs RENAME TO jobs_gone")  # every INSERT INTO jobs now fails
+    with pytest.raises(sqlite3.OperationalError):
+        store.create_job("firm", "u@x", "a.pdf", b"%PDF-1.4 x", decrypted=b"%PDF-1.4 open")
+    assert store.storage.list("firm") == []  # retention walks rows, so orphan files would stay for ever
 
 
 def test_retention_days_are_configurable(store):

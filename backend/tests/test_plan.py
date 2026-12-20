@@ -100,7 +100,7 @@ def test_a_failed_job_reports_zero_pages_and_a_finished_one_its_pages(tmp_path):
     with serve_in_thread(app) as url, serve_in_thread(create_stub("ocr")) as ocr, serve_in_thread(create_stub("document")) as doc, \
             core(tmp_path, {"policy": url, "ocr": ocr, "document.table": doc}) as client:
         good = client.post("/jobs", headers=H1, files={"file": ("a.pdf", b"%PDF-1.4 x", "application/pdf")}).json()
-        bad = client.post("/jobs", headers=H1, files={"file": ("b.pdf", b"not a pdf at all", "application/pdf")}).json()
+        bad = client.post("/jobs", headers=H1, files={"file": ("b.pdf", b"junk first, %PDF later", "application/pdf")}).json()
         while run_once(client.app.state.store, client.app.state.registry, sleep=lambda s: None):
             pass
         statuses = {j["id"]: j["status"] for j in client.get("/jobs", headers=H1).json()}
@@ -108,3 +108,27 @@ def test_a_failed_job_reports_zero_pages_and_a_finished_one_its_pages(tmp_path):
     pages = {u["job_id"]: u["pages"] for u in seen["usage"]}
     assert pages == {good["id"]: 1, bad["id"]: 0}
     assert all(u["action"] == "scan" and u["caller"] == {"client_id": "demo", "user_id": "u1@local"} for u in seen["usage"])
+
+
+def test_worker_start_fails_jobs_left_running_and_releases_their_hold(tmp_path):
+    from datetime import datetime, timezone
+
+    from core.worker import recover_running_jobs
+    app, seen = policy_stub()
+    now = datetime(2026, 12, 19, 2, 0, tzinfo=timezone.utc)
+    with serve_in_thread(app) as url, core(tmp_path, {"policy": url}) as client:
+        store, registry = client.app.state.store, client.app.state.registry
+        stuck = store.create_job("demo", "u1@local", "SECRET-NAME.pdf", b"%PDF-1.4 x")
+        queued = store.create_job("other", "u2@local", "q.pdf", b"%PDF-1.4 x")
+        assert store.claim_next_job().id == stuck.id  # the worker died while this one ran
+        assert [j.id for j in recover_running_jobs(store, registry, lambda: now)] == [stuck.id]
+        job = store.get_job("demo", stuck.id)
+        assert (job.status, job.error_code) == ("failed", "worker_restarted") and "again" in job.error_message
+        assert store.get_job("other", queued.id).status == "queued"  # queued jobs wait for the worker as before
+        assert recover_running_jobs(store, registry, lambda: now) == []
+        with store._db() as db:
+            audit = [dict(r) for r in db.execute("SELECT client_id, job_id, event, reason, at FROM audit")]
+    assert [{k: u[k] for k in ("caller", "action", "pages", "job_id")} for u in seen["usage"]] == [
+        {"caller": {"client_id": "demo", "user_id": "u1@local"}, "action": "scan", "pages": 0, "job_id": stuck.id}]
+    assert audit == [{"client_id": "demo", "job_id": stuck.id, "event": "worker_restarted", "reason": None,
+                      "at": now.isoformat()}]
