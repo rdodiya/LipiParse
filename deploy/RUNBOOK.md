@@ -63,8 +63,8 @@ example `https://<user>.github.io/LipiParse/workspace/settings/`) and `DRIVE_TOK
 `/opt/lipiparse/venv/bin/python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`.
 Back the key up with the database: without it the stored tokens cannot be read and every user must connect again.
 The core and the worker refuse to start with Drive on and any of these missing or a malformed key. The frontend's
-Settings page cannot finish the OAuth redirect yet (see `backend/core/README.md`, Google Drive); real Google OAuth has
-not been exercised.
+Settings page does the redirect and the callback (see `frontend/README.md`); real Google OAuth has not been
+exercised.
 
 ## 4. Dry run
 

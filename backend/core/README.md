@@ -141,11 +141,11 @@ been exercised**: every test uses a fake client (`app.state.drive_client`).
   unknown, tampered, used, expired or another user's (or tenant's) state is `400 invalid_state` and Google is never
   asked. Google refusing the code: `502 drive_error`. The state is kept server-side rather than signed: unforgeable,
   single use and bound to the caller, with no signing key to manage.
-- **Frontend gap.** `frontend/app/workspace/settings/page.tsx` sends `POST /me/drive/connect` and ignores the answer, and
-  no page reads `code`/`state` back. To work end to end the frontend must (1) `window.location.assign(authorize_url)`
-  and (2) on the page at `DRIVE_REDIRECT_URI`, when `code` and `state` are in the query, send `POST /me/drive/callback`
-  and refetch settings (on `error=access_denied`, say it was cancelled). Disconnect (`DELETE /me/drive`), the History
-  `drive_status` column and Retry already match.
+- **Frontend.** The Settings page (`frontend/app/workspace/settings/page.tsx`) does the redirect and the callback: it
+  navigates to `authorize_url` and, on the page at `DRIVE_REDIRECT_URI` (which must be `/workspace/settings/`), reads
+  `code` and `state` from the query, sends `POST /me/drive/callback` and refetches settings; `error=access_denied` says
+  the connection was cancelled. Disconnect, the History `drive_status` column and Retry match too. See
+  `frontend/README.md`, "History, search, parties and settings".
 - **Token at rest.** The refresh token is encrypted with Fernet (AES-128-CBC + HMAC-SHA256, from `cryptography`) under
   `DRIVE_TOKEN_KEY` and stored per tenant and user in `drive_tokens (client_id, user_id, ciphertext, needs_reconnect,
   connected_at)`. It is a credential, so the "no encryption at rest" decision for documents does not cover it. Access
@@ -385,8 +385,9 @@ party_id, name, name_key, mapping, created_at)`, created with `CREATE TABLE IF N
 - **Deleting** a template changes no finished job: its result keeps what was applied. There is no party delete, and
   `Store.delete_job` and retention need no change.
 - **Frontend.** The templates screen lists, saves and deletes templates, and shows only when `public-config.screens` lists
-  `templates`. The example clients do not list it: the frontend has no way to pick a template at upload yet, so a saved
-  template is applied only when `template_id` is sent (for example `curl -F template_id=<id> ...`).
+  `templates`. The upload page then has an optional template picker that sends `template_id`; without the screen a
+  template is applied only when `template_id` is sent directly (for example `curl -F template_id=<id> ...`). The example
+  clients do not list `templates`.
 
 ## Locked PDFs
 
