@@ -140,4 +140,5 @@ def test_download_of_an_unreadable_file(tmp_path):
         r = client.get(f"/jobs/{job.id}/file", headers={"Authorization": "Bearer token-a"})
     assert r.status_code == 500
     assert r.json()["code"] == "file_unreadable" and r.json()["retryable"] is False
-    assert b"original" not in r.content
+    assert set(r.json()) == {"code", "message", "retryable"}
+    assert FILE_KEY not in r.text
