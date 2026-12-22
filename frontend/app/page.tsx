@@ -110,11 +110,11 @@ export default function Landing() {
         <section className="band" aria-labelledby="live">
           <div className="band-head">
             <h2 id="live">Where your files live</h2>
-            <p>Files are kept for 30 days on our server, then deleted. They are not encrypted at rest. <Link className="link" href="/privacy/">Read the privacy notes</Link></p>
+            <p>Files are kept for 30 days on our server, then deleted. Uploaded files are encrypted at rest. Extracted text, file names and search data are not yet encrypted. <Link className="link" href="/privacy/">Read the privacy notes</Link></p>
           </div>
           <div className="facts">
             <div className="card"><p className="big">30 days</p><p>Files and results are kept on our server, then deleted.</p></div>
-            <div className="card"><p className="big">Not encrypted</p><p>Files are not encrypted at rest. Google Drive tokens are.</p></div>
+            <div className="card"><p className="big">Files encrypted</p><p>Extracted data is not yet. Google Drive tokens are.</p></div>
             <div className="card"><p className="big">7-day grace</p><p>Switch history off and your files are deleted after 7 days.</p></div>
             <div className="card"><p className="big mono">LipiParse/</p><p>Or save results to this folder in your own Google Drive.</p></div>
           </div>
