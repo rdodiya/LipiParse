@@ -11,8 +11,10 @@ const page = (title, csp = CSP) =>
   `<!DOCTYPE html><html><head><meta http-equiv="Content-Security-Policy" content="${csp.replaceAll("'", '&#x27;')}"/>` +
   `<title>${title}</title><meta name="description" content="d"/><link rel="canonical" href="https://x.test/"/></head><body>${title}</body></html>`;
 
+const PRIVACY_OK = 'Privacy: kept for 30 days. Uploaded files are encrypted at rest. Extracted text, file names and search data are not yet encrypted.';
+
 let dir;
-const put = (rel, body) => {
+const put =(rel, body) => {
   mkdirSync(dirname(join(dir, rel)), { recursive: true });
   writeFileSync(join(dir, rel), body);
 };
@@ -24,7 +26,7 @@ const site = () => {
   put('workspace/job/index.html', page('Job'));
   put('sitemap.xml', '<urlset><url><loc>https://x.test/privacy/</loc></url></urlset>');
   put('robots.txt', 'Sitemap: https://x.test/sitemap.xml');
-  put('privacy/index.html', page('Privacy: kept for 30 days. Uploaded files are encrypted at rest; extracted data is not yet.'));
+  put('privacy/index.html', page(PRIVACY_OK));
   put('convert/pdf-to-excel/index.html', page('Convert'));
 };
 afterEach(() => dir && rmSync(dir, { recursive: true, force: true }));
@@ -33,6 +35,18 @@ describe('checkOut', () => {
   it('passes a valid site', () => {
     site();
     expect(checkOut(dir)).toEqual([]);
+  });
+
+  it('fails when the privacy page has the footer text but not the body caveat', () => {
+    site();
+    put('privacy/index.html', page('Privacy: kept for 30 days. Uploaded files are encrypted at rest; extracted data is not yet.'));
+    expect(checkOut(dir).join('\n')).toMatch(/Extracted text, file names and search data are not yet encrypted/);
+  });
+
+  it('fails when the privacy page says "not encrypted at rest"', () => {
+    site();
+    put('privacy/index.html', page(`${PRIVACY_OK} Files are not encrypted at rest.`));
+    expect(checkOut(dir).join('\n')).toMatch(/not encrypted at rest/);
   });
 
   it('fails when index.html or 404.html has no CSP meta tag', () => {
