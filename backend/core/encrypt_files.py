@@ -1,37 +1,55 @@
 """Convert files written before encryption (`.gz` or raw) to `.enc` storage. Run once: `python -m core.encrypt_files`.
 
-A source is removed only after its encrypted copy reads back. Re-running is safe: finished files are skipped.
+A source is removed only when its encrypted copy reads back equal to the source. Files that differ or fail are kept,
+reported by path and error type, and the run goes on. Re-running is safe: finished files are skipped.
 """
 import gzip
 import sys
+import zlib
 from pathlib import Path
 
 from .config import file_key_problem, load_config
 from .storage import LocalStorage, StorageError
 
+FAILURES = (ValueError, OSError, EOFError, zlib.error, StorageError)
+
+
+class ConversionError(Exception):
+    """Some sources were kept. `failures` holds (path, error type name); never contents or the key."""
+
+    def __init__(self, failures: list[tuple[str, str]]):
+        super().__init__(f"{len(failures)} file(s) not converted")
+        self.failures = failures
+
 
 def encrypt_files(root: Path, file_key: str) -> int:
-    """Convert every plain file under `root`; return how many sources were handled."""
+    """Convert every plain file under `root`; return how many were converted and removed."""
     storage = LocalStorage(root, file_key)
     sources = [p for p in Path(storage.root).rglob("*")
                if p.is_file() and not p.name.endswith((".enc", ".tmp"))]
-    sources.sort(key=lambda p: not p.name.endswith(".gz"))  # .gz first: a raw file beside its .gz is then just removed
+    sources.sort(key=lambda p: not p.name.endswith(".gz"))  # .gz first: a raw file beside its .gz is then compared to it
+    converted, failures = 0, []
     for src in sources:
         rel = src.relative_to(storage.root).as_posix()
-        if src.name.endswith(".gz"):
-            key, data = rel.removesuffix(".gz"), None
-        else:
-            key, data = rel, src.read_bytes()
-        if storage.file(key).exists():
-            storage.get(key)  # must read back before the source goes
-        else:
-            if data is None:
-                data = gzip.decompress(src.read_bytes())
-            storage.put(key, data)
-            if storage.get(key) != data:
-                raise StorageError(f"read-back of {key} differs; {src.name} kept")
-        src.unlink()
-    return len(sources)
+        try:
+            data = src.read_bytes()
+            key = rel
+            if src.name.endswith(".gz"):
+                key, data = rel.removesuffix(".gz"), gzip.decompress(data)
+            if storage.file(key).exists():
+                if storage.get(key) != data:
+                    raise StorageError("differs from the encrypted copy")
+            else:
+                storage.put(key, data)
+                if storage.get(key) != data:
+                    raise StorageError("read-back differs")
+            src.unlink()
+            converted += 1
+        except FAILURES as e:
+            failures.append((rel, type(e).__name__))
+    if failures:
+        raise ConversionError(failures)
+    return converted
 
 
 def main() -> None:
@@ -44,7 +62,13 @@ def main() -> None:
     root = Path(config.data_dir) / "files"
     if not root.is_dir():
         sys.exit(f"{root} does not exist")
-    count = encrypt_files(root, config.file_key)
+    try:
+        count = encrypt_files(root, config.file_key)
+    except ConversionError as e:
+        for rel, kind in e.failures:
+            print(f"FAILED {rel}: {kind}", file=sys.stderr)
+        print(f"{len(e.failures)} file(s) kept; fix and re-run", file=sys.stderr)
+        sys.exit(1)
     print(f"{root.resolve()}: {count} file(s) converted")
 
 
