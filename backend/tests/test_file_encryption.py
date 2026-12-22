@@ -142,3 +142,42 @@ def test_download_of_an_unreadable_file(tmp_path):
     assert r.json()["code"] == "file_unreadable" and r.json()["retryable"] is False
     assert set(r.json()) == {"code", "message", "retryable"}
     assert FILE_KEY not in r.text
+
+
+def test_put_fsyncs_the_temp_file_before_replace(tmp_path, monkeypatch):
+    import os
+    calls = []
+    real_replace = os.replace
+    monkeypatch.setattr(os, "fsync", lambda fd: calls.append("fsync"))
+    monkeypatch.setattr(os, "replace", lambda a, b: (calls.append("replace"), real_replace(a, b)))
+    LocalStorage(tmp_path, FILE_KEY).put("t/a", b"A")
+    assert calls == ["fsync", "replace"]
+
+
+def test_failed_put_leaves_no_temp_file(tmp_path, monkeypatch):
+    import os
+    def boom(a, b): raise OSError("disk")
+    monkeypatch.setattr(os, "replace", boom)
+    with pytest.raises(OSError): LocalStorage(tmp_path, FILE_KEY).put("t/a", b"A")
+    assert list((tmp_path / "t").iterdir()) == []
+
+
+def test_wrong_key_fails_before_converting_anything(tmp_path, monkeypatch):
+    LocalStorage(tmp_path / "files", OTHER_KEY).put("t/old", b"X")
+    (tmp_path / "files" / "t" / "new").write_bytes(b"N")
+    with pytest.raises(StorageError, match="wrong or replaced key"): encrypt_files(tmp_path / "files", FILE_KEY)
+    assert (tmp_path / "files" / "t" / "new").read_bytes() == b"N" and not (tmp_path / "files" / "t" / "new.enc").exists()
+    monkeypatch.setenv("CORE_ENV", str(tmp_path / "none.env"))
+    monkeypatch.setenv("DATA_DIR", str(tmp_path)); monkeypatch.setenv("FILE_KEY", FILE_KEY)
+    with pytest.raises(SystemExit) as e: main()
+    msg = str(e.value.code)
+    assert "FILE_KEY" in msg and "wrong or replaced key" in msg and FILE_KEY not in msg and OTHER_KEY not in msg
+    assert (tmp_path / "files" / "t" / "new").exists()
+
+
+def test_mixed_tree_with_one_readable_enc_still_converts(tmp_path):
+    LocalStorage(tmp_path, FILE_KEY).put("t/ok", b"OK")
+    LocalStorage(tmp_path, OTHER_KEY).put("t/other", b"X")   # unreadable, but another .enc decrypts
+    (tmp_path / "t" / "new").write_bytes(b"N")
+    assert encrypt_files(tmp_path, FILE_KEY) == 1
+    assert LocalStorage(tmp_path, FILE_KEY).get("t/new") == b"N"

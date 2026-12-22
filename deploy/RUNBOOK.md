@@ -135,6 +135,17 @@ tenant keeps files past that; if unsure, keep it). A key that may have leaked ca
 files are gone or re-encrypted (a re-encrypt pass is not built). Keep the backup copy of the key list in step with
 `core.env`.
 
+**No rollback below this release.** Older code cannot read `.enc` files, and its retention would never delete them
+(it only knows `.gz` and raw names). A decrypt pass is not built, so do not install an older release over converted
+clients.
+
+**Earlier copies stay plaintext.** Backups and disk snapshots taken before the conversion hold the files in the clear,
+and deleting a file does not scrub its disk blocks. Expire or delete those backups and snapshots; only data written
+after the conversion is protected.
+
+**Release order.** Run the installer for every client on the VM before the website changes reach `main`: GitHub Pages
+deploys on every push to `main`, and the site says uploaded files are encrypted.
+
 ### Google Drive (optional, off by default)
 
 Leave it off until the owner has done the Google side (PRD question 20): an OAuth consent screen asking only for

@@ -132,7 +132,8 @@ All file access goes through `storage.Storage` (`put(key, data)`, `get(key)` (`F
 `<client_id>/<job_id>.enc`: the bytes gzipped, then encrypted with AES-256-GCM under the first `FILE_KEY` key, with the
 storage key as associated data (a file moved to another key does not decrypt). `get` tries each listed key. This is
 encryption at rest for documents: it protects a copied or backed-up data folder, not a running server whose
-`core.env` is readable. Keys are checked strictly: `/`-separated segments of letters, digits, `_`, `-` and
+`core.env` is readable. Plaintext limits: a large upload is held in a temporary file in the service's private `/tmp`
+while it is received; temp files of the native OCR code have not been checked. Keys are checked strictly: `/`-separated segments of letters, digits, `_`, `-` and
 inner dots only, at most 128 characters each; `..`, absolute paths, drive letters, backslashes, empty segments, NUL
 and Windows device names are refused (`ValueError`), and the resolved path must stay under the root. `delete` also
 removes older `.gz` and raw files.

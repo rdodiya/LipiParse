@@ -14,7 +14,7 @@ const page = (title, csp = CSP) =>
 const PRIVACY_OK = 'Privacy: kept for 30 days. Uploaded files are encrypted at rest. Extracted text, file names and search data are not yet encrypted.';
 
 let dir;
-const put =(rel, body) => {
+const put = (rel, body) => {
   mkdirSync(dirname(join(dir, rel)), { recursive: true });
   writeFileSync(join(dir, rel), body);
 };

@@ -22,9 +22,21 @@ class ConversionError(Exception):
         self.failures = failures
 
 
+def _readable(storage: LocalStorage, key: str) -> bool:
+    try:
+        storage.get(key)
+        return True
+    except FAILURES:
+        return False
+
+
 def encrypt_files(root: Path, file_key: str) -> int:
     """Convert every plain file under `root`; return how many were converted and removed."""
     storage = LocalStorage(root, file_key)
+    encrypted = [p.relative_to(storage.root).as_posix().removesuffix(".enc")
+                 for p in Path(storage.root).rglob("*.enc") if p.is_file()]
+    if encrypted and not any(_readable(storage, k) for k in encrypted):
+        raise StorageError("FILE_KEY decrypts none of the existing .enc files: wrong or replaced key")
     sources = [p for p in Path(storage.root).rglob("*")
                if p.is_file() and not p.name.endswith((".enc", ".tmp"))]
     sources.sort(key=lambda p: not p.name.endswith(".gz"))  # .gz first: a raw file beside its .gz is then compared to it
@@ -64,6 +76,8 @@ def main() -> None:
         sys.exit(f"{root} does not exist")
     try:
         count = encrypt_files(root, config.file_key)
+    except StorageError as e:  # the key matches no existing .enc: nothing was converted
+        sys.exit(str(e))
     except ConversionError as e:
         for rel, kind in e.failures:
             print(f"FAILED {rel}: {kind}", file=sys.stderr)
