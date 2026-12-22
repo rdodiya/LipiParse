@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Icon from '@/components/Icon';
 import { ApiError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { saveBlob } from '@/lib/download';
@@ -95,12 +96,21 @@ export default function FilePreview({ jobId, fileName, contentType }: { jobId: s
     );
   }
   return (
-    <section className="pane orig" aria-label="Original">
-      <div className="pane-title"><p className="strong">Original</p><p className="muted small">Read only</p></div>
-      <div className="doc" tabIndex={0} aria-busy={viewable && !body && !error}>
-        {page}
+    <section className="card orig" aria-label="Original">
+      <div className="card-header">
+        <div>
+          <p className="card-title">Original</p>
+          <p className="card-description">Read only. Select a row to find its line.</p>
+        </div>
+        <button type="button" className="btn btn-ghost btn-sm btn-icon" title="Download" onClick={download}>
+          <Icon name="download" /><span className="sr-only">Download {fileName}</span>
+        </button>
       </div>
-      <button type="button" className="btn btn-quiet" onClick={download}>Download {fileName}</button>
+      <div className="doc-wrap">
+        <div className="doc" tabIndex={0} aria-busy={viewable && !body && !error}>
+          {page}
+        </div>
+      </div>
     </section>
   );
 }

@@ -5,6 +5,9 @@
 // theme pre-paint script, and a static host cannot issue per-request nonces. Tighten with hashes if the build ever emits them.
 
 const GOOGLE_SIGN_IN = 'https://accounts.google.com/gsi/';
+/** Where Google account photos (the ID token's `picture` claim) are served. lib/auth.tsx shows a photo only from this host.
+ * Ceiling: an account whose photo is on another Google host shows its initial instead. */
+export const GOOGLE_PHOTO_HOST = 'lh3.googleusercontent.com';
 
 /** `dev` adds what `next dev` needs (eval for React's debugging, a websocket for hot reload). The static export never has it. */
 export function buildCsp({ apiOrigin, dev }: { apiOrigin: string; dev: boolean }): string {
@@ -20,7 +23,7 @@ export function buildCsp({ apiOrigin, dev }: { apiOrigin: string; dev: boolean }
     'script-src': ["'self'", "'unsafe-inline'", `${GOOGLE_SIGN_IN}client`, ...(dev ? ["'unsafe-eval'"] : [])],
     'style-src': ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com', `${GOOGLE_SIGN_IN}style`],
     'font-src': ['https://fonts.gstatic.com'],
-    'img-src': ["'self'", 'blob:', 'data:'],
+    'img-src': ["'self'", 'blob:', 'data:', `https://${GOOGLE_PHOTO_HOST}`],
     'connect-src': ["'self'", api, GOOGLE_SIGN_IN, ...(dev ? ['ws://localhost:*'] : [])],
     'frame-src': ['blob:', GOOGLE_SIGN_IN],
     'object-src': ["'none'"],

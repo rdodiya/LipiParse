@@ -43,7 +43,7 @@ export default function TemplatePicker({ partyId, value, onChange }: { partyId: 
         </select>
       </div>
       {failed && (
-        <p className="msg-fail small">
+        <p className="msg-fail">
           <Mark kind="fail" />{failed.error instanceof ApiError ? failed.error.message : 'Templates could not be loaded.'} Carry on without one, or{' '}
           <button type="button" className="link-quiet" onClick={() => results.forEach((r) => void r.refetch())}>try again</button>.
         </p>

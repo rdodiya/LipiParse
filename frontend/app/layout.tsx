@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { ModeSwitch, ThemeSwitch } from '@/components/HeaderControls';
 import PublicOnly from '@/components/PublicOnly';
+import SiteHeader from '@/components/SiteHeader';
 import { API_ORIGIN, buildCsp } from '@/lib/csp';
 import { PUBLIC_NAV } from '@/lib/site';
 import Providers from './providers';
@@ -21,25 +21,24 @@ const FOOT_LINKS = [
   { href: '/privacy/', label: 'Privacy' },
 ];
 
-// Set theme and mode before first paint. Mode follows the system until the user picks one.
+// Light or dark before first paint: the saved choice, else the system's.
 const prePaint = `(function () {
-  var p = new URLSearchParams(location.search), s = {};
-  try { s = { t: localStorage.getItem('lp-theme'), m: localStorage.getItem('lp-mode') }; } catch (e) {}
-  var t = p.get('theme') || s.t || 'green';
-  var m = p.get('mode') || s.m || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
-  document.documentElement.dataset.theme = t; document.documentElement.dataset.mode = m;
+  var p = new URLSearchParams(location.search), m = null;
+  try { m = localStorage.getItem('lp-mode'); } catch (e) {}
+  m = p.get('mode') || m || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  document.documentElement.dataset.mode = m === 'dark' ? 'dark' : 'light';
 })();`;
 
-// Anek Latin, Gujarati and Devanagari share one family. A <link> (not next/font/google)
+// Inter for Latin, Noto Sans for Gujarati and Devanagari. A <link> (not next/font/google)
 // so the build never needs the network; the CSS stack falls back to system-ui offline.
 const fonts =
-  'https://fonts.googleapis.com/css2?family=Anek+Latin:wght@400;500;600&family=Anek+Gujarati:wght@400;500;600&family=Anek+Devanagari:wght@400;500;600&display=swap';
+  'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;650&family=Noto+Sans+Gujarati:wght@400;500;600&family=Noto+Sans+Devanagari:wght@400;500;600&display=swap';
 
 const csp = buildCsp({ apiOrigin: API_ORIGIN, dev: process.env.NODE_ENV !== 'production' });
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    // suppressHydrationWarning: the pre-paint script adds data-theme / data-mode before React hydrates.
+    // suppressHydrationWarning: the pre-paint script adds data-mode before React hydrates.
     <html lang="en" suppressHydrationWarning>
       <head>
         {/* CSP as a meta tag: Pages cannot set headers. 'unsafe-inline' for scripts is a known limit, see lib/csp.ts. */}
@@ -50,40 +49,23 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <script dangerouslySetInnerHTML={{ __html: prePaint }} />
       </head>
       <body>
-        <a className="skip" href="#main">Skip to content</a>
-        <header className="top">
-          <Link className="brand" href="/" aria-label="LipiParse home">
-            <span className="brand-mark" aria-hidden="true" />
-            <span>LipiParse</span>
-          </Link>
+        <Providers>
+          <a className="skip" href="#main">Skip to content</a>
+          <SiteHeader />
+          <main id="main" tabIndex={-1}>{children}</main>
           <PublicOnly>
-            <nav className="pub-nav" aria-label="Product">
-              {PUBLIC_NAV.map((l) => (
-                <Link key={l.href} href={l.href}>{l.label}</Link>
-              ))}
-            </nav>
+            <footer className="foot">
+              <div className="wrap">
+                <nav aria-label="More">
+                  {[...PUBLIC_NAV, ...FOOT_LINKS].map((l) => (
+                    <Link key={l.href} href={l.href}>{l.label}</Link>
+                  ))}
+                </nav>
+                <p>Files are kept for 30 days and are not encrypted at rest.</p>
+              </div>
+            </footer>
           </PublicOnly>
-          <div className="top-right">
-            <ThemeSwitch />
-            <ModeSwitch />
-            <PublicOnly>
-              <Link className="link-quiet" href="/login/">Sign in</Link>
-              <Link className="btn btn-primary" href="/workspace/">Upload a file</Link>
-            </PublicOnly>
-          </div>
-        </header>
-        <main id="main">
-          <Providers>{children}</Providers>
-        </main>
-        <PublicOnly>
-          <footer className="foot">
-            <nav aria-label="More">
-              {[...PUBLIC_NAV, ...FOOT_LINKS].map((l) => (
-                <Link key={l.href} href={l.href}>{l.label}</Link>
-              ))}
-            </nav>
-          </footer>
-        </PublicOnly>
+        </Providers>
       </body>
     </html>
   );

@@ -2,6 +2,8 @@
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useState } from 'react';
+import Avatar from '@/components/Avatar';
+import Icon from '@/components/Icon';
 import Mark from '@/components/Mark';
 import { ApiError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -35,7 +37,7 @@ function DriveNoteView({ note, onRetry, busy }: { note: DriveNote; onRetry: () =
 }
 
 export default function SettingsPage() {
-  const { api } = useAuth();
+  const { api, user } = useAuth();
   const driveOffered = !!useConfig()?.drive;
   const queryClient = useQueryClient();
   const { data: settings, error, refetch } = useQuery<Settings, ApiError>({
@@ -135,12 +137,27 @@ export default function SettingsPage() {
   }
   const setKeep = (keep_history: boolean) => change(() => api.put<Settings>('/me/settings', { keep_history }), 'The history setting was not changed.');
 
+  const head = <div className="page-head"><h1>Settings</h1></div>;
+  const account = user && (
+    <section className="card span-2" aria-labelledby="set-account">
+      <div className="card-header"><h2 className="card-title" id="set-account">Account</h2></div>
+      <div className="card-content row">
+        <Avatar user={user} large />
+        <div style={{ minWidth: 0 }}>
+          <p className="strong" style={{ overflowWrap: 'anywhere' }}>{user.email}</p>
+          <p className="small muted">Signed in with Google. Your photo and email come from your Google account.</p>
+        </div>
+      </div>
+    </section>
+  );
+
   if (error) {
     return (
       <>
-        <h1 className="view-title">Settings</h1>
-        <div className="empty" role="alert">
-          <p><Mark kind="fail" />Settings could not be loaded. {error.message}</p>
+        {head}
+        <div className="card empty" role="alert">
+          <span className="empty-icon"><Mark kind="fail" /></span>
+          <p>Settings could not be loaded. {error.message}</p>
           <button type="button" className="btn" onClick={() => void refetch()}>Try again</button>
         </div>
       </>
@@ -149,95 +166,103 @@ export default function SettingsPage() {
   if (!settings) {
     return (
       <>
-        <h1 className="view-title">Settings</h1>
-        <p className="empty muted">Loading</p>
+        {head}
+        <p className="loading">Loading</p>
       </>
     );
   }
 
+  const folder = <span className="mono">LipiParse/</span>;
   return (
     <>
-      <h1 className="view-title">Settings</h1>
-      <div className="settings-wall">
-        <section className="pane" aria-labelledby="set-history">
-          <h2 id="set-history" className="pane-h">History</h2>
-          <label className="switch">
-            <input
-              type="checkbox"
-              role="switch"
-              checked={settings.keep_history}
-              disabled={busy}
-              onChange={(e) => (e.target.checked ? void setKeep(true) : setAsking(true))}
-            />
-            <span className="switch-ui" aria-hidden="true" />
-            <span>Keep history</span>
-            <span className="switch-state" aria-hidden="true">{settings.keep_history ? 'On' : 'Off'}</span>
-          </label>
-          <p className="muted small" role="status">
-            {settings.keep_history
-              ? 'Files and results are kept 30 days on our server, then deleted. They are not encrypted at rest. You can delete any job at once from History.'
-              : 'History is off. Your files are deleted after 7 days. Switch it back on before then to cancel.'}
-          </p>
-          {asking && (
-            <div className="conflict" role="alertdialog" aria-labelledby={`${warnId}-t`} aria-describedby={`${warnId}-d`}>
-              <p id={`${warnId}-t`} className="strong">Turn history off?</p>
-              <p id={`${warnId}-d`}>
-                Your files, results and search data are kept for 7 days from now, then deleted. After that they cannot be recovered, and turning history on again starts with an empty history. New jobs are deleted by the same 7-day rule. Switch history back on within 7 days to cancel the deletion.
-              </p>
-              <div className="cta-row">
-                <button type="button" className="btn" autoFocus disabled={busy} onClick={() => setAsking(false)}>Keep history on</button>
-                <button type="button" className="btn btn-quiet" disabled={busy} onClick={() => void setKeep(false)}>Turn history off</button>
+      {head}
+      <div className="settings">
+        {account}
+        <section className="card" aria-labelledby="set-history">
+          <div className="card-header"><h2 id="set-history" className="card-title">History</h2></div>
+          <div className="card-content stack">
+            <label className="switch">
+              <input
+                type="checkbox"
+                role="switch"
+                checked={settings.keep_history}
+                disabled={busy}
+                onChange={(e) => (e.target.checked ? void setKeep(true) : setAsking(true))}
+              />
+              <span className="switch-ui" aria-hidden="true" />
+              <span>Keep history</span>
+              <span className="switch-state" aria-hidden="true">{settings.keep_history ? 'On' : 'Off'}</span>
+            </label>
+            <p className="muted small" role="status">
+              {settings.keep_history
+                ? 'Files and results are kept 30 days on our server, then deleted. They are not encrypted at rest. You can delete any job at once from History.'
+                : 'History is off. Your files are deleted after 7 days. Switch it back on before then to cancel.'}
+            </p>
+            {asking && (
+              <div className="alert alert-destructive" role="alertdialog" aria-labelledby={`${warnId}-t`} aria-describedby={`${warnId}-d`}>
+                <p id={`${warnId}-t`} className="alert-title">Turn history off?</p>
+                <p id={`${warnId}-d`}>
+                  Your files, results and search data are kept for 7 days from now, then deleted. After that they cannot be recovered, and turning history on again starts with an empty history. New jobs are deleted by the same 7-day rule. Switch history back on within 7 days to cancel the deletion.
+                </p>
+                <div className="row">
+                  <button type="button" className="btn btn-primary btn-sm" autoFocus disabled={busy} onClick={() => setAsking(false)}>Keep history on</button>
+                  <button type="button" className="btn btn-destructive btn-sm" disabled={busy} onClick={() => void setKeep(false)}>Turn history off</button>
+                </div>
               </div>
-            </div>
-          )}
+            )}
+          </div>
         </section>
 
-        <section className="pane" aria-labelledby="set-drive">
-          <h2 id="set-drive" className="pane-h">Google Drive</h2>
-          {!driveOffered ? (
-            <p className="muted">Not available on this service yet. When it is, you can save originals and results to a <span className="mono">LipiParse/</span> folder in your own Drive.</p>
-          ) : settings.drive_connected ? (
-            <>
-              {note && <DriveNoteView note={note} onRetry={() => void connect()} busy={busy} />}
-              <p><Mark kind="ok" />Connected. Originals and results are saved to a <span className="mono">LipiParse/</span> folder in your Drive when you export.</p>
-              <p className="muted small">Disconnecting stops saving. What is already in your Drive stays there, and it is yours.</p>
-              <label className="check">
-                <input type="checkbox" checked={wipe} disabled={busy} onChange={(e) => { setWipe(e.target.checked); setWiping(false); }} />
-                <span>Also delete my files from this service</span>
-              </label>
-              {wipe && <p className="muted small">Deletes your jobs stored here: originals, results and search data. Copies already in your Drive are not touched.</p>}
-              <button type="button" className="btn" disabled={busy} onClick={() => (wipe ? setWiping(true) : void disconnect())}>
-                Disconnect Google Drive
-              </button>
-              {wiping && (
-                <div className="conflict" role="alertdialog" aria-labelledby={`${warnId}-dt`}>
-                  <p id={`${warnId}-dt`} className="strong">Delete your files from this service?</p>
-                  <p>Every job you have uploaded here, with its results, is deleted now. It cannot be recovered. Your Google Drive copies stay.</p>
-                  <div className="cta-row">
-                    <button type="button" className="btn" autoFocus disabled={busy} onClick={() => setWiping(false)}>Cancel</button>
-                    <button type="button" className="btn btn-quiet" disabled={busy} onClick={() => void disconnect()}>Disconnect and delete my files</button>
-                  </div>
+        <section className="card" aria-labelledby="set-drive">
+          <div className="card-header"><h2 id="set-drive" className="card-title row"><Icon name="drive" />Google Drive</h2></div>
+          <div className="card-content stack">
+            {!driveOffered ? (
+              <p className="muted">Not available on this service yet. When it is, you can save originals and results to a {folder} folder in your own Drive.</p>
+            ) : settings.drive_connected ? (
+              <>
+                {note && <DriveNoteView note={note} onRetry={() => void connect()} busy={busy} />}
+                <p><Mark kind="ok" />Connected. Originals and results are saved to a {folder} folder in your Drive when you export.</p>
+                <p className="muted small">Disconnecting stops saving. What is already in your Drive stays there, and it is yours.</p>
+                <label className="check">
+                  <input type="checkbox" checked={wipe} disabled={busy} onChange={(e) => { setWipe(e.target.checked); setWiping(false); }} />
+                  <span>Also delete my files from this service</span>
+                </label>
+                {wipe && <p className="muted small">Deletes your jobs stored here: originals, results and search data. Copies already in your Drive are not touched.</p>}
+                <div>
+                  <button type="button" className="btn" disabled={busy} onClick={() => (wipe ? setWiping(true) : void disconnect())}>
+                    Disconnect Google Drive
+                  </button>
                 </div>
-              )}
-            </>
-          ) : (
-            <>
-              {note && <DriveNoteView note={note} onRetry={() => void connect()} busy={busy} />}
-              {settings.drive_reconnect_needed ? (
-                <>
-                  <p role="status"><Mark kind="fail" />Google Drive stopped working, so new files are not being saved. Reconnect to start saving again. Files already in your Drive are not affected.</p>
-                  <button type="button" className="btn" disabled={busy} onClick={() => void connect()}>Reconnect Drive</button>
-                </>
-              ) : (
-                <>
-                  <p className="muted">Not connected. Connect it to save originals and results to a <span className="mono">LipiParse/</span> folder in your own Drive. LipiParse can only see the files it creates there.</p>
-                  <button type="button" className="btn" disabled={busy} onClick={() => void connect()}>Connect Google Drive</button>
-                </>
-              )}
-            </>
-          )}
+                {wiping && (
+                  <div className="alert alert-destructive" role="alertdialog" aria-labelledby={`${warnId}-dt`}>
+                    <p id={`${warnId}-dt`} className="alert-title">Delete your files from this service?</p>
+                    <p>Every job you have uploaded here, with its results, is deleted now. It cannot be recovered. Your Google Drive copies stay.</p>
+                    <div className="row">
+                      <button type="button" className="btn btn-primary btn-sm" autoFocus disabled={busy} onClick={() => setWiping(false)}>Cancel</button>
+                      <button type="button" className="btn btn-destructive btn-sm" disabled={busy} onClick={() => void disconnect()}>Disconnect and delete my files</button>
+                    </div>
+                  </div>
+                )}
+              </>
+            ) : (
+              <>
+                {note && <DriveNoteView note={note} onRetry={() => void connect()} busy={busy} />}
+                {settings.drive_reconnect_needed ? (
+                  <>
+                    <p role="status"><Mark kind="fail" />Google Drive stopped working, so new files are not being saved. Reconnect to start saving again. Files already in your Drive are not affected.</p>
+                    <div><button type="button" className="btn btn-primary" disabled={busy} onClick={() => void connect()}>Reconnect Drive</button></div>
+                  </>
+                ) : (
+                  <>
+                    <p className="muted">Not connected. Connect it to save originals and results to a {folder} folder in your own Drive. LipiParse can only see the files it creates there.</p>
+                    <div><button type="button" className="btn btn-primary" disabled={busy} onClick={() => void connect()}><Icon name="drive" />Connect Google Drive</button></div>
+                  </>
+                )}
+              </>
+            )}
+          </div>
         </section>
-        {failure && <p className="msg-fail" role="alert"><Mark kind="fail" />{failure}</p>}
+        {failure && <p className="msg-fail span-2" role="alert"><Mark kind="fail" />{failure}</p>}
       </div>
     </>
   );

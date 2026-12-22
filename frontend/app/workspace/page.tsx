@@ -19,27 +19,42 @@ export default function Workspace() {
 
   return (
     <>
-      <h1 className="view-title">Upload</h1>
-      <div className="up-wall">
-        <div className="pick-row">
-          <PartyPicker value={partyId} onChange={(id) => { setPartyId(id); setTemplateId(''); }} />
-          <TemplatePicker partyId={partyId} value={templateId} onChange={setTemplateId} />
+      <div className="page-head">
+        <div>
+          <h1>Upload</h1>
+          <p>One file at a time. PDF, JPG, PNG or TIFF{limits ? `, up to ${limits.maxFileMb} MB and ${limits.maxPages} pages` : ''}.</p>
         </div>
-        {limits && (
-          <UploadBox
-            limits={limits}
-            partyId={partyId || undefined}
-            templateId={templateId || undefined}
-            onStarted={(job) => {
-              setJobId(job.id);
-              setCurrentJob(job.id);
-              void queryClient.invalidateQueries({ queryKey: ['jobs'] });
-            }}
-          />
-        )}
-        {jobId && <JobStatus key={jobId} jobId={jobId} />}
       </div>
-      <h2 className="sub">Recent jobs</h2>
+      <div className="up-grid">
+        <section className="card pick" aria-labelledby="pick-h">
+          <div className="card-header">
+            <div>
+              <h2 className="card-title" id="pick-h">Job details</h2>
+              <p className="card-description">Both are optional.</p>
+            </div>
+          </div>
+          <div className="card-content stack">
+            <PartyPicker value={partyId} onChange={(id) => { setPartyId(id); setTemplateId(''); }} />
+            <TemplatePicker partyId={partyId} value={templateId} onChange={setTemplateId} />
+          </div>
+        </section>
+        <div className="up-main">
+          {limits && (
+            <UploadBox
+              limits={limits}
+              partyId={partyId || undefined}
+              templateId={templateId || undefined}
+              onStarted={(job) => {
+                setJobId(job.id);
+                setCurrentJob(job.id);
+                void queryClient.invalidateQueries({ queryKey: ['jobs'] });
+              }}
+            />
+          )}
+          {jobId && <JobStatus key={jobId} jobId={jobId} />}
+        </div>
+      </div>
+      <h2 className="section-title">Recent jobs</h2>
       <RecentJobs />
     </>
   );

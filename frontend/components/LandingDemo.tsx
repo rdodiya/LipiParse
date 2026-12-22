@@ -34,75 +34,80 @@ export default function LandingDemo() {
   const failing = new Set(runChecks(rows).filter((c) => !c.ok && c.row !== undefined).map((c) => c.row));
 
   return (
-    <div className="sample pane" aria-label="Live sample">
-      <div className="sample-head">
-        <p className="strong">Sample bank statement</p>
-        <p className="muted small">
-          Sample data. Row 7 is misread, then corrected.{' '}
-          <button
-            type="button"
-            className="link-quiet"
-            onClick={() => {
-              setFixed(false);
-              setRun((n) => n + 1);
-            }}
-          >
-            Replay
-          </button>
-        </p>
+    <div className="card demo" aria-label="Live sample">
+      <div className="demo-bar">
+        <span className="dots" aria-hidden="true"><span /><span /><span /></span>
+        <span className="strong small grow">Sample bank statement</span>
+        <span className="badge badge-outline">Sample data</span>
       </div>
-
-      <div className="doc doc-strip" aria-label="Original line">
-        <div className="doc-line">
-          <span>15 Apr</span>
-          <span>NEFT / Shah Brothers</span>
-          <span className="num">60,000.00</span>
-          <span className="num">{formatMoney(RIGHT)}</span>
+      <div className="demo-body">
+        <div>
+          <p className="small muted demo-label">Original, row 7. Row 7 is misread, then corrected.</p>
+          <div className="doc" aria-label="Original line">
+            <div className="doc-line">
+              <span>15 Apr</span>
+              <span>NEFT / Shah Brothers</span>
+              <span className="doc-gap" />
+              <span className="num">60,000.00</span>
+              <span className="num">{formatMoney(RIGHT)}</span>
+            </div>
+          </div>
         </div>
-        <p className="doc-note small">Original, row 7</p>
+
+        <div className="card table-wrap demo-grid">
+          <table className="grid" aria-label="Sample extracted rows">
+            <thead>
+              <tr>
+                <th className="c-mk"><span className="sr-only">Check</span></th>
+                <th className="c-n">#</th>
+                <th>Date</th>
+                <th>Narration</th>
+                <th className="num">Debit</th>
+                <th className="num">Credit</th>
+                <th className="num">Balance</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r, i) => {
+                const bad = failing.has(i);
+                return (
+                  <tr key={r.date} className={bad ? 'is-fail' : undefined}>
+                    <td className="c-mk"><StateMark ok={!bad} /></td>
+                    <td className="c-n">{FIRST + i}</td>
+                    <td>{r.date}</td>
+                    <td lang={r.lang}>{r.narration}</td>
+                    <td className="num">{formatMoney(r.debit)}</td>
+                    <td className="num">{formatMoney(r.credit)}</td>
+                    <td className={bad ? 'num cell-fail' : 'num'}>{formatMoney(r.balance)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       </div>
 
-      <div className="grid-wrap">
-        <table className="grid" aria-label="Sample extracted rows">
-          <thead>
-            <tr>
-              <th className="c-mk"><span className="sr-only">Check</span></th>
-              <th className="c-n">#</th>
-              <th>Date</th>
-              <th>Narration</th>
-              <th className="num">Debit</th>
-              <th className="num">Credit</th>
-              <th className="num">Balance</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r, i) => {
-              const bad = failing.has(i);
-              return (
-                <tr key={r.date} className={bad ? 'is-fail' : undefined}>
-                  <td className="c-mk"><StateMark ok={!bad} /></td>
-                  <td className="c-n">{FIRST + i}</td>
-                  <td>{r.date}</td>
-                  <td lang={r.lang}>{r.narration}</td>
-                  <td className="num">{formatMoney(r.debit)}</td>
-                  <td className="num">{formatMoney(r.credit)}</td>
-                  <td className={bad ? 'num cell-fail' : 'num'}>{formatMoney(r.balance)}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+      <div className="demo-foot">
+        <p role="status">
+          <span key={String(fixed)} className={`status-line ${fixed ? 'st-ok' : 'st-fail'}`}>
+            {fixed ? (
+              <><Mark kind="ok" />Row 7 now agrees with the original.</>
+            ) : (
+              <><Mark kind="fail" />Row 7: read {formatMoney(WRONG)}. The original says {formatMoney(RIGHT)}.</>
+            )}
+          </span>
+        </p>
+        <button
+          type="button"
+          className="btn btn-ghost btn-sm"
+          onClick={() => {
+            setFixed(false);
+            setRun((n) => n + 1);
+          }}
+        >
+          Replay
+        </button>
       </div>
-
-      <p className="sample-foot" role="status">
-        <span key={String(fixed)} className="status-line">
-          {fixed ? (
-            <><Mark kind="ok" />Row 7 now agrees with the original.</>
-          ) : (
-            <><Mark kind="fail" />Row 7: read {formatMoney(WRONG)}. The original says {formatMoney(RIGHT)}.</>
-          )}
-        </span>
-      </p>
     </div>
   );
 }

@@ -3,10 +3,11 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import { jobHref, statusText } from '@/components/JobStatus';
+import Icon from '@/components/Icon';
+import { jobHref } from '@/components/JobStatus';
 import Mark from '@/components/Mark';
 import PartyPicker, { useParties } from '@/components/PartyPicker';
-import { date } from '@/components/RecentJobs';
+import { date, StatusCell } from '@/components/RecentJobs';
 import { ApiError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { useConfig } from '@/lib/configContext';
@@ -90,59 +91,78 @@ export default function HistoryPage() {
 
   const searching = q.trim() !== '';
 
+
   return (
     <>
-      <h1 className="view-title">History and search</h1>
-      <div className="pane hist-controls">
-        <label className="search">
-          <svg className="i" viewBox="0 0 16 16" aria-hidden="true">
-            <path d="M10.5 10.5L14 14M11.5 7a4.5 4.5 0 11-9 0 4.5 4.5 0 019 0z" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-          <input type="search" aria-label="Search inside your documents" placeholder="Search inside your documents" value={q} onChange={(e) => setQ(e.target.value)} />
-        </label>
+      <div className="page-head">
+        <div>
+          <h1>History and search</h1>
+          <p>Every job from the last 30 days. Search finds words inside your documents, in any script.</p>
+        </div>
+      </div>
+      <div className="card filters mb">
+        <div className="field">
+          <span className="label" aria-hidden="true">Search</span>
+          <label className="search">
+            <Icon name="search" />
+            <input type="search" aria-label="Search inside your documents" placeholder="Search inside your documents, for example ભાડું" value={q} onChange={(e) => setQ(e.target.value)} />
+          </label>
+        </div>
         <PartyPicker value={partyId} onChange={setPartyId} noneLabel="All parties" canCreate={false} />
       </div>
 
-      {actionError && <p className="msg-fail hist-note" role="alert"><Mark kind="fail" />{actionError}</p>}
+      {actionError && <p className="msg-fail mb" role="alert"><Mark kind="fail" />{actionError}</p>}
 
       {searching ? (
-        <section aria-label="Search results">
+        <section className="card" aria-label="Search results">
           {(term !== q.trim() || search.isFetching) && !search.data ? (
-            <p className="empty muted" role="status">Searching</p>
+            <p className="empty" role="status">Searching</p>
           ) : search.error ? (
             <div className="empty" role="alert">
-              <p><Mark kind="fail" />Search could not run. {search.error.message}</p>
+              <span className="empty-icon"><Mark kind="fail" /></span>
+              <p>Search could not run. {search.error.message}</p>
               <button type="button" className="btn" onClick={() => void search.refetch()}>Try again</button>
             </div>
           ) : hits && hits.length === 0 ? (
-            <p className="empty">No document contains &ldquo;{term}&rdquo;. Try another word, or check the spelling and the party you chose.</p>
+            <div className="empty">
+              <span className="empty-icon"><Icon name="search" /></span>
+              <p className="strong">No matches</p>
+              <p>No document contains &ldquo;{term}&rdquo;. Try another word, or check the spelling and the party you chose.</p>
+            </div>
           ) : (
-            <ul className="hits">
-              {hits?.map((h) => (
-                <li key={`${h.job_id}-${h.row}`}>
-                  <Link className="strong" href={jobHref(h.job_id)} lang={lang(h.job_name)}>{h.job_name}</Link>
-                  <span className="muted small"> {partyName(jobParty(h.job_id)) ?? 'No party'}, {h.row === null ? 'Job name' : `row ${h.row + 1}`}</span>
-                  <p lang={lang(h.text)}><Snippet text={h.text} term={term} /></p>
-                </li>
-              ))}
-            </ul>
+            <>
+              {hits && <div className="card-header"><p className="card-description">{hits.length} {hits.length === 1 ? 'match' : 'matches'}</p></div>}
+              <ul className="hits">
+                {hits?.map((h) => (
+                  <li key={`${h.job_id}-${h.row}`}>
+                    <Link className="strong link" href={jobHref(h.job_id)} lang={lang(h.job_name)}>{h.job_name}</Link>
+                    <span className="muted small"> {partyName(jobParty(h.job_id)) ?? 'No party'}, {h.row === null ? 'Job name' : `row ${h.row + 1}`}</span>
+                    <p className="tnum" lang={lang(h.text)}><Snippet text={h.text} term={term} /></p>
+                  </li>
+                ))}
+              </ul>
+            </>
           )}
         </section>
       ) : jobs.error ? (
-        <div className="empty" role="alert">
-          <p><Mark kind="fail" />History could not be loaded. {jobs.error.message}</p>
+        <div className="card empty" role="alert">
+          <span className="empty-icon"><Mark kind="fail" /></span>
+          <p>History could not be loaded. {jobs.error.message}</p>
           <button type="button" className="btn" onClick={() => void jobs.refetch()}>Try again</button>
         </div>
       ) : !jobs.data ? (
-        <p className="empty muted">Loading</p>
+        <p className="loading">Loading</p>
       ) : jobs.data.length === 0 ? (
-        <p className="empty">
-          {partyId ? 'No jobs for this party yet. Choose All parties, or ' : 'No jobs here yet. '}
-          <Link className="strong" href="/workspace/">Upload</Link> a file and it will appear here.
-        </p>
+        <div className="card empty">
+          <span className="empty-icon"><Icon name="history" /></span>
+          <p>
+            {partyId ? 'No jobs for this party yet. Choose All parties, or ' : 'No jobs here yet. '}
+            <Link className="link" href="/workspace/">Upload</Link> a file and it will appear here.
+          </p>
+        </div>
       ) : (
-        <div className="grid-wrap">
-          <table className="plain jobs hist">
+        <div className="card table-wrap">
+          <table className="table hover jobs hist">
             <thead>
               <tr>
                 <th>File</th><th>Party</th><th>Date</th><th>Status</th>
@@ -157,19 +177,15 @@ export default function HistoryPage() {
                   <tr key={j.id}>
                     <td>
                       <Link href={jobHref(j.id)} lang={lang(name)}>{name}</Link>
-                      {j.edited_by_user && <> <span className="rev-pill">Edited by you</span></>}
+                      {j.edited_by_user && <> <span className="badge badge-outline">Edited by you</span></>}
                     </td>
                     <td>{partyName(j.party_id) ?? <span className="muted">No party</span>}</td>
-                    <td>{date(j.created_at)}</td>
-                    <td>
-                      {j.status === 'done' && <Mark kind="ok" />}
-                      {j.status === 'failed' && <Mark kind="fail" />}
-                      {statusText(j.status)}
-                    </td>
+                    <td className="tnum nowrap">{date(j.created_at)}</td>
+                    <td><StatusCell status={j.status} /></td>
                     {drive && (
-                      <td>
+                      <td className="nowrap">
                         {j.drive_status === 'done' && <><Mark kind="ok" />Saved</>}
-                        {j.drive_status === 'pending' && 'Saving'}
+                        {j.drive_status === 'pending' && <><Icon name="clock" className="mk muted" />Saving</>}
                         {j.drive_status === 'failed' && (
                           <>
                             <Mark kind="fail" />Failed to save{' '}
@@ -181,16 +197,16 @@ export default function HistoryPage() {
                     )}
                     <td className="row-acts">
                       {confirming === j.id ? (
-                        <>
+                        <span className="confirm-cell">
                           <span className="small">Delete {name}? This cannot be undone.</span>
-                          <button type="button" className="link-quiet" onClick={() => void remove(j)}>Yes, delete {name}</button>
-                          <button type="button" className="link-quiet" onClick={() => setConfirming(null)}>Keep it</button>
-                        </>
+                          <button type="button" className="btn btn-destructive btn-sm" onClick={() => void remove(j)}>Yes, delete {name}</button>
+                          <button type="button" className="btn btn-ghost btn-sm" autoFocus onClick={() => setConfirming(null)}>Keep it</button>
+                        </span>
                       ) : (
                         <>
-                          <Link href={jobHref(j.id)} aria-label={`Preview ${name}`}>Preview</Link>
-                          <button type="button" className="link-quiet" aria-label={`Download ${name}`} onClick={() => void download(j)}>Download</button>
-                          <button type="button" className="link-quiet" aria-label={`Delete ${name}`} onClick={() => setConfirming(j.id)}>Delete</button>
+                          <Link className="btn btn-ghost btn-sm btn-icon" href={jobHref(j.id)} aria-label={`Preview ${name}`} title="Preview"><Icon name="eye" /></Link>
+                          <button type="button" className="btn btn-ghost btn-sm btn-icon" aria-label={`Download ${name}`} title="Download" onClick={() => void download(j)}><Icon name="download" /></button>
+                          <button type="button" className="btn btn-ghost btn-sm btn-icon" aria-label={`Delete ${name}`} title="Delete" onClick={() => setConfirming(j.id)}><Icon name="trash" /></button>
                         </>
                       )}
                     </td>
