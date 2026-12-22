@@ -164,6 +164,13 @@ def test_dry_run_of_a_filled_bundle_prints_actions_and_touches_nothing(tmp_path)
         assert expected in r.stdout, f"dry run does not mention {expected}"
     enabled = "\n".join(l for l in r.stdout.splitlines() if "systemctl enable" in l)
     assert "lipiparse-module@ocr_liteparse" in enabled and "policy_demo" not in enabled, "only the modules the client uses are enabled"
+    lines = r.stdout.splitlines()
+    convert = next(i for i, l in enumerate(lines) if "core.encrypt_files" in l)
+    restart = next(i for i, l in enumerate(lines) if 'systemctl restart "lipiparse-core@' in l or "systemctl restart lipiparse-core@" in l)
+    stops = [i for i, l in enumerate(lines) if "systemctl stop" in l and "lipiparse-core@acme" in l and "lipiparse-worker@acme" in l]
+    assert stops and stops[0] < convert < restart, "stop core and worker, convert the files, then start the new core"
+    assert "runuser -u lipiparse-acme" in lines[convert], "files must end up owned by the client's service user"
+    assert FILE_KEY not in r.stdout + r.stderr, "the key is never printed"
 
 
 @needs_bash
@@ -178,12 +185,24 @@ def test_dry_run_of_a_filled_bundle_prints_actions_and_touches_nothing(tmp_path)
     ({"TRUSTED_PROXIES": "0.0.0.0"}, "TRUSTED_PROXIES"),
     ({"ALLOWED_EMAIL_DOMAINS": "*"}, "DEMO_CLIENT_IDS"),  # a public demo whose strangers would share one workspace
     ({"ALLOWED_EMAIL_DOMAINS": "*", "DEMO_CLIENT_IDS": "other"}, "DEMO_CLIENT_IDS"),
+    ({"FILE_KEY": "REPLACE_ME"}, "FILE_KEY"),
+    ({"FILE_KEY": "tooshort"}, "FILE_KEY"),
+    ({"FILE_KEY": ""}, "FILE_KEY"),
+    ({"FILE_KEY": FILE_KEY + "," + FILE_KEY[:-2]}, "FILE_KEY"),  # a good key, then a broken one
 ])
 def test_installer_refuses_placeholders_and_unsafe_values_before_doing_anything(tmp_path, override, named):
     r = dry_run(make_bundle(tmp_path, **override))
     assert r.returncode != 0
     assert named in r.stdout + r.stderr
     assert "useradd" not in r.stdout  # validation happens before any action is planned
+    for secret in (v for v in override.values() if v and named == "FILE_KEY"):
+        assert secret not in r.stdout + r.stderr, "a bad FILE_KEY is never echoed"
+
+
+@needs_bash
+def test_installer_accepts_two_keys_for_rotation(tmp_path):
+    r = dry_run(make_bundle(tmp_path, FILE_KEY=FILE_KEY + "," + FILE_KEY))
+    assert r.returncode == 0, r.stdout + r.stderr
 
 
 @needs_bash

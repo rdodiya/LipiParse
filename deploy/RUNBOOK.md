@@ -49,7 +49,7 @@ nano core.env public-config.json modules.yaml service.env
 ```
 
 Set `CORS_ORIGIN=https://<user>.github.io` (origin only: no `/LipiParse`, no trailing slash), `GOOGLE_CLIENT_ID`,
-`ALLOWED_EMAIL_DOMAINS` or `ALLOWED_EMAILS`, `DEFAULT_CLIENT_ID`, `TRUSTED_PROXIES=127.0.0.1`. Google client id: Google
+`ALLOWED_EMAIL_DOMAINS` or `ALLOWED_EMAILS`, `DEFAULT_CLIENT_ID`, `TRUSTED_PROXIES=127.0.0.1`, `FILE_KEY` (below). Google client id: Google
 Cloud console, APIs and Services, Credentials, OAuth client ID, type Web application, authorized JavaScript origin
 `https://<user>.github.io`. Put the same id in `public-config.json`. Meaning of every setting: `clients/example-client/README.md`.
 
@@ -63,6 +63,65 @@ Set `trial` in its `public-config.json` (`{"scans": 2, "pages": 3}` for `policy_
 real limits; without it the frontend makes no trial claim. The demo export carries a watermark and only the first
 `DEMO_EXPORT_MAX_ROWS` rows (default 20, a placeholder until the PRD sets the number; set it in the `policy_demo`
 module's environment).
+
+### File encryption key (required: `FILE_KEY`)
+
+Every stored file (the original upload and its converted copies) is gzipped, then encrypted with AES-256-GCM under
+`FILE_KEY`. The installer refuses a bundle without a valid key, and the core and the worker refuse to start without one.
+The key is a secret: it lives in `core.env` only (never in the repository), and the installer never prints it, even when
+it is wrong (the message names only the variable).
+
+**Generate** one key per client, on the VM:
+
+```
+python3 -c "import base64,os;print(base64.urlsafe_b64encode(os.urandom(32)).decode())"
+```
+
+Paste it as `FILE_KEY=<key>` in the bundle's `core.env` (44 characters, ending in `=`).
+
+**Back it up, apart from the file backups.** Lost key means lost files: there is no recovery, because the key is not
+derived from anything. Keep a copy in a password manager or vault that is not part of the backups of
+`/var/lib/lipiparse` and `/etc/lipiparse`; a backup that holds both the files and the key protects nothing. Do not
+paste it into tickets or chat.
+
+**Install and conversion.** Each installer run ends its file step by (1) stopping this client's core and worker,
+(2) running `python -m core.encrypt_files` as the client's service user `lipiparse-<id>` (so every file stays owned
+by that user; that user reads `core.env` through its group, mode 640 `root:lipiparse-<id>`, and the code, which is
+world-readable), and (3) only then restarting the core and worker. It converts files written before encryption (`.gz`
+or raw) to `.enc`, and removes a source only after the encrypted copy reads back equal to it. The core is down for
+that time (seconds on a small data folder; longer with many files). On a first install there are no files: nothing is
+converted.
+
+**If the conversion fails** the installer prints a `FAILED <path>: <ErrorType>` line for each file it could not convert
+and exits non-zero. What is left behind, on purpose:
+
+- The new code is already installed in `/opt/lipiparse/backend`, and the config and data folders are in place.
+- This client's core and worker are **stopped**, and are not restarted by this run. Do not start them by hand: files
+  that are not converted are not served (the job looks missing). Other clients' services are untouched; the modules
+  were not restarted by this run.
+- The failing files are still where they were: nothing is deleted unless its encrypted copy was verified.
+- A previously enabled retention timer keeps its schedule (it runs the new code with the same `FILE_KEY`).
+
+To resolve, look at the file named, by its `<ErrorType>`: `StorageError` means an encrypted copy already exists and
+differs from the source (decide which one is right, delete the other); `OSError` is usually permissions or a full disk
+(`ls -l`, `df -h`); `BadGzipFile`, `EOFError` or `zlib.error` means the source is corrupt (restore it from backup, or
+remove it if it is not needed). Then run the same installer command again: it is safe to repeat, finished files are
+skipped, and when every file converts it starts the services as usual. You can also run only the conversion:
+`sudo runuser -u lipiparse-<id> -- env CORE_ENV=/etc/lipiparse/<id>/core.env DATA_DIR=/var/lib/lipiparse/<id> sh -c 'cd /opt/lipiparse/backend && /opt/lipiparse/venv/bin/python -m core.encrypt_files'`
+(as the service user, never as root, or the files it writes belong to root and the core cannot read them).
+
+**The code is shared by every client on the VM** (`/opt/lipiparse/backend` is replaced by any client's installer run),
+so every client needs its own `FILE_KEY`, and **every client's installer must be run again**. Add `FILE_KEY` to all
+bundles first, dry-run each, then install each one straight away: after the first run, another client's running core
+still works from memory, but its next restart (a crash, a reboot) fails without a key, and its old files are not
+readable until its own installer has converted them.
+
+**Rotation.** Put the new key first: `FILE_KEY=<new>,<old>` (comma, no spaces) and re-run that client's installer. New
+files use the new key; old files still decrypt with the old one. Existing files are not re-encrypted: remove `<old>`
+only after retention has deleted every file written under it (`RETENTION_DAYS` after the rotation, longer if some
+tenant keeps files past that; if unsure, keep it). A key that may have leaked cannot be retired this way until those
+files are gone or re-encrypted (a re-encrypt pass is not built). Keep the backup copy of the key list in step with
+`core.env`.
 
 ### Google Drive (optional, off by default)
 
@@ -91,8 +150,9 @@ It validates the bundle and prints every action. Fix whatever it reports; nothin
 sudo sh deploy/install_client.sh ~/clients/<id>
 ```
 
-Safe to repeat (it is how you deploy an update: `git pull` first). Expect one warning now: the OCR module cannot start
-until step 6. The script ends by printing what it did not do.
+Safe to repeat (it is how you deploy an update: `git pull` first). It also converts stored files to encrypted storage
+(see "File encryption key" in step 3; a failure there stops the install with this client's core and worker stopped).
+Expect one warning now: the OCR module cannot start until step 6. The script ends by printing what it did not do.
 
 ## 6. Seed the OCR traineddata (operator step)
 
@@ -238,7 +298,8 @@ Everything below the unit-test level. Verified locally on Windows only: the regi
 (Python test and `deploy/test_two_clients.sh` under Git Bash), the installer's validation and `--dry-run` output, `bash -n`
 of the installer, config-variable drift, the unit files' required directives and the Caddyfile's required lines (text
 checks), and that the merged-process app passes the registry check. **Not run anywhere:** `install_client.sh` for real
-(users, `/opt`, pip on Linux, `systemctl`), any systemd unit (so `MemoryMax`, `ProtectSystem=strict`, `IPAddressDeny`,
+(users, `/opt`, pip on Linux, `systemctl`, and the file-conversion step: `systemctl stop`, `runuser` as the service user,
+that user's read access to `core.env` and the code), any systemd unit (so `MemoryMax`, `ProtectSystem=strict`, `IPAddressDeny`,
 the `AssertPathExists` and the drop-ins are unchecked syntax-wise and behaviour-wise), the Caddyfile (never passed
 `caddy validate`; the log `filter` syntax and Caddy's default handling of `X-Forwarded-For` are from memory of its docs),
 the apt and Oracle firewall commands, `systemd-run` in step 9, the VM benchmark and every memory and pages-per-hour
