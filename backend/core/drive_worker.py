@@ -18,6 +18,7 @@ from .jobs import ApiError
 from .policy_client import PolicyClient
 from .registry import Registry
 from .routes_export import download_name, render, render_options
+from .storage import StorageError
 from .store import Job, Store
 
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -48,7 +49,10 @@ def upload(store: Store, registry: Registry, client: DriveClient, fernet: MultiF
     except ApiError as e:
         return finish(store, job, "failed", f"export render failed ({e.code})")
     if job.drive_revision is None:  # the original goes up once, with the first result
-        original = store.read_file(job.client_id, job.id)
+        try:
+            original = store.read_file(job.client_id, job.id)
+        except StorageError:
+            return finish(store, job, "failed", "original unreadable")
         if original is None:
             return finish(store, job, "failed", "original missing")
         files.insert(0, (job.name, original, MIME.get(job.name.rsplit(".", 1)[-1].lower(), "application/octet-stream")))
