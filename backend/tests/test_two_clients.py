@@ -167,8 +167,12 @@ def test_dry_run_of_a_filled_bundle_prints_actions_and_touches_nothing(tmp_path)
     lines = r.stdout.splitlines()
     convert = next(i for i, l in enumerate(lines) if "core.encrypt_files" in l)
     restart = next(i for i, l in enumerate(lines) if 'systemctl restart "lipiparse-core@' in l or "systemctl restart lipiparse-core@" in l)
-    stops = [i for i, l in enumerate(lines) if "systemctl stop" in l and "lipiparse-core@acme" in l and "lipiparse-worker@acme" in l]
-    assert stops and stops[0] < convert < restart, "stop core and worker, convert the files, then start the new core"
+    stops = [i for i, l in enumerate(lines) if "systemctl stop" in l and all(u in l for u in (
+        "lipiparse-core@acme", "lipiparse-worker@acme", "lipiparse-retention@acme.timer", "lipiparse-retention@acme.service"))]
+    new_code = next(i for i, l in enumerate(lines) if "backend.new" in l)
+    assert stops and stops[0] < new_code, "the services stop before the code is replaced"
+    assert stops[0] < convert < restart, "stop core, worker and retention, convert the files, then start the new core"
+    assert "env -i" in lines[convert] and "CORE_ENV=/etc/lipiparse/acme/core.env" in lines[convert], "a clean environment: an exported FILE_KEY cannot override core.env"
     assert "runuser -u lipiparse-acme" in lines[convert], "files must end up owned by the client's service user"
     assert FILE_KEY not in r.stdout + r.stderr, "the key is never printed"
 
@@ -197,6 +201,17 @@ def test_installer_refuses_placeholders_and_unsafe_values_before_doing_anything(
     assert "useradd" not in r.stdout  # validation happens before any action is planned
     for secret in (v for v in override.values() if v and named == "FILE_KEY"):
         assert secret not in r.stdout + r.stderr, "a bad FILE_KEY is never echoed"
+
+
+@needs_bash
+@pytest.mark.parametrize("key", [FILE_KEY, FILE_KEY + "," + FILE_KEY, "tooshort" + FILE_KEY[8:] + "x"], ids=["good", "two", "bad"])
+def test_the_key_is_not_in_a_shell_trace(tmp_path, key):
+    """`sh -x` prints every variable and argument it expands: the key must only ever travel through pipes."""
+    r = subprocess.run([BASH, "-x", "deploy/install_client.sh", "--dry-run", make_bundle(tmp_path, FILE_KEY=key).as_posix()],
+                       cwd=REPO, capture_output=True, text=True, timeout=60)
+    assert "FILE_KEY" in r.stderr or r.returncode == 0  # the trace really ran
+    for part in key.split(","):
+        assert part not in r.stdout + r.stderr, "FILE_KEY is in the output of a traced run"
 
 
 @needs_bash
