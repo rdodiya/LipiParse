@@ -85,14 +85,13 @@ if [ -f "$bundle/core.env" ]; then
     printf '%s' "$v" | grep -Eq '^[A-Za-z0-9_-]{1,64}$' || bad "DEFAULT_CLIENT_ID may hold only letters, digits, '-' and '_' (1 to 64)"
     [ "$v" != default ] || bad "DEFAULT_CLIENT_ID must name this client, not 'default'"
   fi
-  # FILE_KEY encrypts every stored file. Never printed, not even when wrong (need() would echo it), so only the name shows.
-  file_key=$(val "$bundle/core.env" FILE_KEY)
-  if [ -z "$file_key" ]; then
+  # FILE_KEY encrypts every stored file. Its value is never printed, even when wrong (need() would echo it), and never
+  # held in a shell variable or an argument: the value only travels through pipes, so `sh -x` cannot trace it.
+  if ! val "$bundle/core.env" FILE_KEY | grep -q .; then
     bad "FILE_KEY is missing or empty in core.env (generate one: deploy/RUNBOOK.md, 'File encryption key')"
   else
-    printf '%s' "$file_key" | grep -Eq '^[A-Za-z0-9_-]{43}=(,[A-Za-z0-9_-]{43}=)*$' || bad "FILE_KEY must be one or more 32-byte urlsafe base64 keys (43 characters and '='), comma separated; the value is not shown (generate one: deploy/RUNBOOK.md)"
+    val "$bundle/core.env" FILE_KEY | grep -Eq '^[A-Za-z0-9_-]{43}=(,[A-Za-z0-9_-]{43}=)*$' || bad "FILE_KEY must be one or more 32-byte urlsafe base64 keys (43 characters and '='), comma separated; the value is not shown (generate one: deploy/RUNBOOK.md)"
   fi
-  file_key=""
   domains=$(val "$bundle/core.env" ALLOWED_EMAIL_DOMAINS)
   emails=$(val "$bundle/core.env" ALLOWED_EMAILS)
   if [ -z "$domains" ] && [ -z "$emails" ]; then
@@ -167,6 +166,15 @@ step "users (unprivileged, no login): lipiparse runs the shared modules, $user r
 ensure_user lipiparse
 ensure_user "$user"
 
+step "stop this client's retention timer, core and worker (before the code changes: a crashing old core must not restart on new code and unconverted files)"
+# Nothing may write or delete files from here until they are converted. The services stay stopped until the final step,
+# so any failure after this point leaves this client DOWN (deploy/RUNBOOK.md, 'File encryption key'). Nothing to stop
+# on a first install: the unit files do not exist yet.
+if [ "$dry" -eq 1 ] || { [ -f "$UNITS/lipiparse-core@.service" ] && [ -f "$UNITS/lipiparse-retention@.timer" ]; }; then
+  run systemctl stop "lipiparse-retention@$client.timer" "lipiparse-retention@$client.service" "lipiparse-core@$client.service" "lipiparse-worker@$client.service" \
+    || die "could not stop the services of '$client'; nothing was changed"
+fi
+
 step "code to $PREFIX/backend (root-owned; replaced as a whole on every run)"
 run install -d -m 755 "$PREFIX"
 run rm -rf "$PREFIX/backend.new"
@@ -240,13 +248,12 @@ for p in $(grep -v '^[[:space:]]*#' "$bundle/modules.yaml" | grep -Eo '127\.0\.0
 done
 run systemctl daemon-reload
 
-step "encrypt stored files: stop this client's core and worker, convert files written before encryption, as $user"
-# Nothing may write files while they are converted. Any failure stops the install here, so the NEW core and worker are
-# never started on a half-converted folder; the services stay stopped until the problem is fixed and this is re-run
-# (deploy/RUNBOOK.md, 'File encryption key'). umask 077 and the service user keep every file private to $user, as in the units.
-run systemctl stop "lipiparse-core@$client.service" "lipiparse-worker@$client.service" || die "could not stop the core and worker of '$client'; nothing was converted"
-run runuser -u "$user" -- env CORE_ENV="$cfg/core.env" DATA_DIR="$VAR/$client" PYTHONDONTWRITEBYTECODE=1 sh -c "umask 077 && cd $PREFIX/backend && $PREFIX/venv/bin/python -m core.encrypt_files" \
-  || die "stored files were not all converted (see FAILED lines above). The core and worker of '$client' are STOPPED and the new code is already installed. Fix or remove the files named, then re-run this script: deploy/RUNBOOK.md, 'File encryption key'"
+step "encrypt stored files: convert files written before encryption, as $user (the services are stopped)"
+# Any failure stops the install here, so the NEW core and worker are never started on a half-converted folder.
+# env -i: a FILE_KEY or DATA_DIR exported in root's shell must not override core.env. umask 077 and the service user
+# keep every file private to $user, as in the units.
+run runuser -u "$user" -- env -i PATH=/usr/local/bin:/usr/bin:/bin CORE_ENV="$cfg/core.env" DATA_DIR="$VAR/$client" PYTHONDONTWRITEBYTECODE=1 sh -c "umask 077 && cd $PREFIX/backend && $PREFIX/venv/bin/python -m core.encrypt_files" \
+  || die "stored files were not all converted (see FAILED lines above). The retention timer, core and worker of '$client' are STOPPED (and still enabled: systemctl disable them until this is fixed) and the new code is already installed. Fix or remove the files named, then re-run this script: deploy/RUNBOOK.md, 'File encryption key'"
 
 step "enable and (re)start: modules first, then this client's core and worker; retention timer daily"
 for m in $used; do

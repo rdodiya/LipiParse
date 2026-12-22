@@ -84,37 +84,49 @@ derived from anything. Keep a copy in a password manager or vault that is not pa
 `/var/lib/lipiparse` and `/etc/lipiparse`; a backup that holds both the files and the key protects nothing. Do not
 paste it into tickets or chat.
 
-**Install and conversion.** Each installer run ends its file step by (1) stopping this client's core and worker,
-(2) running `python -m core.encrypt_files` as the client's service user `lipiparse-<id>` (so every file stays owned
-by that user; that user reads `core.env` through its group, mode 640 `root:lipiparse-<id>`, and the code, which is
-world-readable), and (3) only then restarting the core and worker. It converts files written before encryption (`.gz`
-or raw) to `.enc`, and removes a source only after the encrypted copy reads back equal to it. The core is down for
-that time (seconds on a small data folder; longer with many files). On a first install there are no files: nothing is
-converted.
+**Install and conversion.** Each installer run, after validating the bundle and before it changes anything, stops this
+client's retention timer, core and worker (so a crashing old core cannot restart on the new code and unconverted files,
+and retention cannot delete files mid-conversion). Later it runs `python -m core.encrypt_files` as the client's service
+user `lipiparse-<id>` in a clean environment (`env -i`: a `FILE_KEY` exported in your shell cannot override `core.env`;
+every file stays owned by that user, which reads `core.env` through its group, mode 640 `root:lipiparse-<id>`, and the
+code, which is world-readable), and only then starts the services again. It converts files written before encryption
+(`.gz` or raw) to `.enc`, and removes a source only after the encrypted copy reads back equal to it. The client is down
+for the whole run (seconds on a small data folder; longer with many files or a slow pip install). On a first install
+there is nothing to stop and no files to convert. The retention job needs no `FILE_KEY`: it only deletes.
 
-**If the conversion fails** the installer prints a `FAILED <path>: <ErrorType>` line for each file it could not convert
-and exits non-zero. What is left behind, on purpose:
+**If the install fails after the stop** (the conversion, but also pip, a full disk, or a problem the validation could
+not see), what is left behind is: this client's retention timer, core and worker **stopped**; the new code possibly
+already installed in `/opt/lipiparse/backend`; modules and other clients untouched. The services are still *enabled*,
+so a reboot would start them on unconverted files (which are not served: the jobs look missing). Until it is resolved:
 
-- The new code is already installed in `/opt/lipiparse/backend`, and the config and data folders are in place.
-- This client's core and worker are **stopped**, and are not restarted by this run. Do not start them by hand: files
-  that are not converted are not served (the job looks missing). Other clients' services are untouched; the modules
-  were not restarted by this run.
-- The failing files are still where they were: nothing is deleted unless its encrypted copy was verified.
-- A previously enabled retention timer keeps its schedule (it runs the new code with the same `FILE_KEY`).
+```
+sudo systemctl disable lipiparse-core@<id> lipiparse-worker@<id> lipiparse-retention@<id>.timer
+```
 
-To resolve, look at the file named, by its `<ErrorType>`: `StorageError` means an encrypted copy already exists and
-differs from the source (decide which one is right, delete the other); `OSError` is usually permissions or a full disk
-(`ls -l`, `df -h`); `BadGzipFile`, `EOFError` or `zlib.error` means the source is corrupt (restore it from backup, or
-remove it if it is not needed). Then run the same installer command again: it is safe to repeat, finished files are
-skipped, and when every file converts it starts the services as usual. You can also run only the conversion:
-`sudo runuser -u lipiparse-<id> -- env CORE_ENV=/etc/lipiparse/<id>/core.env DATA_DIR=/var/lib/lipiparse/<id> sh -c 'cd /opt/lipiparse/backend && /opt/lipiparse/venv/bin/python -m core.encrypt_files'`
+The next successful installer run enables and starts them again. A failed conversion prints a
+`FAILED <path>: <ErrorType>` line for each file it could not convert and exits non-zero. The failing files are still
+where they were: nothing is deleted unless its encrypted copy was verified. Resolve each by its `<ErrorType>`:
+
+- `StorageError`, three causes, all kept for you to judge: the file differs from an encrypted copy already beside it
+  (decide which is right, delete the other); an existing `.enc` cannot be decrypted (the `FILE_KEY` in `core.env` is
+  not the one it was written with: put the right key back, in the `new,old` form; a lost key means that file is lost);
+  or the read-back after writing did not match (disk trouble: check `df -h` and the kernel log, then retry; if it
+  repeats, stop and investigate before deleting anything).
+- `ValueError`: the file name is not one LipiParse writes (for example `.DS_Store`, an editor backup, or any stray
+  file in the folder). It is not a stored document: move it out of the files folder or delete it.
+- `OSError`: permissions or a full disk (`ls -l`, `df -h`). Files in the data folder must belong to `lipiparse-<id>`.
+- `BadGzipFile`, `EOFError`, `zlib.error`: the source is corrupt. Restore it from backup, or remove it if not needed.
+
+Then run the same installer command again: it is safe to repeat, finished files are skipped, and when every file
+converts it starts the services. To run only the conversion:
+`sudo runuser -u lipiparse-<id> -- env -i PATH=/usr/bin:/bin CORE_ENV=/etc/lipiparse/<id>/core.env DATA_DIR=/var/lib/lipiparse/<id> sh -c 'umask 077 && cd /opt/lipiparse/backend && /opt/lipiparse/venv/bin/python -m core.encrypt_files'`
 (as the service user, never as root, or the files it writes belong to root and the core cannot read them).
 
 **The code is shared by every client on the VM** (`/opt/lipiparse/backend` is replaced by any client's installer run),
 so every client needs its own `FILE_KEY`, and **every client's installer must be run again**. Add `FILE_KEY` to all
 bundles first, dry-run each, then install each one straight away: after the first run, another client's running core
 still works from memory, but its next restart (a crash, a reboot) fails without a key, and its old files are not
-readable until its own installer has converted them.
+readable until its own installer has converted them. Its retention timer keeps working (it needs no key).
 
 **Rotation.** Put the new key first: `FILE_KEY=<new>,<old>` (comma, no spaces) and re-run that client's installer. New
 files use the new key; old files still decrypt with the old one. Existing files are not re-encrypted: remove `<old>`
@@ -151,7 +163,7 @@ sudo sh deploy/install_client.sh ~/clients/<id>
 ```
 
 Safe to repeat (it is how you deploy an update: `git pull` first). It also converts stored files to encrypted storage
-(see "File encryption key" in step 3; a failure there stops the install with this client's core and worker stopped).
+(see "File encryption key" in step 3). It stops this client's services first; if it fails later they stay stopped.
 Expect one warning now: the OCR module cannot start until step 6. The script ends by printing what it did not do.
 
 ## 6. Seed the OCR traineddata (operator step)
