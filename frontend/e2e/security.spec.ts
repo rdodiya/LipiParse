@@ -25,7 +25,7 @@ test('a file name containing script tags renders as text, not code', async ({ pa
   expect(await page.locator('main img[src="x"], main script').count()).toBe(0);
 });
 
-test('the app calls only the page, the configured API origin and Google', async ({ page }) => {
+test('the app calls only the page, the configured API origin and Google', async ({ page, baseURL }) => {
   const hosts = new Set<string>();
   page.on('request', (r) => {
     if (r.url().startsWith('http')) hosts.add(new URL(r.url()).host);
@@ -38,7 +38,7 @@ test('the app calls only the page, the configured API origin and Google', async 
   await page.getByRole('link', { name: 'History and search' }).click();
   await expect(page.getByRole('link', { name: 'hosts.pdf' }).first()).toBeVisible();
 
-  const allowed = new Set(['localhost:3000', 'localhost:8000', 'fonts.googleapis.com', 'fonts.gstatic.com', 'accounts.google.com']);
+  const allowed = new Set([new URL(baseURL!).host, 'localhost:8000', 'fonts.googleapis.com', 'fonts.gstatic.com', 'accounts.google.com']);
   expect([...hosts].filter((h) => !allowed.has(h))).toEqual([]);
   expect(hosts.has('localhost:8000')).toBe(true);
 });

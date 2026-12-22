@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import Icon from '@/components/Icon';
 import Mark from '@/components/Mark';
 import { useJobPoll, type Job } from '@/lib/useJobPoll';
 
@@ -37,12 +38,17 @@ export default function JobStatus({ jobId }: { jobId: string }) {
       </p>
     );
   } else {
-    body = <p className={job.status === 'queued' ? 'muted' : undefined}>{statusText(job.status)}</p>;
+    body = job.status === 'queued'
+      ? <p className="muted"><Icon name="clock" className="mk" />{statusText(job.status)}</p>
+      : <p>{statusText(job.status)}</p>;
   }
 
   return (
-    <section className="pane job-status" aria-label="Upload status">
-      <p className="strong small">{job?.name ?? ''}</p>
+    <section className="card card-content job-status" aria-label="Upload status">
+      <div className="file-row">
+        <span className="file-ico"><Icon name="file" /></span>
+        <p className="strong small" style={{ overflowWrap: 'anywhere' }}>{job?.name ?? ''}</p>
+      </div>
       <div role="status">{body}</div>
       {/* Honest loop: this only exists while the job is actually running. */}
       {job?.status === 'running' && <div className="sweep" aria-hidden="true" />}

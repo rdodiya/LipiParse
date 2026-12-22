@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en" data-mode="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Current implemented UI: LipiParse</title>
+<style>
+  :root { --bg: #f6f7f6; --fg: #15201a; --muted: #5a665f; --card: #fff; --line: #d9dfdb; --accent: #0f5c3a; --accent-fg: #fff; }
+  :root[data-mode="dark"] { --bg: #0e1411; --fg: #e8eeea; --muted: #9aa8a0; --card: #161e1a; --line: #2a362f; --accent: #7fd6a5; --accent-fg: #0e1411; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; padding: 14px 24px; border-bottom: 1px solid var(--line); background: var(--card); }
+  header h1 { margin: 0; font-size: 1.0625rem; font-weight: 600; }
+  header p { margin: 0; color: var(--muted); font-size: 0.8125rem; flex-basis: 100%; }
+  header a { color: var(--accent); }
+  .right { margin-left: auto; display: flex; align-items: center; gap: 16px; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .seg button { font: inherit; padding: 5px 14px; border: 0; background: transparent; color: var(--fg); cursor: pointer; }
+  .seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg); }
+  .layout { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 24px; padding: 20px 24px 48px; align-items: start; }
+  nav { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow: auto; }
+  nav h2 { margin: 16px 0 4px; font-size: 0.75rem; font-weight: 600; text-transform: none; color: var(--muted); }
+  nav h2:first-child { margin-top: 0; }
+  nav ul { list-style: none; margin: 0; padding: 0; }
+  nav a { display: block; padding: 5px 10px; border-radius: 6px; color: var(--fg); text-decoration: none; font-size: 0.875rem; }
+  nav a:hover { background: var(--line); }
+  nav a[aria-current="true"] { background: var(--accent); color: var(--accent-fg); }
+  figure { margin: 0; }
+  figcaption { margin-bottom: 10px; font-weight: 600; }
+  figcaption span { font-weight: 400; color: var(--muted); font-size: 0.8125rem; margin-left: 8px; }
+  .shot { border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: var(--card); }
+  .shot img { display: block; width: 100%; height: auto; }
+  @media (max-width: 760px) { .layout { grid-template-columns: minmax(0, 1fr); } nav { position: static; max-height: none; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Current implemented UI (screenshots from the mock backend, not clickable)</h1>
+  <div class="right">
+    <span class="seg" role="group" aria-label="Colour mode">
+      <button type="button" id="m-light" aria-pressed="true">Light</button>
+      <button type="button" id="m-dark" aria-pressed="false">Dark</button>
+    </span>
+    <a href="../index.html">Back to the redesign prototype</a>
+  </div>
+  <p>The React app as built today, default green theme, 1440px wide, shown with sample data from its mock core. Pick a screen, then switch light or dark.</p>
+</header>
+<div class="layout">
+  <nav id="list" aria-label="Screens"></nav>
+  <main>
+    <figure>
+      <figcaption id="cap"></figcaption>
+      <div class="shot"><img id="img" src="shots/landing-light.jpg" alt="Landing, light mode, current implementation"></div>
+    </figure>
+  </main>
+</div>
+<script>
+(() => {
+  const SCREENS = [
+    ['Public', [['landing', 'Landing'], ['login', 'Sign in'], ['content-pricing', 'Pricing'], ['content-bank-statements', 'Bank statements'], ['content-how-to', 'How to convert a bank statement'], ['content-convert', 'Convert PDF to Excel'], ['content-privacy', 'Privacy'], ['404', 'Page not found']]],
+    ['Workspace', [['upload', 'Upload'], ['job', 'Job: original, data and checks'], ['history', 'History and search'], ['compare', 'Compare ledgers: result'], ['templates', 'Templates'], ['plans', 'Plans'], ['settings', 'Settings'], ['settings-drive', 'Settings: Google Drive offered']]],
+  ];
+  const $ = (s) => document.querySelector(s);
+  const label = Object.fromEntries(SCREENS.flatMap(([, l]) => l));
+  let mode = 'light', cur = 'landing';
+  try { mode = localStorage.getItem('lp-current-mode') || mode; } catch (e) { /* storage blocked */ }
+  $('#list').innerHTML = SCREENS.map(([g, l]) => `<h2>${g}</h2><ul>${l.map(([id, t]) => `<li><a href="#${id}" data-id="${id}">${t}</a></li>`).join('')}</ul>`).join('');
+  function show() {
+    const id = label[location.hash.slice(1)] ? location.hash.slice(1) : 'landing';
+    cur = id;
+    document.documentElement.dataset.mode = mode;
+    $('#m-light').setAttribute('aria-pressed', String(mode === 'light'));
+    $('#m-dark').setAttribute('aria-pressed', String(mode === 'dark'));
+    document.querySelectorAll('#list a').forEach((a) => a.setAttribute('aria-current', String(a.dataset.id === id)));
+    $('#img').src = `shots/${id}-${mode}.jpg`;
+    $('#img').alt = `${label[id]}, ${mode} mode, current implementation`;
+    $('#cap').innerHTML = `${label[id]}<span>${mode} mode</span>`;
+  }
+  const setMode = (m) => { mode = m; try { localStorage.setItem('lp-current-mode', m); } catch (e) { /* this visit only */ } show(); };
+  $('#m-light').addEventListener('click', () => setMode('light'));
+  $('#m-dark').addEventListener('click', () => setMode('dark'));
+  addEventListener('hashchange', show);
+  show();
+})();
+</script>
+</body>
+</html>

@@ -1,6 +1,7 @@
 'use client';
 
 import { useId, useState, type DragEvent } from 'react';
+import Icon from '@/components/Icon';
 import Mark from '@/components/Mark';
 import PasswordPrompt from '@/components/PasswordPrompt';
 import { PlansLink } from '@/components/RequireScreen';
@@ -103,7 +104,7 @@ export default function UploadBox({
   };
 
   return (
-    <div className="pane drop-pane">
+    <section className="card card-content" aria-label="Choose a file">
       <label
         className="drop"
         data-over={over || undefined}
@@ -111,11 +112,12 @@ export default function UploadBox({
         onDragLeave={() => setOver(false)}
         onDrop={onDrop}
       >
-        <svg className="i i-lg" viewBox="0 0 16 16" aria-hidden="true">
-          <path d="M8 11V2.5M4.5 6L8 2.5 11.5 6M2.5 13.5h11" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
+        <span className="drop-icon"><Icon name="upload" className="i-lg" /></span>
         <span className="drop-title">Drop a PDF or image file here</span>
-        <span className="muted">or choose a file. Up to {limits.maxFileMb} MB and {limits.maxPages} pages.</span>
+        <span className="muted">or <span className="link">choose a file</span>. Up to {limits.maxFileMb} MB and {limits.maxPages} pages.</span>
+        <span className="types-row" aria-hidden="true">
+          {['PDF', 'JPG', 'PNG', 'TIFF'].map((t) => <span key={t} className="badge badge-outline">{t}</span>)}
+        </span>
         <input
           type="file"
           accept={ACCEPT}
@@ -127,9 +129,9 @@ export default function UploadBox({
           }}
         />
       </label>
-      <div id={msgId}>
+      <div id={msgId} className="drop-msg">
         {busy && <p className="muted small" role="status">Uploading</p>}
-        {notice && <p className="msg-fail small" role="alert"><Mark kind="fail" />{notice.text}{notice.trial && <PlansLink />}</p>}
+        {notice && <p className="msg-fail" role="alert"><Mark kind="fail" />{notice.text}{notice.trial && <PlansLink />}</p>}
       </div>
       {locked && (
         <PasswordPrompt
@@ -140,6 +142,6 @@ export default function UploadBox({
           onCancel={() => setLocked(null)}
         />
       )}
-    </div>
+    </section>
   );
 }

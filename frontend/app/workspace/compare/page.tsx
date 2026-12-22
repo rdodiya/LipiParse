@@ -3,6 +3,7 @@
 import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useId, useState } from 'react';
+import Icon from '@/components/Icon';
 import Mark from '@/components/Mark';
 import RequireScreen, { PlansLink } from '@/components/RequireScreen';
 import { ApiError } from '@/lib/api';
@@ -74,22 +75,30 @@ function Compare() {
 
   return (
     <>
-      <h1 className="view-title">Compare ledgers</h1>
-      <p className="lead-note">Choose your ledger and the other party&rsquo;s. Entries are matched by date and amount and sorted into four lists.</p>
+      <div className="page-head">
+        <div>
+          <h1>Compare ledgers</h1>
+          <p>Choose your ledger and the other party&rsquo;s. Entries are matched by date and amount and sorted into four lists.</p>
+        </div>
+      </div>
 
       {jobs.error ? (
-        <div className="empty" role="alert">
-          <p><Mark kind="fail" />Your files could not be loaded. {jobs.error.message}</p>
+        <div className="card empty" role="alert">
+          <span className="empty-icon"><Mark kind="fail" /></span>
+          <p>Your files could not be loaded. {jobs.error.message}</p>
           <button type="button" className="btn" onClick={() => void jobs.refetch()}>Try again</button>
         </div>
       ) : !done ? (
-        <p className="empty muted">Loading</p>
+        <p className="loading">Loading</p>
       ) : done.length < 2 ? (
-        <p className="empty">
-          You need two finished files to compare. <Link className="strong" href="/workspace/">Upload</Link> both ledgers first.
-        </p>
+        <div className="card empty">
+          <span className="empty-icon"><Icon name="compare" /></span>
+          <p>
+            You need two finished files to compare. <Link className="link" href="/workspace/">Upload</Link> both ledgers first.
+          </p>
+        </div>
       ) : (
-        <div className="pane hist-controls">
+        <div className="card cmp-pick">
           <div className="field">
             <label htmlFor={firstId}>Ledger 1</label>
             <select id={firstId} value={first} onChange={(e) => choose(setFirst)(e.target.value)}>{options}</select>
@@ -98,12 +107,12 @@ function Compare() {
             <label htmlFor={secondId}>Ledger 2</label>
             <select id={secondId} value={second} onChange={(e) => choose(setSecond)(e.target.value)}>{options}</select>
           </div>
-          <button type="button" className="btn btn-primary" disabled={!first || !second || same || busy} onClick={() => void run()}>Compare</button>
-          {same && <p className="msg-fail small"><Mark kind="fail" />Choose two different ledgers.</p>}
+          <button type="button" className="btn btn-primary" disabled={!first || !second || same || busy} onClick={() => void run()}><Icon name="compare" />Compare</button>
+          {same && <p className="msg-fail"><Mark kind="fail" />Choose two different ledgers.</p>}
         </div>
       )}
 
-      {busy && <p className="muted" role="status">Comparing</p>}
+      {busy && <p className="loading" role="status">Comparing</p>}
       {error && (
         <p className="msg-fail" role="alert">
           <Mark kind="fail" />{error.message}{error.code === 'trial_exhausted' && <PlansLink />}
@@ -127,22 +136,32 @@ function Result({ result }: { result: Comparison }) {
   return (
     <section className="compare" aria-label="Comparison result">
       {result.period_mismatch && (
-        <p className="warn" role="alert">
-          <strong className="strong">Warning: different periods.</strong> These two ledgers cover different periods, so many entries will appear under only in one ledger. Check that you chose the right two files.
-        </p>
+        <div className="alert alert-warning" role="alert">
+          <p><strong className="alert-title">Warning: different periods.</strong> These two ledgers cover different periods, so many entries will appear under only in one ledger. Check that you chose the right two files.</p>
+        </div>
       )}
+      <div className="tiles">
+        {groups.map((g) => (
+          <div className="card tile" key={g.key} aria-hidden="true">
+            <p className="n">{g.rows.length}</p>
+            <p>{g.mark && <Mark kind={g.mark} />}{g.title}</p>
+          </div>
+        ))}
+      </div>
       {groups.map((g) => {
         const id = `${base}-${g.key}`;
         return (
-          <div className="pane" key={g.key}>
-            <h2 className="pane-h" id={id}>
-              {g.mark && <Mark kind={g.mark} />}{g.title} <span className="muted">({g.rows.length})</span>
-            </h2>
+          <section className="card" key={g.key} aria-labelledby={id}>
+            <div className="card-header">
+              <h2 className="card-title" id={id}>
+                {g.mark && <Mark kind={g.mark} />}{g.title} <span className="muted">({g.rows.length})</span>
+              </h2>
+            </div>
             {g.rows.length === 0 ? (
-              <p className="muted small">None in this group.</p>
+              <p className="card-content small muted">None in this group.</p>
             ) : (
-              <div className="grid-wrap">
-                <table className="plain" aria-labelledby={id}>
+              <div className="table-wrap card-content">
+                <table className="table" aria-labelledby={id}>
                   <thead>
                     <tr>
                       <th>Date</th><th>Narration</th>
@@ -165,7 +184,7 @@ function Result({ result }: { result: Comparison }) {
                 </table>
               </div>
             )}
-          </div>
+          </section>
         );
       })}
     </section>

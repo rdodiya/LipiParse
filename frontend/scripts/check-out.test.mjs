@@ -53,10 +53,20 @@ describe('checkOut', () => {
     expect(checkOut(dir).join('\n')).toMatch(/unsafe-eval/);
   });
 
-  it('fails when config.json holds more than apiBase', () => {
+  it('fails when config.json holds more than apiBase and contactEmail', () => {
     site();
     put('config.json', '{"apiBase":"http://localhost:8000","googleClientId":"x"}');
     expect(checkOut(dir).join('\n')).toMatch(/only apiBase/);
+  });
+
+  it('allows an empty or plain contactEmail, and rejects anything else in it', () => {
+    site();
+    put('config.json', '{"apiBase":"http://localhost:8000","contactEmail":""}');
+    expect(checkOut(dir)).toEqual([]);
+    put('config.json', '{"apiBase":"http://localhost:8000","contactEmail":"hello@example.org"}');
+    expect(checkOut(dir)).toEqual([]);
+    put('config.json', '{"apiBase":"http://localhost:8000","contactEmail":"a@b.org?cc=x@y.org"}');
+    expect(checkOut(dir).join('\n')).toMatch(/contactEmail/);
   });
 
   it.each([

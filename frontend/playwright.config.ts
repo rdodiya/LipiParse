@@ -5,6 +5,8 @@ import { defineConfig } from '@playwright/test';
 // Local browser: Playwright's Chromium is installed with `npx playwright install chromium`; without it, use Edge:
 // `PW_CHANNEL=msedge npm run e2e`.
 const BASE = process.env.NEXT_PUBLIC_BASE_PATH ?? '/LipiParse';
+// The port the built site is served on. PW_PORT moves it when 3000 is taken; the mock core allows CORS from the same origin.
+const PORT = process.env.PW_PORT ?? '3000';
 
 export default defineConfig({
   testDir: 'e2e',
@@ -14,20 +16,20 @@ export default defineConfig({
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
   timeout: 30_000,
   use: {
-    baseURL: `http://localhost:3000${BASE}/`,
+    baseURL: `http://localhost:${PORT}${BASE}/`,
     channel: process.env.PW_CHANNEL || undefined,
     trace: 'retain-on-failure',
   },
-  // The mock only allows CORS from http://localhost:3000, and public/config.json points at http://localhost:8000.
+  // The mock only allows CORS from the site origin, and public/config.json points at http://localhost:8000.
   webServer: [
     {
-      command: 'node mock-core/server.mjs --port 8000 --origin http://localhost:3000',
+      command: `node mock-core/server.mjs --port 8000 --origin http://localhost:${PORT}`,
       url: 'http://localhost:8000/public-config',
       reuseExistingServer: false,
     },
     {
-      command: `node scripts/serve-out.mjs --port 3000 --base ${BASE}`,
-      url: `http://localhost:3000${BASE}/`,
+      command: `node scripts/serve-out.mjs --port ${PORT} --base ${BASE}`,
+      url: `http://localhost:${PORT}${BASE}/`,
       reuseExistingServer: false,
     },
   ],
