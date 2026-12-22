@@ -79,8 +79,15 @@ class LocalStorage:
         nonce = os.urandom(NONCE_LEN)
         blob = MAGIC + nonce + self.keys[0].encrypt(nonce, gzip.compress(data, mtime=0), key.encode())
         tmp = path.with_name(path.name + f".{os.getpid()}.tmp")
-        tmp.write_bytes(blob)
-        os.replace(tmp, path)
+        try:
+            with open(tmp, "wb") as f:
+                f.write(blob)
+                f.flush()
+                os.fsync(f.fileno())  # on disk before the converter deletes its source
+            os.replace(tmp, path)
+        except BaseException:
+            tmp.unlink(missing_ok=True)
+            raise
 
     def get(self, key: str) -> bytes:
         if not self.keys:
