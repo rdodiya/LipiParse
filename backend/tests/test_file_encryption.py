@@ -4,6 +4,7 @@ import pytest
 
 from core.app import create_app
 from core.config import Config
+from core.encrypt_files import encrypt_files, main
 from core.storage import LocalStorage, StorageError
 from tests.keys import FILE_KEY, OTHER_KEY
 
@@ -60,3 +61,28 @@ def test_core_refuses_to_start_without_a_valid_key(tmp_path, key):
     with pytest.raises(ValueError, match="FILE_KEY") as e:
         create_app(Config(data_dir=str(tmp_path), modules_file=str(tmp_path / "none.yaml"), file_key=key))
     assert not key or key not in str(e.value)
+
+
+def test_converts_gzip_and_raw_files_and_can_be_rerun(tmp_path):
+    (tmp_path / "t").mkdir(parents=True)
+    (tmp_path / "t" / "a.gz").write_bytes(gzip.compress(b"A"))
+    (tmp_path / "t" / "a.unlocked.gz").write_bytes(gzip.compress(b"U"))
+    (tmp_path / "t" / "b").write_bytes(b"B")
+    assert encrypt_files(tmp_path, FILE_KEY) == 3
+    s = LocalStorage(tmp_path, FILE_KEY)
+    assert [s.get(k) for k in ("t/a", "t/a.unlocked", "t/b")] == [b"A", b"U", b"B"]
+    assert sorted(p.name for p in (tmp_path / "t").iterdir()) == ["a.enc", "a.unlocked.enc", "b.enc"]
+    assert encrypt_files(tmp_path, FILE_KEY) == 0
+
+
+def test_rerun_after_interruption_keeps_the_encrypted_copy(tmp_path):
+    LocalStorage(tmp_path, FILE_KEY).put("t/a", b"A")
+    (tmp_path / "t" / "a.gz").write_bytes(gzip.compress(b"A"))   # source not yet removed
+    encrypt_files(tmp_path, FILE_KEY)
+    assert LocalStorage(tmp_path, FILE_KEY).get("t/a") == b"A" and not (tmp_path / "t" / "a.gz").exists()
+
+
+def test_command_fails_when_the_data_folder_is_missing(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "nope")); monkeypatch.setenv("FILE_KEY", FILE_KEY)
+    with pytest.raises(SystemExit) as e: main()
+    assert e.value.code
