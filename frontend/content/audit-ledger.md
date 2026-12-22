@@ -1,6 +1,7 @@
 ---
 title: Audit ledger compare
 description: Compare your ledger with the other party's. Entries are matched by date and amount and sorted into four lists. Planned.
+status: Planned
 ---
 
 ## How it will work

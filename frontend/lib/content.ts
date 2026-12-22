@@ -14,6 +14,8 @@ export interface ContentPage {
   body: string;
   /** Optional action under the lead: label and an in-app path. */
   cta?: { label: string; href: string };
+  /** Optional label above the title, for example "Planned". */
+  status?: string;
 }
 
 const files = (dir: string): string[] =>
@@ -26,7 +28,8 @@ export function allPages(dir = DIR): ContentPage[] {
       if (typeof data[key] !== 'string' || !data[key].trim()) throw new Error(`${relative(dir, file)}: front matter needs a "${key}"`);
     }
     const cta = typeof data.cta === 'string' && typeof data.ctaHref === 'string' ? { label: data.cta, href: data.ctaHref } : undefined;
-    return { slug: relative(dir, file).replace(/\.md$/, '').split(sep), title: data.title, description: data.description, body: content, cta };
+    const status = typeof data.status === 'string' ? data.status : undefined;
+    return { slug: relative(dir, file).replace(/\.md$/, '').split(sep), title: data.title, description: data.description, body: content, cta, status };
   });
 }
 

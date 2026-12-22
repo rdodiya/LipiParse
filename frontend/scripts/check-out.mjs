@@ -51,8 +51,14 @@ export function checkOut(out) {
   let apiBase;
   try {
     const config = JSON.parse(read('config.json'));
+    // apiBase, plus the optional contactEmail for the firms enquiry form ('' = not set up). Nothing else: the file is public.
     const keys = Object.keys(config);
-    if (keys.length !== 1 || keys[0] !== 'apiBase') errors.push(`config.json must hold only apiBase, got [${keys}]`);
+    if (!keys.includes('apiBase') || keys.some((k) => k !== 'apiBase' && k !== 'contactEmail')) {
+      errors.push(`config.json must hold only apiBase and an optional contactEmail, got [${keys}]`);
+    }
+    if ('contactEmail' in config && (typeof config.contactEmail !== 'string' || (config.contactEmail !== '' && !/^[A-Za-z0-9._+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$/.test(config.contactEmail)))) {
+      errors.push('config.json contactEmail must be empty or a plain email address');
+    }
     apiBase = config.apiBase;
   } catch (e) {
     errors.push(`config.json unreadable: ${e.message}`);

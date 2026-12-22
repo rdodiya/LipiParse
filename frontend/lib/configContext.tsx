@@ -34,6 +34,6 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
 export function RequireConfig({ children }: { children: ReactNode }) {
   const { config, isError, retry } = useContext(ConfigContext);
   if (isError) return <ServiceDown onRetry={retry} />;
-  if (!config) return <p className="muted" role="status">Loading</p>;
+  if (!config) return <p className="loading" role="status">Loading</p>;
   return <>{children}</>;
 }

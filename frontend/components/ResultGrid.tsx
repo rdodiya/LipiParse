@@ -33,7 +33,7 @@ export default function ResultGrid({ columns, rows, checks = [], baseline, readO
   const shown = rows.map((r, i) => i).filter((i) => !q || columns.some((c) => formatMoney(rows[i][c.field]).toLowerCase().includes(q)));
 
   return (
-    <div className="grid-wrap">
+    <div>
       <table className="grid">
         <thead>
           <tr>
@@ -78,7 +78,7 @@ export default function ResultGrid({ columns, rows, checks = [], baseline, readO
           })}
         </tbody>
       </table>
-      {shown.length === 0 && <p className="empty">No rows match. Try another word, or clear the search.</p>}
+      {shown.length === 0 && <p className="grid-empty">No rows match. Try another word, or clear the search.</p>}
     </div>
   );
 }

@@ -2,6 +2,7 @@
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
+import Icon from '@/components/Icon';
 import Mark from '@/components/Mark';
 import PartyPicker from '@/components/PartyPicker';
 import RequireScreen from '@/components/RequireScreen';
@@ -50,30 +51,37 @@ function Templates() {
     }
   }
 
+
   return (
     <>
-      <h1 className="view-title">Templates</h1>
-      <div className="pane hist-controls">
+      <div className="page-head">
+        <div>
+          <h1>Templates</h1>
+          <p>A template is the column mapping of a result you have corrected. Save one from a finished job, and it is applied to the next file of that party before you review it.</p>
+        </div>
+      </div>
+      <div className="card filters filters-1 mb">
         <PartyPicker value={partyId} onChange={setPartyId} canCreate={false} />
-        <p className="muted small">
-          A template is the column mapping of a result you have corrected. Save one from a finished job, and it is applied to the next file of that party before you review it.
-        </p>
       </div>
 
-      {actionError && <p className="msg-fail hist-note" role="alert"><Mark kind="fail" />{actionError}</p>}
+      {actionError && <p className="msg-fail mb" role="alert"><Mark kind="fail" />{actionError}</p>}
 
       {templates.error ? (
-        <div className="empty" role="alert">
-          <p><Mark kind="fail" />Templates could not be loaded. {templates.error.message}</p>
+        <div className="card empty" role="alert">
+          <span className="empty-icon"><Mark kind="fail" /></span>
+          <p>Templates could not be loaded. {templates.error.message}</p>
           <button type="button" className="btn" onClick={() => void templates.refetch()}>Try again</button>
         </div>
       ) : !list ? (
-        <p className="empty muted">Loading</p>
+        <p className="loading">Loading</p>
       ) : list.length === 0 ? (
-        <p className="empty">No saved templates for this party. Open a finished job and choose Save as template.</p>
+        <div className="card empty">
+          <span className="empty-icon"><Icon name="templates" /></span>
+          <p>No saved templates for this party. Open a finished job and choose Save as template.</p>
+        </div>
       ) : (
-        <div className="grid-wrap">
-          <table className="plain hist">
+        <div className="card table-wrap">
+          <table className="table hist">
             <thead>
               <tr><th>Name</th><th>Columns</th><th><span className="sr-only">Actions</span></th></tr>
             </thead>
@@ -81,16 +89,20 @@ function Templates() {
               {list.map((t) => (
                 <tr key={t.id}>
                   <td className="strong">{t.name}</td>
-                  <td>{Object.values(t.mapping).join(', ')}</td>
+                  <td>
+                    <span className="row" style={{ gap: 4 }}>
+                      {Object.values(t.mapping).map((h, i) => <span key={i} className="badge badge-outline">{h}</span>)}
+                    </span>
+                  </td>
                   <td className="row-acts">
                     {confirming === t.id ? (
-                      <>
+                      <span className="confirm-cell">
                         <span className="small">Delete {t.name}? This cannot be undone.</span>
-                        <button type="button" className="link-quiet" onClick={() => void remove(t)}>Yes, delete {t.name}</button>
-                        <button type="button" className="link-quiet" onClick={() => setConfirming(null)}>Keep it</button>
-                      </>
+                        <button type="button" className="btn btn-destructive btn-sm" onClick={() => void remove(t)}>Yes, delete {t.name}</button>
+                        <button type="button" className="btn btn-ghost btn-sm" autoFocus onClick={() => setConfirming(null)}>Keep it</button>
+                      </span>
                     ) : (
-                      <button type="button" className="link-quiet" aria-label={`Delete ${t.name}`} onClick={() => setConfirming(t.id)}>Delete</button>
+                      <button type="button" className="btn btn-ghost btn-sm" aria-label={`Delete ${t.name}`} onClick={() => setConfirming(t.id)}><Icon name="trash" />Delete</button>
                     )}
                   </td>
                 </tr>

@@ -3,8 +3,9 @@
 import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { Suspense, useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useRef, useState, type CSSProperties } from 'react';
 import FilePreview from '@/components/FilePreview';
+import Icon from '@/components/Icon';
 import JobStatus from '@/components/JobStatus';
 import { useScreen } from '@/components/RequireScreen';
 import ResultEditor from '@/components/ResultEditor';
@@ -24,19 +25,24 @@ export default function JobPage() {
   );
 }
 
-const UploadLink = ({ children = 'Upload' }: { children?: string }) => <Link className="strong" href="/workspace/">{children}</Link>;
+const UploadLink = ({ children = 'Upload' }: { children?: string }) => <Link className="link" href="/workspace/">{children}</Link>;
+
+/** A short message in place of the job: no id, not found, could not load. */
+function JobMessage({ title, text, alert }: { title: string; text: string; alert?: boolean }) {
+  return (
+    <div className="card state-page state-card" role={alert ? 'alert' : undefined}>
+      <div className="inner">
+        <h1 className="view-title">{title}</h1>
+        <p>{text}</p>
+        <Link className="btn" href="/workspace/"><Icon name="upload" />Upload</Link>
+      </div>
+    </div>
+  );
+}
 
 function JobFromUrl() {
   const id = useSearchParams().get('id');
-  if (!id) {
-    return (
-      <div className="pane result-msg">
-        <h1 className="view-title">No job selected</h1>
-        <p>Open a job from History, or start a new one.</p>
-        <UploadLink />
-      </div>
-    );
-  }
+  if (!id) return <JobMessage title="No job selected" text="Open a job from History, or start a new one." />;
   return <JobView key={id} id={id} />;
 }
 
@@ -44,21 +50,17 @@ function JobView({ id }: { id: string }) {
   const { job, error } = useJobPoll(id);
 
   if (error && !job) {
-    return (
-      <div className="pane result-msg" role="alert">
-        <h1 className="view-title">{error.status === 404 ? 'This job was not found' : 'This job could not be loaded'}</h1>
-        <p>{error.status === 404 ? 'It may have been deleted, or the link is wrong.' : `${error.message} ${error.retryable ? 'Trying again.' : ''}`}</p>
-        <UploadLink />
-      </div>
-    );
+    return error.status === 404
+      ? <JobMessage alert title="This job was not found" text="It may have been deleted, or the link is wrong." />
+      : <JobMessage alert title="This job could not be loaded" text={`${error.message} ${error.retryable ? 'Trying again.' : ''}`.trim()} />;
   }
   if (job?.status === 'done') return <DoneJob job={job} />;
 
   // Checking, queued, running, or failed: the same status block as the upload page (it shows the server message when failed).
   return (
     <>
-      <h1 className="view-title">{job?.name ?? 'Job'}</h1>
-      <div className="up-wall"><JobStatus jobId={id} /></div>
+      <div className="page-head"><h1>{job?.name ?? 'Job'}</h1></div>
+      <div style={{ maxWidth: 640 }}><JobStatus jobId={id} /></div>
       {job?.status === 'failed' && <p className="job-again"><UploadLink>Upload another file</UploadLink></p>}
     </>
   );
@@ -129,8 +131,8 @@ function DoneJob({ job }: { job: Job }) {
     <div className="export-row">
       <span className="muted small">{editor.dirty ? 'Export saves your edits as a new revision first' : 'Export the latest saved revision'}</span>
       {FORMATS.map(([format, label]) => (
-        <button key={format} type="button" className="btn" disabled={exporting || editor.busy || !editor.result} onClick={() => void exportAs(format)}>
-          <svg className="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5V11M4.5 7.5L8 11l3.5-3.5M2.5 13.5h11" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+        <button key={format} type="button" className={format === 'xlsx' ? 'btn btn-primary btn-sm' : 'btn btn-sm'} disabled={exporting || editor.busy || !editor.result} onClick={() => void exportAs(format)}>
+          <Icon name="download" />
           {label}
         </button>
       ))}
@@ -140,11 +142,11 @@ function DoneJob({ job }: { job: Job }) {
   return (
     <>
       <div className="job-head">
-        <div>
-          <h1 className="view-title">{job.name ?? 'Job'}</h1>
+        <div style={{ minWidth: 0 }}>
+          <h1>{job.name ?? 'Job'}</h1>
           {party && <p className="muted small">Party: {party}</p>}
         </div>
-        <div className="seg" role="group" aria-label="View">
+        <div className="tabs-list" role="group" aria-label="View" style={{ '--n': 2, '--i': mode === 'editor' ? 1 : 0 } as CSSProperties}>
           <button type="button" aria-pressed={mode === 'split'} onClick={() => setMode('split')}>Split view</button>
           <button type="button" aria-pressed={mode === 'editor'} onClick={() => setMode('editor')}>Editor</button>
         </div>

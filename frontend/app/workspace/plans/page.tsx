@@ -33,26 +33,38 @@ function Plans() {
 
   return (
     <>
-      <h1 className="view-title">Plans</h1>
-      <div className="up-wall">
-        <section className="pane" aria-labelledby="trial-h">
-          <h2 className="pane-h" id="trial-h">Free trial</h2>
-          {status.error ? (
-            <p className="msg-fail small"><Mark kind="fail" />Your trial pages could not be loaded. {status.error.message}</p>
-          ) : typeof left === 'number' ? (
-            <p>Trial pages left: <strong className="strong">{count.format(left)}</strong></p>
-          ) : null}
-          <p className="muted small">The trial is capped by pages, not only by time.</p>
+      <div className="page-head"><h1>Plans</h1></div>
+      <div className="plans">
+        <section className="card" aria-labelledby="trial-h">
+          <div className="card-header">
+            <h2 className="card-title" id="trial-h">Free trial</h2>
+            <span className="badge">Current</span>
+          </div>
+          <div className="card-content">
+            {status.error ? (
+              <p className="msg-fail"><Mark kind="fail" />Your trial pages could not be loaded. {status.error.message}</p>
+            ) : typeof left === 'number' ? (
+              <p className="meter muted">Trial pages left <span className="n">{count.format(left)}</span></p>
+            ) : null}
+            <p className="muted small">The trial is capped by pages, not only by time.</p>
+          </div>
         </section>
 
         {packs.length === 0 && !plans?.annual ? (
-          <p className="pane">Plans and prices are not available yet.</p>
+          <section className="card span-2">
+            <div className="card-header">
+              <div>
+                <h2 className="card-title">Plans and prices are not available yet.</h2>
+                <p className="card-description">Buying online is not open yet.</p>
+              </div>
+            </div>
+          </section>
         ) : (
           <>
             {packs.length > 0 && (
-              <section className="pane" aria-labelledby="packs-h">
-                <h2 className="pane-h" id="packs-h">Page packs</h2>
-                <table className="plain" aria-label="Page packs">
+              <section className="card card-content" aria-labelledby="packs-h">
+                <h2 className="card-title" id="packs-h">Page packs</h2>
+                <table className="table" aria-label="Page packs">
                   <thead><tr><th className="num">Pages</th><th className="num">Price</th></tr></thead>
                   <tbody>
                     {packs.map((p) => (
@@ -63,12 +75,12 @@ function Plans() {
               </section>
             )}
             {plans?.annual && (
-              <section className="pane" aria-labelledby="annual-h">
-                <h2 className="pane-h" id="annual-h">Annual plan</h2>
-                <p>{price(plans.annual.price)} a year</p>
+              <section className="card card-content" aria-labelledby="annual-h">
+                <h2 className="card-title" id="annual-h">Annual plan</h2>
+                <p className="meter"><span className="n">{price(plans.annual.price)}</span><span className="muted">a year</span></p>
               </section>
             )}
-            <p className="muted small">Buying online is not open yet.</p>
+            <p className="muted small" style={{ gridColumn: "1 / -1" }}>Buying online is not open yet.</p>
           </>
         )}
       </div>

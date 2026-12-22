@@ -1,6 +1,7 @@
 'use client';
 
 import { useId, useState } from 'react';
+import Icon from '@/components/Icon';
 import Mark from '@/components/Mark';
 
 /**
@@ -34,19 +35,24 @@ export default function PasswordPrompt({
         onSubmit(p);
       }}
     >
-      <p id={`${id}-t`} className="strong">{fileName}</p>
-      <p role={wrong ? 'alert' : 'status'} className={wrong ? 'msg-fail' : 'muted'}>
-        {wrong && <Mark kind="fail" />}
-        {wrong ? 'That password did not open the PDF. Check it and try again.' : 'This PDF is locked. Enter its password.'}
-      </p>
-      <label className="field" htmlFor={`${id}-p`}>
-        PDF password
+      <div className="file-row">
+        <span className="file-ico"><Icon name="lock" /></span>
+        <div>
+          <p id={`${id}-t`} className="strong small" style={{ overflowWrap: 'anywhere' }}>{fileName}</p>
+          <p role={wrong ? 'alert' : 'status'} className={wrong ? 'msg-fail' : 'small muted'}>
+            {wrong && <Mark kind="fail" />}
+            {wrong ? 'That password did not open the PDF. Check it and try again.' : 'This PDF is locked. Enter its password.'}
+          </p>
+        </div>
+      </div>
+      <div className="field">
+        <label htmlFor={`${id}-p`}>PDF password</label>
         <input id={`${id}-p`} type="password" autoComplete="off" autoFocus value={password} onChange={(e) => setPassword(e.target.value)} />
-      </label>
+      </div>
       <p className="muted small">It is used once to open this file and is never saved.</p>
-      <div className="cta-row">
-        <button type="submit" className="btn btn-primary" disabled={!password || busy}>Unlock and upload</button>
-        <button type="button" className="btn btn-quiet" onClick={onCancel}>Cancel</button>
+      <div className="row">
+        <button type="submit" className="btn btn-primary" disabled={!password || busy}><Icon name="lock" />Unlock and upload</button>
+        <button type="button" className="btn btn-ghost" onClick={onCancel}>Cancel</button>
       </div>
     </form>
   );

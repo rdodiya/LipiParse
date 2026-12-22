@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import Icon from '@/components/Icon';
 import Markdown from '@/components/Markdown';
 import { allPages, getPage } from '@/lib/content';
 import { absUrl } from '@/lib/site';
@@ -9,7 +10,15 @@ import { absUrl } from '@/lib/site';
 export const dynamicParams = false;
 export const generateStaticParams = () => allPages().map((p) => ({ slug: p.slug }));
 
-type Props = { params: Promise<{ slug: string[] }> };
+const RELATED = [
+  { href: '/bank-statements/', label: 'Bank statements' },
+  { href: '/how-to/bank-statement-to-excel/', label: 'How to convert a bank statement' },
+  { href: '/convert/pdf-to-excel/', label: 'Convert PDF to Excel' },
+  { href: '/privacy/', label: 'Privacy' },
+  { href: '/#contact', label: 'Contact us (firms)' },
+];
+
+type Props ={ params: Promise<{ slug: string[] }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const page = getPage((await params).slug);
@@ -26,20 +35,34 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function ContentPage({ params }: Props) {
   const page = getPage((await params).slug);
   if (!page) notFound();
+  const here = `/${page.slug.join('/')}/`;
   return (
-    <div className="page-wrap wall">
-      <div className="pane page-head">
+    <div className="wrap content">
+      <header className="content-head">
+        {page.status && <span className={page.status === 'Planned' ? 'badge badge-outline' : 'badge'}>{page.status}</span>}
         <h1>{page.title}</h1>
         <p className="lead">{page.description}</p>
         {page.cta && (
-          <Link className="btn btn-primary" href={page.cta.href}>
+          <Link className="btn btn-primary btn-lg" href={page.cta.href}>
+            {page.cta.href.startsWith('/workspace') && <Icon name="upload" />}
             {page.cta.label}
           </Link>
         )}
-      </div>
-      <article className="pane prose">
+      </header>
+      <article className="card prose">
         <Markdown>{page.body}</Markdown>
       </article>
+      <aside className="card aside" aria-label="Related">
+        <div className="card-header"><p className="card-title">Related</p></div>
+        <div className="card-content">
+          <ul>
+            {RELATED.filter((l) => l.href !== here).map((l) => (
+              <li key={l.href}><Link className="link" href={l.href}>{l.label}</Link></li>
+            ))}
+          </ul>
+        </div>
+        <div className="card-footer"><p className="small muted">Files are kept for 30 days and are not encrypted at rest.</p></div>
+      </aside>
     </div>
   );
 }

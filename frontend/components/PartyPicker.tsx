@@ -2,6 +2,7 @@
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useId, useState, type FormEvent } from 'react';
+import Icon from '@/components/Icon';
 import Mark from '@/components/Mark';
 import { ApiError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -72,13 +73,13 @@ export default function PartyPicker({
         </select>
       </div>
       {error && (
-        <p className="msg-fail small">
+        <p className="msg-fail">
           <Mark kind="fail" />Parties could not be loaded. Carry on without one, or{' '}
           <button type="button" className="link-quiet" onClick={() => void refetch()}>try again</button>.
         </p>
       )}
       {canCreate && !adding && !error && (
-        <button type="button" className="btn btn-quiet" onClick={() => setAdding(true)}>New party</button>
+        <button type="button" className="btn btn-sm" style={{ justifySelf: 'start' }} onClick={() => setAdding(true)}><Icon name="plus" />New party</button>
       )}
       {canCreate && adding && (
         <form className="party-new" onSubmit={(e) => void add(e)}>
@@ -87,8 +88,8 @@ export default function PartyPicker({
             <input id={nameId} type="text" value={name} autoFocus onChange={(e) => setName(e.target.value)} />
           </div>
           <button type="submit" className="btn" disabled={busy}>Add party</button>
-          <button type="button" className="btn btn-quiet" onClick={() => { setAdding(false); setProblem(null); }}>Cancel</button>
-          {problem && <p className="msg-fail small" role="alert"><Mark kind="fail" />{problem}</p>}
+          <button type="button" className="btn btn-ghost" onClick={() => { setAdding(false); setProblem(null); }}>Cancel</button>
+          {problem && <p className="msg-fail" role="alert"><Mark kind="fail" />{problem}</p>}
         </form>
       )}
     </div>

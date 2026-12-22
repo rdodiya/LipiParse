@@ -39,7 +39,7 @@ lib/
   currentJob.ts         remembers the job id for the sidebar's "Current job"
   download.ts           saveBlob(blob, fileName): download a blob fetched with the bearer token
 mock-core/server.mjs    in-memory stand-in for the core API (no dependencies)
-public/config.json      {"apiBase": "..."} only
+public/config.json      {"apiBase": "...", "contactEmail": ""}
 scripts/check-out.mjs   asserts the generated site in out/ (checkOut(dir) is exported; check-out.test.mjs covers it)
 scripts/serve-out.mjs   serves out/ like Pages does (base path, 404.html), for Playwright
 lib/csp.ts              buildCsp, API_ORIGIN: the Content-Security-Policy for the root layout's meta tag
@@ -57,7 +57,7 @@ Run from `frontend/`.
 | `npm run dev` | Next dev server on http://localhost:3000 |
 | `npm run build` | Static export into `out/` |
 | `npm test` | Vitest, all unit and component tests |
-| `npm run check:out` | Fails unless `out/` has `index.html`, `404.html`, `config.json`, `workspace/job/index.html`, `sitemap.xml`, `robots.txt`, `privacy/index.html` (saying "kept for 30 days" and "not encrypted at rest"), a sitemap that lists the privacy page, `convert/*/index.html` with a title, description and canonical, `config.json` holds only `apiBase`, every `.html` has the CSP meta tag (no `unsafe-eval`, and `connect-src` allows the `apiBase` origin), no file contains `client_secret`, a private-key header, `artifactory` or `navaera`, and the scripts `index.html` loads stay under 250 KB gzip |
+| `npm run check:out` | Fails unless `out/` has `index.html`, `404.html`, `config.json`, `workspace/job/index.html`, `sitemap.xml`, `robots.txt`, `privacy/index.html` (saying "kept for 30 days" and "not encrypted at rest"), a sitemap that lists the privacy page, `convert/*/index.html` with a title, description and canonical, `config.json` holds only `apiBase` and an optional `contactEmail` (empty or a plain address), every `.html` has the CSP meta tag (no `unsafe-eval`, and `connect-src` allows the `apiBase` origin), no file contains `client_secret`, a private-key header, `artifactory` or `navaera`, and the scripts `index.html` loads stay under 250 KB gzip |
 | `npm run mock` | Mock core on http://localhost:8000, CORS allowed for http://localhost:3000 |
 | `npm run e2e` | Playwright against the built `out/` and the mock core (see End-to-end tests) |
 
@@ -76,7 +76,8 @@ NEXT_PUBLIC_BASE_PATH=/LipiParse npm run build && npm run check:out
 ## Landing and content pages
 
 - **Landing** (`app/page.tsx`): the prototype home page. `components/LandingDemo.tsx` is the one authored animation on the public pages (DESIGN.md Motion 10): on first view, after 600 ms, sample row 7's balance corrects to 2,13,530.00 and the check clears (cross cross-fades to tick, tint and ring fade, status text changes), with a Replay button. It reuses `runChecks` and `StateMark`, so the result comes from the real check, not a scripted flag. With `prefers-reduced-motion` the first view is the end state, and Replay swaps to the failing state at once and back after 600 ms with no transition. All its figures are labelled sample data.
-- **Header and footer**: Bank statements, Invoices, Audit ledger, Pricing, Sign in and Upload a file. `components/PublicOnly.tsx` hides them inside `/workspace`. Under 1100px the header nav is hidden (DESIGN.md), so the footer repeats the links.
+- **Header and footer** (`components/SiteHeader.tsx`, `app/layout.tsx`): Bank statements, Invoices, Audit ledger, Pricing, Contact, the light/dark toggle, Sign in and Upload a file. In `/workspace` the header shows the user (avatar and email) instead. Under 1024px the nav moves into a menu sheet, and the footer repeats the links.
+- **Contact (firms)**: `components/ContactForm.tsx` at `/#contact`. `lib/contact.ts` validates the enquiry and builds the encoded `mailto:` (`tests/contact.test.ts`). The CSP has `form-action 'self'`, so the form navigates to the `mailto:` instead of posting.
 - **Content pages**: add a markdown file under `content/` and it becomes a page at the same path (`content/how-to/x.md` is `/how-to/x/`), is listed in the sitemap, and gets its title, description, canonical and Open Graph tags from the front matter. `title` and `description` are required. `cta` and `ctaHref` (an in-app path) add a button under the lead. Links to `/...` paths in the body go through `next/link` so the base path is added. Raw HTML is not rendered, so a Gujarati or Hindi snippet that needs `lang` belongs in a component, not in markdown.
 - **Pricing** says plainly that plans and prices are not set yet. Do not add prices, customer numbers or compliance claims until they exist (PRODUCT.md).
 - `next dev` logs "missing param" errors for `/favicon.ico` and similar paths, because the catch-all route has `dynamicParams = false` under `output: 'export'`. The static build is not affected.
@@ -85,7 +86,7 @@ NEXT_PUBLIC_BASE_PATH=/LipiParse npm run build && npm run check:out
 
 The site is built once and works for any client, so settings are read at runtime in two steps (`loadConfig`):
 
-1. `config.json` next to the site (`public/config.json`) holds only `{"apiBase": "<url of the core API>"}`. The file is public. It never holds secrets, keys or client names.
+1. `config.json` next to the site (`public/config.json`) holds `{"apiBase": "<url of the core API>", "contactEmail": ""}`. The file is public. It never holds secrets, keys or client names. `contactEmail` is the address the landing page's firms contact form opens a `mailto:` to; it is read straight from this file (not from the API) so the form works when the API is down. Leave it empty until a real enquiries address exists: the form then says enquiries are not set up yet and cannot be sent.
 2. `GET {apiBase}/public-config` returns everything else: `brand`, `documentTypes`, `limits` (`maxPages`, `maxFileMb`), `screens`, and optionally `googleClientId`, `devLogin`, `plans`.
 
 The two are merged into `AppConfig`. If either request fails the app shows a "Service unreachable" screen with a Retry button in the workspace and on the login page; public pages still render. Upload limits in the browser come from `limits.maxFileMb`: an oversize, empty or unsupported file is refused with a message before anything is sent. The page limit (`maxPages`) is enforced by the server.
@@ -177,10 +178,10 @@ GitHub Pages cannot set response headers, so the Content-Security-Policy is a `<
 | Directive | Allows | Why |
 | --- | --- | --- |
 | `default-src` | `'self'` | everything not listed below |
-| `script-src` | `'self'`, `'unsafe-inline'`, `https://accounts.google.com/gsi/client` | Next's inline bootstrap, the theme pre-paint script, Google sign-in |
+| `script-src` | `'self'`, `'unsafe-inline'`, `https://accounts.google.com/gsi/client` | Next's inline bootstrap, the light/dark pre-paint script, Google sign-in |
 | `style-src` | `'self'`, `'unsafe-inline'`, `https://fonts.googleapis.com`, `https://accounts.google.com/gsi/style` | React `style` attributes, the Google Fonts `<link>`, Google's button |
 | `font-src` | `https://fonts.gstatic.com` | Google Fonts files |
-| `img-src` | `'self'`, `blob:`, `data:` | image preview from an object URL |
+| `img-src` | `'self'`, `blob:`, `data:`, `https://lh3.googleusercontent.com` | image preview from an object URL; the signed-in user's Google profile photo (that one host only, `lib/csp.ts` `GOOGLE_PHOTO_HOST`) |
 | `connect-src` | `'self'`, the API origin, `https://accounts.google.com/gsi/` | `config.json`, the core API, Google sign-in |
 | `frame-src` | `blob:`, `https://accounts.google.com/gsi/` | PDF preview iframe, Google's button |
 | `object-src`, `base-uri`, `form-action` | `'none'`, `'self'`, `'self'` | no plugins, no `<base>` hijack, no off-site form posts |
@@ -196,7 +197,7 @@ GitHub Pages cannot set response headers, so the Content-Security-Policy is a `<
 
 ## End-to-end tests
 
-`e2e/` holds the Playwright specs. They run against the built `out/` (the files that get deployed) served by `scripts/serve-out.mjs` under the same base path as the build, and the mock core on :8000, both started by `playwright.config.ts` (ports 3000 and 8000 must be free; the mock allows CORS only from http://localhost:3000). Specs share one mock core, so they run one at a time and each uses its own file names.
+`e2e/` holds the Playwright specs. They run against the built `out/` (the files that get deployed) served by `scripts/serve-out.mjs` under the same base path as the build, and the mock core on :8000, both started by `playwright.config.ts` (ports 3000 and 8000 must be free, or set `PW_PORT` to serve the site on another port; the mock allows CORS only from the site's origin). Specs share one mock core, so they run one at a time and each uses its own file names.
 
 ```
 env NEXT_PUBLIC_BASE_PATH=/LipiParse npm run build     # same base path as the e2e run (default /LipiParse)

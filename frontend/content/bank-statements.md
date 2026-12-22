@@ -3,6 +3,7 @@ title: Bank statements to checked Excel
 description: Upload a bank statement as a PDF, scan or phone photo. LipiParse reads the rows and checks that every balance equals the previous balance plus credits minus debits.
 cta: Upload a file
 ctaHref: /workspace/
+status: First release
 ---
 
 ## What you give it

@@ -2,6 +2,7 @@
 
 import { useQueryClient } from '@tanstack/react-query';
 import { useId, useState, type FormEvent } from 'react';
+import Icon from '@/components/Icon';
 import Mark from '@/components/Mark';
 import { ApiError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -46,7 +47,7 @@ export default function SaveTemplate({
   }
 
   if (!open) {
-    return <div className="export-row"><button type="button" className="btn btn-quiet" onClick={() => setOpen(true)}>Save as template</button></div>;
+    return <div className="export-row"><button type="button" className="btn btn-sm" onClick={() => setOpen(true)}><Icon name="templates" />Save as template</button></div>;
   }
   return (
     <form className="party-new" onSubmit={(e) => void save(e)}>
@@ -54,10 +55,10 @@ export default function SaveTemplate({
         <label htmlFor={nameId}>Template name</label>
         <input id={nameId} type="text" value={name} autoFocus onChange={(e) => setName(e.target.value)} />
       </div>
-      <button type="submit" className="btn" disabled={busy}>Save template</button>
-      <button type="button" className="btn btn-quiet" onClick={() => { setOpen(false); setProblem(null); }}>Cancel</button>
+      <button type="submit" className="btn btn-primary" disabled={busy}>Save template</button>
+      <button type="button" className="btn btn-ghost" onClick={() => { setOpen(false); setProblem(null); }}>Cancel</button>
       <p className="muted small">It will apply to {partyName ?? 'files with no party'}.</p>
-      {problem && <p className="msg-fail small" role="alert"><Mark kind="fail" />{problem}</p>}
+      {problem && <p className="msg-fail" role="alert"><Mark kind="fail" />{problem}</p>}
     </form>
   );
 }

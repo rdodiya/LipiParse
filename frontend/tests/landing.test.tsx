@@ -1,10 +1,11 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const nav = vi.hoisted(() => ({ path: '/' }));
 vi.mock('next/navigation', () => ({ usePathname: () => nav.path }));
 
 import Landing from '@/app/page';
+import ContactForm from '@/components/ContactForm';
 import LandingDemo from '@/components/LandingDemo';
 import PublicOnly from '@/components/PublicOnly';
 
@@ -90,6 +91,40 @@ describe('landing page', () => {
     expect(text).toContain('kept for 30 days');
     expect(text).toContain('not encrypted at rest');
     expect(text).not.toMatch(/\b(customers|rated|ratings|reviews|testimonials)\b|trusted by/i);
+  });
+});
+
+describe('contact us for firms', () => {
+  const config = (body: object) => vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => body }) as Response));
+
+  it('without a contactEmail the form shows, submit is disabled and it says enquiries are not set up', async () => {
+    vi.useRealTimers();
+    config({ apiBase: 'http://api.test', contactEmail: '' });
+    render(<ContactForm />);
+    expect(await screen.findByText(/Enquiries are not set up yet/)).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Write to us' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByLabelText('Firm name')).toBeTruthy();
+    expect(screen.getByLabelText(/Phone/)).toBeTruthy();
+  });
+
+  it('with a contactEmail, an incomplete form names each problem and focuses the first', async () => {
+    vi.useRealTimers();
+    config({ apiBase: 'http://api.test', contactEmail: 'hello@example.org' });
+    render(<ContactForm />);
+    const send = screen.getByRole('button', { name: 'Write to us' }) as HTMLButtonElement;
+    await waitFor(() => expect(send.disabled).toBe(false));
+    fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Asha' } });
+    fireEvent.click(send);
+    expect(screen.getByText('Enter your firm’s name.')).toBeTruthy();
+    expect(screen.getByLabelText('Firm name').getAttribute('aria-invalid')).toBe('true');
+    expect(document.activeElement).toBe(screen.getByLabelText('Firm name'));
+    expect(screen.queryByText('Enter your name.')).toBeNull();
+  });
+
+  it('the landing page has the contact section at #contact', () => {
+    reducedMotion(false);
+    render(<Landing />);
+    expect(document.getElementById('contact')?.querySelector('form')).toBeTruthy();
   });
 });
 
