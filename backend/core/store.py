@@ -137,10 +137,10 @@ class DriveToken(NamedTuple):
 
 
 class Store:
-    def __init__(self, db_path: str, files_dir: str, storage: Storage | None = None):
+    def __init__(self, db_path: str, files_dir: str, storage: Storage | None = None, file_key: str = ""):
         self.db_path, self.files_dir = db_path, Path(files_dir)
         Path(db_path).parent.mkdir(parents=True, exist_ok=True)
-        self.storage = storage or LocalStorage(files_dir)
+        self.storage = storage or LocalStorage(files_dir, file_key)
         with self._db() as db:
             db.execute("PRAGMA journal_mode=WAL")
             db.executescript(SCHEMA)

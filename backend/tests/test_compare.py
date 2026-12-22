@@ -7,6 +7,7 @@ from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 
 from contracts.stubs import create_stub, serve_in_thread
+from tests.keys import FILE_KEY
 from core.app import create_app
 from core.config import Config
 from core.jobs import ApiError
@@ -56,7 +57,7 @@ def system(tmp_path, compare_url: str | None = "real", policy=None):
         if policy is not None:
             modules += f"  policy: {stack.enter_context(serve_in_thread(policy))}\n"
         (tmp_path / "modules.yaml").write_text(f"modules:\n{modules}pipelines:\n  table: [document.table]\n", encoding="utf-8")
-        config = Config(cors_origin=ORIGIN, data_dir=str(tmp_path / "data"), modules_file=str(tmp_path / "modules.yaml"), tokens=TOKENS, dev_login=True)
+        config = Config(file_key=FILE_KEY, cors_origin=ORIGIN, data_dir=str(tmp_path / "data"), modules_file=str(tmp_path / "modules.yaml"), tokens=TOKENS, dev_login=True)
         with TestClient(create_app(config)) as client:
             yield client, client.app.state.store
 

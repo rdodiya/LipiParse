@@ -1,11 +1,11 @@
 """Task B8: storage adapter, history setting with the 7-day grace, settings routes, full-text search."""
-import gzip
 import sqlite3
 from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
 
+from tests.keys import FILE_KEY
 from core.app import create_app
 from core.config import Config
 from core.results import JobResult
@@ -24,12 +24,12 @@ HIN = "किराया भुगतान"
 
 @pytest.fixture
 def store(tmp_path):
-    return Store(str(tmp_path / "core.db"), str(tmp_path / "files"))
+    return Store(str(tmp_path / "core.db"), str(tmp_path / "files"), file_key=FILE_KEY)
 
 
 @pytest.fixture
 def app(tmp_path):
-    config = Config(cors_origin=ORIGIN, data_dir=str(tmp_path / "data"), modules_file=str(tmp_path / "none.yaml"),
+    config = Config(file_key=FILE_KEY, cors_origin=ORIGIN, data_dir=str(tmp_path / "data"), modules_file=str(tmp_path / "none.yaml"),
                     tokens=TOKENS, dev_login=True)
     return create_app(config)
 
@@ -82,11 +82,11 @@ def history_off(store, tenant, user, at):
 
 def test_stored_file_roundtrip_is_byte_identical(tmp_path, store):
     data = bytes(range(256)) * 300 + "ભાડું".encode()
-    s = LocalStorage(tmp_path / "blobs")
+    s = LocalStorage(tmp_path / "blobs", FILE_KEY)
     s.put("tenant-a/job1", data)
     assert s.get("tenant-a/job1") == data
-    on_disk = (tmp_path / "blobs" / "tenant-a" / "job1.gz").read_bytes()
-    assert on_disk != data and gzip.decompress(on_disk) == data  # compressed at rest
+    on_disk = (tmp_path / "blobs" / "tenant-a" / "job1.enc").read_bytes()
+    assert on_disk != data and data not in on_disk and on_disk[:4] == b"LPE1"  # encrypted at rest
     assert s.list("tenant-a") == ["tenant-a/job1"] and s.list("tenant-b") == []
     s.delete("tenant-a/job1")
     s.delete("tenant-a/job1")  # missing is fine
@@ -94,14 +94,14 @@ def test_stored_file_roundtrip_is_byte_identical(tmp_path, store):
         s.get("tenant-a/job1")
     job = store.create_job("tenant-a", "a@local", "x.pdf", data)
     assert store.read_file("tenant-a", job.id) == data
-    assert store._file("tenant-a", job.id).name.endswith(".gz")
+    assert store._file("tenant-a", job.id).name.endswith(".enc")
 
 
 @pytest.mark.parametrize("key", ["", "../x", "a/../../x", "a/..", "/etc/passwd", "C:/x", "C:x", "a\\b", "..\\x",
                                  "a//b", "a/", "/a", "a/b\x00c", ".", "a/.", ".hidden/x", "a./b", "a/CON",
                                  "a/nul.txt", "a b/c", "a/" + "x" * 200, None, 5])
 def test_storage_rejects_unsafe_keys(tmp_path, key):
-    s = LocalStorage(tmp_path / "blobs")
+    s = LocalStorage(tmp_path / "blobs", FILE_KEY)
     for call in (lambda: s.put(key, b"x"), lambda: s.get(key), lambda: s.delete(key)):
         with pytest.raises(ValueError):
             call()
@@ -109,7 +109,7 @@ def test_storage_rejects_unsafe_keys(tmp_path, key):
 
 
 def test_storage_list_rejects_traversal_prefix(tmp_path):
-    s = LocalStorage(tmp_path / "blobs")
+    s = LocalStorage(tmp_path / "blobs", FILE_KEY)
     (tmp_path / "secret.gz").write_bytes(b"x")
     for prefix in ("..", "../", "a/../..", "/"):
         with pytest.raises(ValueError):
@@ -130,7 +130,8 @@ def test_file_download_is_original_bytes(client):
 
 
 def test_existing_database_and_files_are_migrated(tmp_path):
-    """A B7 database (no settings or search tables) and a raw (not gzipped) file keep working."""
+    """A B7 database (no settings or search tables) and a raw (pre-encryption) file keep working; the file is not served
+    (Task 2 converts it) but retention still deletes it."""
     db_path, files = tmp_path / "core.db", tmp_path / "files"
     with sqlite3.connect(db_path) as db:
         db.executescript("""
@@ -147,14 +148,13 @@ def test_existing_database_and_files_are_migrated(tmp_path):
         """)
     (files / "firm").mkdir(parents=True)
     (files / "firm" / "oldjob").write_bytes(b"RAW-OLD")
-    store = Store(str(db_path), str(files))
-    assert store.read_file("firm", "oldjob") == b"RAW-OLD"
+    store = Store(str(db_path), str(files), file_key=FILE_KEY)
     from core.history import settings_of
     assert settings_of(store, "firm", "u@x") == {"keep_history": True}
     reindex(store, "firm", "oldjob")
     assert [h["job_id"] for h in store.search("firm", "u@x", fts_query("rent"), 10, 0)] == ["oldjob"]
     assert store.delete_job("firm", "oldjob") and not (files / "firm" / "oldjob").exists()
-    Store(str(db_path), str(files))  # opening twice is fine
+    Store(str(db_path), str(files), file_key=FILE_KEY)  # opening twice is fine
 
 
 def test_search_index_uses_fts5_secure_delete(store):

@@ -16,6 +16,7 @@ import yaml
 
 from contracts.stubs import create_stub, serve_in_thread
 from core.registry import load_registry
+from tests.keys import FILE_KEY
 
 REPO = Path(__file__).resolve().parents[2]
 CLIENTS, DEPLOY = REPO / "clients", REPO / "deploy"
@@ -132,6 +133,7 @@ FILLED = {
     "CORS_ORIGIN": "https://firm.github.io",
     "DEFAULT_CLIENT_ID": "acme",
     "ALLOWED_EMAIL_DOMAINS": "firm.test",
+    "FILE_KEY": FILE_KEY,
 }
 
 

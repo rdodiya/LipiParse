@@ -4,6 +4,7 @@ import unicodedata
 import pytest
 from fastapi.testclient import TestClient
 
+from tests.keys import FILE_KEY
 from core.app import create_app
 from core.config import Config
 
@@ -16,7 +17,7 @@ GUJARATI = "શાહ એન્ડ કંપની"
 
 @pytest.fixture
 def client(tmp_path):
-    config = Config(data_dir=str(tmp_path / "data"), modules_file=str(tmp_path / "none.yaml"), tokens=TOKENS, dev_login=True)
+    config = Config(file_key=FILE_KEY, data_dir=str(tmp_path / "data"), modules_file=str(tmp_path / "none.yaml"), tokens=TOKENS, dev_login=True)
     with TestClient(create_app(config)) as c:
         yield c
 

@@ -6,6 +6,7 @@ from pathlib import Path
 
 from cryptography.fernet import Fernet
 
+from .storage import parse_keys
 from .store import SAFE_ID  # client ids name tenant folders
 
 # Dev login: token -> (client_id, user). Accepted only when DEV_LOGIN is on (never in production).
@@ -43,6 +44,7 @@ class Config:
     drive_client_secret: str = field(default="", repr=False)
     drive_redirect_uri: str = ""
     drive_token_key: str = field(default="", repr=False)  # Fernet key(s), comma separated: the first encrypts
+    file_key: str = field(default="", repr=False)  # AES-256 key(s) for stored files, comma separated: the first encrypts
 
 
 def drive_problem(config: Config) -> str | None:
@@ -56,6 +58,15 @@ def drive_problem(config: Config) -> str | None:
         [Fernet(k.strip()) for k in config.drive_token_key.split(",")]
     except (ValueError, TypeError):
         return "DRIVE_TOKEN_KEY is not a valid Fernet key (see core/README.md, Google Drive, to generate one)"
+    return None
+
+
+def file_key_problem(config: Config) -> str | None:
+    """Why stored files cannot be encrypted as configured, or None. Never quotes the key."""
+    try:
+        parse_keys(config.file_key)
+    except ValueError as e:
+        return str(e) if config.file_key.strip() else "FILE_KEY is not set"
     return None
 
 
@@ -99,6 +110,7 @@ def load_config(env_file: str = "core.env") -> Config:
     config.drive_client_secret = env.get("DRIVE_CLIENT_SECRET", "").strip()
     config.drive_redirect_uri = env.get("DRIVE_REDIRECT_URI", "").strip()
     config.drive_token_key = env.get("DRIVE_TOKEN_KEY", "").strip()
+    config.file_key = env.get("FILE_KEY", "").strip()
     if problem := drive_problem(config):
         raise ValueError(problem)
     if not SAFE_ID.match(config.default_client_id):
