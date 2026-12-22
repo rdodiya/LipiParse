@@ -4,7 +4,7 @@ import pytest
 
 from core.app import create_app
 from core.config import Config
-from core.encrypt_files import encrypt_files, main
+from core.encrypt_files import ConversionError, encrypt_files, main
 from core.storage import LocalStorage, StorageError
 from tests.keys import FILE_KEY, OTHER_KEY
 
@@ -80,6 +80,46 @@ def test_rerun_after_interruption_keeps_the_encrypted_copy(tmp_path):
     (tmp_path / "t" / "a.gz").write_bytes(gzip.compress(b"A"))   # source not yet removed
     encrypt_files(tmp_path, FILE_KEY)
     assert LocalStorage(tmp_path, FILE_KEY).get("t/a") == b"A" and not (tmp_path / "t" / "a.gz").exists()
+
+
+def test_stale_encrypted_copy_keeps_the_source_and_reports(tmp_path):
+    LocalStorage(tmp_path, FILE_KEY).put("t/a", b"NEW")
+    (tmp_path / "t" / "a.gz").write_bytes(gzip.compress(b"OLD"))
+    with pytest.raises(ConversionError) as e: encrypt_files(tmp_path, FILE_KEY)
+    assert e.value.failures == [("t/a.gz", "StorageError")]
+    assert (tmp_path / "t" / "a.gz").exists() and LocalStorage(tmp_path, FILE_KEY).get("t/a") == b"NEW"
+
+
+def test_raw_file_differing_from_its_gz_is_kept(tmp_path):
+    (tmp_path / "t").mkdir(parents=True)
+    (tmp_path / "t" / "a.gz").write_bytes(gzip.compress(b"A"))
+    (tmp_path / "t" / "a").write_bytes(b"B")
+    with pytest.raises(ConversionError) as e: encrypt_files(tmp_path, FILE_KEY)
+    assert e.value.failures == [("t/a", "StorageError")]
+    assert (tmp_path / "t" / "a").read_bytes() == b"B" and LocalStorage(tmp_path, FILE_KEY).get("t/a") == b"A"
+
+
+def test_one_bad_file_does_not_stop_the_rest(tmp_path):
+    (tmp_path / "t").mkdir(parents=True)
+    (tmp_path / "t" / "bad.gz").write_bytes(gzip.compress(b"hello")[:-5])   # truncated
+    (tmp_path / "t" / "bad name").write_bytes(b"x")                          # rejected by check_key
+    (tmp_path / "t" / "ok").write_bytes(b"OK")
+    with pytest.raises(ConversionError) as e: encrypt_files(tmp_path, FILE_KEY)
+    assert sorted(e.value.failures) == [("t/bad name", "ValueError"), ("t/bad.gz", "EOFError")]
+    assert LocalStorage(tmp_path, FILE_KEY).get("t/ok") == b"OK" and not (tmp_path / "t" / "ok").exists()
+
+
+def test_command_reports_failures_exits_nonzero_and_never_prints_the_key(tmp_path, monkeypatch, capsys):
+    (tmp_path / "files" / "t").mkdir(parents=True)
+    (tmp_path / "files" / "t" / "bad.gz").write_bytes(gzip.compress(b"hello")[:-5])
+    (tmp_path / "files" / "t" / "ok").write_bytes(b"OK")
+    monkeypatch.setenv("CORE_ENV", str(tmp_path / "none.env"))
+    monkeypatch.setenv("DATA_DIR", str(tmp_path)); monkeypatch.setenv("FILE_KEY", FILE_KEY)
+    with pytest.raises(SystemExit) as e: main()
+    out = capsys.readouterr()
+    assert e.value.code == 1 and "t/bad.gz" in out.err and "EOFError" in out.err
+    assert FILE_KEY not in out.out + out.err
+    assert LocalStorage(tmp_path / "files", FILE_KEY).get("t/ok") == b"OK"
 
 
 def test_command_fails_when_the_data_folder_is_missing(tmp_path, monkeypatch):
