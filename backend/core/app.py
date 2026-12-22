@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
 from . import drive
-from .config import Config, drive_problem, load_config
+from .config import Config, drive_problem, file_key_problem, load_config
 from .identity import CertsTransport
 from .jobs import ApiError, router as jobs_router
 from .parties import router as parties_router
@@ -35,6 +35,8 @@ def create_app(config: Config | None = None) -> FastAPI:
     config = config or load_config()
     if problem := drive_problem(config):  # a Config built in code is checked like core.env
         raise ValueError(problem)
+    if problem := file_key_problem(config):  # no key, no files: refuse to start
+        raise ValueError(problem)
     registry = load_registry(config.modules_file)
 
     @asynccontextmanager
@@ -45,7 +47,7 @@ def create_app(config: Config | None = None) -> FastAPI:
     app = FastAPI(title="LipiParse core", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     data = Path(config.data_dir)
     app.state.config, app.state.registry = config, registry
-    app.state.store = Store(str(data / "core.db"), str(data / "files"))
+    app.state.store = Store(str(data / "core.db"), str(data / "files"), file_key=config.file_key)
     app.state.policy = PolicyClient(registry)
     app.state.google_transport = CertsTransport()  # tests replace it, so no test fetches Google's certificates
     app.state.clock = lambda: datetime.now(timezone.utc)  # tests replace it

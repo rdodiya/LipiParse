@@ -12,6 +12,7 @@ from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 
 from contracts.stubs import serve_in_thread
+from tests.keys import FILE_KEY
 from core import drive, drive_worker
 from core.app import create_app
 from core.config import Config, load_config
@@ -67,7 +68,7 @@ def drive_config(tmp_path, **overrides) -> Config:
                   tokens=TOKENS, dev_login=True, drive_enabled=True, drive_client_id="cid.apps.googleusercontent.com",
                   drive_client_secret=CLIENT_SECRET, drive_redirect_uri="https://app.test/workspace/settings/",
                   drive_token_key=KEY)
-    return Config(**{**values, **overrides})
+    return Config(file_key=FILE_KEY, **{**values, **overrides})
 
 
 @contextlib.contextmanager

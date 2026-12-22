@@ -4,6 +4,7 @@ delete, export or compare each other's jobs, parties or templates (always 404, n
 import pytest
 from fastapi.testclient import TestClient
 
+from tests.keys import FILE_KEY
 from core.app import create_app
 from core.config import Config
 from core.results import JobResult
@@ -17,7 +18,7 @@ COLUMNS = [{"field": "date", "header": "Date"}, {"field": "amount", "header": "A
 
 @pytest.fixture
 def client(tmp_path):
-    config = Config(data_dir=str(tmp_path / "data"), modules_file=str(tmp_path / "none.yaml"), tokens=TOKENS,
+    config = Config(file_key=FILE_KEY, data_dir=str(tmp_path / "data"), modules_file=str(tmp_path / "none.yaml"), tokens=TOKENS,
                     dev_login=True, demo_client_ids=frozenset({"demo"}))
     with TestClient(create_app(config)) as c:
         yield c

@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
 from contracts.stubs import create_stub, serve_in_thread
+from tests.keys import FILE_KEY
 from core.app import create_app
 from core.config import Config
 from core.pipeline import PipelineError, Step, run_pipeline
@@ -46,7 +47,7 @@ def system(tmp_path, ocr_app=None, document_app=None):
         yaml = tmp_path / "modules.yaml"
         yaml.write_text(f"modules:\n  ocr: {ocr}\n  document.table: {doc}\n  export: {export}\n"
                         "pipelines:\n  table: [ocr, document.table, export]\n", encoding="utf-8")
-        config = Config(cors_origin=ORIGIN, data_dir=str(tmp_path / "data"), modules_file=str(yaml), tokens=TOKENS, dev_login=True)
+        config = Config(file_key=FILE_KEY, cors_origin=ORIGIN, data_dir=str(tmp_path / "data"), modules_file=str(yaml), tokens=TOKENS, dev_login=True)
         with TestClient(create_app(config)) as client:
             yield client, client.app.state.store, client.app.state.registry
 
@@ -175,7 +176,7 @@ def test_result_of_failed_job_is_409_job_failed(tmp_path):
 
 
 def test_revision_1_is_never_overwritten(tmp_path):
-    store = Store(str(tmp_path / "core.db"), str(tmp_path / "files"))
+    store = Store(str(tmp_path / "core.db"), str(tmp_path / "files"), file_key=FILE_KEY)
     job = new_job(store)
     store.save_result("tenant-a", job.id, JobResult([{"field": "a", "header": "A"}], [{"a": 1}], []))
     with pytest.raises(sqlite3.IntegrityError):

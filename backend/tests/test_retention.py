@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.keys import FILE_KEY
 from core.config import Config
 from core.results import JobResult
 from core.retention import run_retention
@@ -19,7 +20,7 @@ BACKEND = Path(__file__).resolve().parent.parent
 
 @pytest.fixture
 def store(tmp_path):
-    return Store(str(tmp_path / "core.db"), str(tmp_path / "files"))
+    return Store(str(tmp_path / "core.db"), str(tmp_path / "files"), file_key=FILE_KEY)
 
 
 def config(**kw):

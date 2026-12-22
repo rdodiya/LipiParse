@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
 from contracts.stubs import create_stub, serve_in_thread
+from tests.keys import FILE_KEY
 from core.app import create_app
 from core.config import Config
 from core.store import Store
@@ -49,7 +50,7 @@ def system(tmp_path):
     with serve_in_thread(table_ocr()) as ocr, serve_in_thread(create_stub("document")) as doc:
         yaml = tmp_path / "modules.yaml"
         yaml.write_text(f"modules:\n  ocr: {ocr}\n  document.table: {doc}\npipelines:\n  table: [ocr, document.table]\n", encoding="utf-8")
-        config = Config(data_dir=str(tmp_path / "data"), modules_file=str(yaml), tokens=TOKENS, dev_login=True)
+        config = Config(file_key=FILE_KEY, data_dir=str(tmp_path / "data"), modules_file=str(yaml), tokens=TOKENS, dev_login=True)
         with TestClient(create_app(config)) as client:
             yield client, client.app.state.store, client.app.state.registry
 
@@ -278,10 +279,10 @@ def test_job_records_template_id(api):
 
 def test_old_database_gains_the_template_column(tmp_path):
     db, files = str(tmp_path / "core.db"), str(tmp_path / "files")
-    Store(db, files)
+    Store(db, files, file_key=FILE_KEY)
     with sqlite3.connect(db) as conn:
         conn.execute("ALTER TABLE jobs DROP COLUMN template_id")  # what a B2-B12 database looks like
-    store = Store(db, files)
+    store = Store(db, files, file_key=FILE_KEY)
     assert store.create_job("t", "u", "a.pdf", b"x", template_id="abc").template_id == "abc"
 
 
