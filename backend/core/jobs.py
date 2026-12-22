@@ -1,5 +1,6 @@
 """Job routes: upload, list, read, delete. Thin: every query goes through `Store`, always with the caller's client_id.
 Running a job is the worker's part (B3)."""
+import logging
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
@@ -8,7 +9,10 @@ from fastapi.responses import Response
 from .identity import AuthError, Caller, caller_from_header, client_ip
 from .pdf_unlock import PdfError, looks_like_pdf, open_pdf
 from .policy_client import Decision
+from .storage import StorageError
 from .store import Job, Store
+
+log = logging.getLogger("core.jobs")
 
 MIME = {"pdf": "application/pdf", "png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg"}
 # What the OCR module reads (modules/ocr_liteparse/service.py ACCEPTED; the core may not import it): PNG, JPEG, TIFF by
@@ -142,7 +146,11 @@ def delete_job(request: Request, job_id: str, who: Caller = Depends(caller), sto
 @router.get("/jobs/{job_id}/file")
 def get_file(job_id: str, who: Caller = Depends(caller), store: Store = Depends(store_of)):
     job = owned_job(job_id, who, store)
-    data = store.read_file(who.client_id, job_id)
+    try:
+        data = store.read_file(who.client_id, job_id)
+    except StorageError:  # never quote the key or the bytes; the job id is enough to find it
+        log.error("job %s: stored file cannot be decrypted", job_id)
+        raise ApiError(500, "file_unreadable", "This file cannot be read. Contact support.")
     if data is None:
         raise ApiError(404, "not_found", "The file is no longer stored.")
     media = MIME.get(job.name.rsplit(".", 1)[-1].lower(), "application/octet-stream")  # never echo the client's type

@@ -421,3 +421,14 @@ def test_drive_disabled_is_not_available(tmp_path):
 def test_public_config_reports_drive_when_enabled(tmp_path):
     with system(tmp_path) as (client, store, fake):
         assert client.get("/public-config").json()["drive"] is True
+
+
+def test_unreadable_original_fails_the_drive_save(tmp_path):
+    with system(tmp_path) as (client, store, fake):
+        connect(client)
+        job = done_job(store)
+        store.queue_drive_upload("tenant-a", job.id)
+        (enc,) = (tmp_path / "data").rglob("*.enc")
+        enc.write_bytes(b"LPE1junk")
+        assert run_drive(client) is True  # returns without raising (claimed one job)
+        assert drive_status(client, job) == "failed" and fake.uploads == []

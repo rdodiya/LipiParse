@@ -1,6 +1,7 @@
 import gzip
 
 import pytest
+from fastapi.testclient import TestClient
 
 from core.app import create_app
 from core.config import Config
@@ -126,3 +127,17 @@ def test_command_fails_when_the_data_folder_is_missing(tmp_path, monkeypatch):
     monkeypatch.setenv("DATA_DIR", str(tmp_path / "nope")); monkeypatch.setenv("FILE_KEY", FILE_KEY)
     with pytest.raises(SystemExit) as e: main()
     assert e.value.code
+
+
+def test_download_of_an_unreadable_file(tmp_path):
+    (tmp_path / "modules.yaml").write_text("modules:\n", encoding="utf-8")
+    config = Config(file_key=FILE_KEY, cors_origin="http://localhost:3000", data_dir=str(tmp_path / "data"),
+                    modules_file=str(tmp_path / "modules.yaml"), tokens={"token-a": ("tenant-a", "a@local")}, dev_login=True)
+    with TestClient(create_app(config)) as client:
+        job = client.app.state.store.create_job("tenant-a", "a@local", "statement.pdf", b"%PDF-1.4 original")
+        (enc,) = (tmp_path / "data").rglob("*.enc")
+        enc.write_bytes(b"LPE1junk")
+        r = client.get(f"/jobs/{job.id}/file", headers={"Authorization": "Bearer token-a"})
+    assert r.status_code == 500
+    assert r.json()["code"] == "file_unreadable" and r.json()["retryable"] is False
+    assert b"original" not in r.content
