@@ -13,7 +13,8 @@ types or business rules and never imports `modules/`; it reaches modules over HT
 | `parties.py` | `GET /parties`, `POST /parties {name}`: a tenant's client workspaces; `clean_name` holds the name rules |
 | `templates.py` | `/templates` routes, `apply_mapping(columns, rows, mapping)` and `use_template(...)` (the worker's call): saved column mappings, see Templates below |
 | `pdf_unlock.py` | `unlock_pdf(data, password) -> bytes` and `open_pdf(...) -> (bytes, pages)`: opens a locked PDF in memory with pypdf; `PdfError` `password_required` / `password_wrong` / `corrupt_file` |
-| `storage.py` | `Storage` protocol (`put/get/delete/list`) and `LocalStorage(root)`: gzip at rest, strict keys `<client_id>/<job_id>` |
+| `storage.py` | `Storage` protocol (`put/get/delete/list`) and `LocalStorage(root, file_key)`: gzip then AES-256-GCM at rest (`FILE_KEY`), strict keys `<client_id>/<job_id>` |
+| `encrypt_files.py` | `python -m core.encrypt_files`: converts files written before encryption (`.gz` or raw) to `.enc`; see Storage |
 | `history.py` | The per-user `keep_history` rule: 7-day grace when off, `delete_after`, candidates for retention |
 | `settings.py` | `GET /me/settings`, `PUT /me/settings` |
 | `search.py` | `GET /search`, `reindex(store, client_id, job_id)`, `fts_query(q)` (user text to a safe FTS5 expression) |
@@ -40,7 +41,8 @@ process environment, which wins.
 | Variable | Default | Meaning |
 |---|---|---|
 | `CORS_ORIGIN` | `http://localhost:3000` | The only browser origin allowed. A request with any other `Origin` gets `403 forbidden_origin` |
-| `DATA_DIR` | `data` | `core.db` (SQLite, WAL) and `files/<client_id>/<job_id>.gz` |
+| `DATA_DIR` | `data` | `core.db` (SQLite, WAL) and `files/<client_id>/<job_id>.enc` |
+| `FILE_KEY` | (empty) | **Required.** AES-256 key(s) that encrypt every stored file: 32 random bytes as urlsafe base64 (44 characters), comma separated for rotation (the first encrypts, all decrypt). Generate: `python -c "import base64,os;print(base64.urlsafe_b64encode(os.urandom(32)).decode())"`. A secret: `core.env` only, never committed, never logged. Missing or malformed: the core and the worker refuse to start, naming the variable. **Lost key = lost files**: keep a copy apart from the file backups |
 | `MODULES_FILE` | `modules.yaml` | The registry file (below). Missing file: no modules, no policy |
 | `PUBLIC_CONFIG_FILE` | (built-in defaults) | JSON served at `GET /public-config`; `googleClientId` and `devLogin` in it are always replaced by `GOOGLE_CLIENT_ID` and `DEV_LOGIN`. Its optional `plans` block is served as it is (see Plans below) |
 | `CORE_ENV` | `core.env` | Where to read the env file |
@@ -126,11 +128,20 @@ plus a `lipiparse-retention.timer` with `OnCalendar=*-*-* 02:15:00` and `Persist
 ## Storage
 
 All file access goes through `storage.Storage` (`put(key, data)`, `get(key)` (`FileNotFoundError` when absent),
-`delete(key)` (absent is fine), `list(prefix)`). `LocalStorage(DATA_DIR/files)` writes `<client_id>/<job_id>.gz`
-(gzip, read back byte-identical). Keys are checked strictly: `/`-separated segments of letters, digits, `_`, `-` and
+`delete(key)` (absent is fine), `list(prefix)`). `LocalStorage(DATA_DIR/files, FILE_KEY)` writes
+`<client_id>/<job_id>.enc`: the bytes gzipped, then encrypted with AES-256-GCM under the first `FILE_KEY` key, with the
+storage key as associated data (a file moved to another key does not decrypt). `get` tries each listed key. This is
+encryption at rest for documents: it protects a copied or backed-up data folder, not a running server whose
+`core.env` is readable. Keys are checked strictly: `/`-separated segments of letters, digits, `_`, `-` and
 inner dots only, at most 128 characters each; `..`, absolute paths, drive letters, backslashes, empty segments, NUL
-and Windows device names are refused (`ValueError`), and the resolved path must stay under the root. Files written
-raw before B8 are still read and deleted. An S3 adapter implements the same protocol and is passed as
+and Windows device names are refused (`ValueError`), and the resolved path must stay under the root. `delete` also
+removes older `.gz` and raw files.
+
+**Files from before encryption** are not served: run `python -m core.encrypt_files` once per client (from `backend/`,
+with the client's `core.env`; `deploy/install_client.sh` does it for you). It writes `.enc` beside each `.gz` or raw
+file, reads it back, and removes the source only if the copy is equal. A file that fails, or that differs from an
+existing `.enc`, is kept and reported as `FAILED <path>: <ErrorType>` (never contents or the key); the run goes on to
+the other files and exits 1. Re-running is safe. An S3 adapter implements the same protocol and is passed as
 `Store(db, files, storage=...)`; it is not built yet. (Google Drive is not a storage adapter: it is a copy saved into
 the user's own Drive, below.)
 
@@ -157,7 +168,7 @@ been exercised**: every test uses a fake client (`app.state.drive_client`).
   `frontend/README.md`, "History, search, parties and settings".
 - **Token at rest.** The refresh token is encrypted with Fernet (AES-128-CBC + HMAC-SHA256, from `cryptography`) under
   `DRIVE_TOKEN_KEY` and stored per tenant and user in `drive_tokens (client_id, user_id, ciphertext, needs_reconnect,
-  connected_at)`. It is a credential, so the "no encryption at rest" decision for documents does not cover it. Access
+  connected_at)`. It is a credential, so it gets its own key (`DRIVE_TOKEN_KEY`), separate from `FILE_KEY`. Access
   tokens are never stored. Tokens, codes, the verifier and the client secret never appear in logs, errors, audit rows or
   responses; `DriveError` carries a short code only (`tests/test_drive.py::test_token_not_in_logs`). Every connection
   sets `PRAGMA secure_delete`, so a deleted or replaced row is zeroed in the file.
@@ -208,6 +219,9 @@ From `backend/`:
 ```
 uvicorn --factory core.app:create_app --host 127.0.0.1 --port 8000
 ```
+
+`FILE_KEY` must be set (in `core.env` or the environment), or the core refuses to start; generate one as in the table
+above. Data written by an older version: `python -m core.encrypt_files` once.
 
 With the frontend: `CORS_ORIGIN=http://localhost:3000` (the default) and point `frontend/public/config.json` `apiBase`
 at `http://localhost:8000`.
@@ -493,6 +507,7 @@ CORS_ORIGIN=http://localhost:3000
 DATA_DIR=data
 MODULES_FILE=modules.yaml
 DEV_LOGIN=1                       # local only: accept `dev-token`
+FILE_KEY=<a key generated with the command in the config table>
 # GOOGLE_CLIENT_ID=<id>.apps.googleusercontent.com   # to try real Google sign-in
 # ALLOWED_EMAIL_DOMAINS=*
 ```
