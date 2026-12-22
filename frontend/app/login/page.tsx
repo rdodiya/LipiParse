@@ -3,6 +3,8 @@
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useState } from 'react';
 import GoogleSignIn from '@/components/GoogleSignIn';
+import Icon, { Logo } from '@/components/Icon';
+import Mark from '@/components/Mark';
 import { safeNext, useAuth } from '@/lib/auth';
 import { RequireConfig, useConfig } from '@/lib/configContext';
 
@@ -26,7 +28,7 @@ function SignInOptions() {
         <GoogleSignIn clientId={config.googleClientId} onCredential={signIn} onError={() => setGsiFailed(true)} />
       )}
       {gsiFailed && (
-        <p role="alert" className="muted small">Google sign-in could not be loaded. Check your connection and reload the page.</p>
+        <p role="alert" className="msg-fail"><Mark kind="fail" />Google sign-in could not be loaded. Check your connection and reload the page.</p>
       )}
       {config.devLogin && (
         <button type="button" className="btn btn-primary btn-lg" onClick={() => signIn('dev-token')}>
@@ -47,19 +49,27 @@ function Login() {
   }, [ready, token, next, router]);
 
   return (
-    <div className="narrow wall">
-      <div className="pane login-pane">
-        <h1>Sign in</h1>
-        <p className="muted">Use your Google account.</p>
-        <RequireConfig>
-          <SignInOptions />
-        </RequireConfig>
-      </div>
-      <div className="pane login-aside">
-        <p className="strong">What we keep</p>
-        <p className="muted">
-          Your Google email, and the files and results of your jobs for 30 days. You can delete any job at once from History.
-        </p>
+    <div className="auth">
+      <div className="auth-inner">
+        <div className="card auth-card">
+          <div className="card-header">
+            <Logo className="logo auth-logo" />
+            <h1>Sign in</h1>
+            <p className="card-description">Use your Google account.</p>
+          </div>
+          <div className="card-content">
+            <RequireConfig>
+              <SignInOptions />
+            </RequireConfig>
+          </div>
+        </div>
+        <div className="keep">
+          <Icon name="lock" />
+          <p>
+            <span className="strong">What we keep.</span> Your Google email, and the files and results of your jobs for 30 days.
+            You can delete any job at once from History.
+          </p>
+        </div>
       </div>
     </div>
   );

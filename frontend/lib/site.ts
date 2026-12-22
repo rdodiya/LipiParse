@@ -7,10 +7,11 @@ export const SITE_ORIGIN = process.env.NEXT_PUBLIC_SITE_ORIGIN ?? 'https://rdodi
 /** Absolute URL of a site path such as "/privacy/" (the base path is added here, next/link adds it for in-app links). */
 export const absUrl = (path: string) => `${SITE_ORIGIN}${BASE_PATH}${path}`;
 
-/** The four public links in the header (DESIGN.md Navigation). */
+/** The public links in the header and footer (DESIGN.md Navigation). Contact is the firms enquiry form on the landing page. */
 export const PUBLIC_NAV = [
   { href: '/bank-statements/', label: 'Bank statements' },
   { href: '/invoices/', label: 'Invoices' },
   { href: '/audit-ledger/', label: 'Audit ledger' },
   { href: '/pricing/', label: 'Pricing' },
+  { href: '/#contact', label: 'Contact' },
 ] as const;

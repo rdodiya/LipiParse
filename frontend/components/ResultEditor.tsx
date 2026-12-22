@@ -1,7 +1,9 @@
 'use client';
 
-import { useRef, useState, type ReactNode } from 'react';
+import { useId, useRef, useState, type ReactNode } from 'react';
 import ChecksPanel from '@/components/ChecksPanel';
+import Icon from '@/components/Icon';
+import Mark from '@/components/Mark';
 import ResultGrid from '@/components/ResultGrid';
 import type { ResultEditorState } from '@/lib/useResultEditor';
 
@@ -19,16 +21,18 @@ export default function ResultEditor({ editor, readOnly, onSelectRow, footer }: 
   const [filter, setFilter] = useState('');
   const [selected, setSelected] = useState<number | null>(null);
   const gridRef = useRef<HTMLDivElement>(null);
+  const uid = useId();
 
   if (loadError) {
     return (
-      <div className="pane result-msg" role="alert">
+      <div className="card empty" role="alert">
+        <span className="empty-icon"><Mark kind="fail" /></span>
         <p>{loadError}</p>
         <button type="button" className="btn" onClick={() => void editor.reload()}>Try again</button>
       </div>
     );
   }
-  if (!result) return <p className="pane muted" aria-busy="true">Loading the extracted data</p>;
+  if (!result) return <p className="card card-content muted" aria-busy="true">Loading the extracted data</p>;
 
   const fails = checks.filter((c) => !c.ok && c.row !== undefined).length;
   const status = !checks.length ? '' : fails ? `${fails} ${fails === 1 ? 'row needs' : 'rows need'} review` : 'All rows pass. Ready to export';
@@ -54,37 +58,41 @@ export default function ResultEditor({ editor, readOnly, onSelectRow, footer }: 
   return (
     <div className="result-editor">
       <div className="statusbar" role="status">
-        <span className="rev-pill">Revision {result.revision}{result.edited_by_user ? ', edited by you' : ''}</span>
-        {dirty && <span className="unsaved-pill">Unsaved changes</span>}
-        {status && <span key={status} className={`status-line ${fails ? 'st-fail' : 'st-ok'}`}>{status}</span>}
+        <span className="badge rev-pill">Revision {result.revision}{result.edited_by_user ? ', edited by you' : ''}</span>
+        {dirty && <span className="badge badge-caution unsaved-pill"><Icon name="pencil" />Unsaved changes</span>}
+        {status && (
+          <span key={status} className={`status-line ${fails ? 'st-fail' : 'st-ok'}`}>
+            <Mark kind={fails ? 'fail' : 'ok'} />{status}
+          </span>
+        )}
       </div>
 
       {conflict && (
-        <div className="conflict" role="alert">
-          <p className="strong">{conflict}</p>
+        <div className="alert alert-destructive conflict" role="alert">
+          <p className="alert-title">{conflict}</p>
           <p>Your edits are still here and have not been saved. Reload to see the newer revision (your edits will be dropped), or save yours as a new revision on top of it; the other revision stays in the history.</p>
-          <div className="cta-row">
-            <button type="button" className="btn" onClick={() => void editor.reload()}>Reload newer revision</button>
-            <button type="button" className="btn btn-quiet" disabled={busy} onClick={() => void editor.saveOverLatest()}>Save mine as a new revision</button>
+          <div className="row">
+            <button type="button" className="btn btn-sm" onClick={() => void editor.reload()}>Reload newer revision</button>
+            <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => void editor.saveOverLatest()}>Save mine as a new revision</button>
           </div>
         </div>
       )}
 
-      <section className="pane data-pane" aria-label="Extracted data">
+      <section className="card data-pane" aria-label="Extracted data">
         <div className="toolbar">
           <label className="search">
-            <svg className="i" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" strokeWidth="1.5" /><path d="M10.5 10.5l3 3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>
+            <Icon name="search" />
             <span className="sr-only">Search rows</span>
-            <input type="search" placeholder="Search" value={filter} onChange={(e) => setFilter(e.target.value)} />
+            <input type="search" placeholder="Search rows" value={filter} onChange={(e) => setFilter(e.target.value)} />
           </label>
           {!readOnly && (
-            <div className="cta-row">
-              <button type="button" className="btn btn-quiet" disabled={busy} onClick={() => void editor.revert()}>Revert to original</button>
-              <button type="button" className="btn" disabled={busy || !!conflict} onClick={() => void editor.save()}>Save revision</button>
+            <div className="row">
+              <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void editor.revert()}><Icon name="undo" />Revert to original</button>
+              <button type="button" className="btn" disabled={busy || !!conflict} onClick={() => void editor.save()}><Icon name="save" />Save revision</button>
             </div>
           )}
         </div>
-        <div ref={gridRef}>
+        <div ref={gridRef} className="grid-scroll">
           <ResultGrid
             columns={result.columns}
             rows={rows}
@@ -98,27 +106,38 @@ export default function ResultEditor({ editor, readOnly, onSelectRow, footer }: 
             filter={filter}
           />
         </div>
-        {footer}
+        {footer && <div className="data-foot">{footer}</div>}
       </section>
 
-      <section className="pane checks-pane" aria-label="Checks and revisions">
-        <div>
-          <div className="pane-title">
-            <p className="strong">Checks</p>
-            {checks.length > 0 && <p className="muted small">{rows.length - fails} of {rows.length} rows pass</p>}
+      <div className="side-panels">
+        <section className="card" aria-labelledby={`${uid}-chk`}>
+          <div className="card-header">
+            <div>
+              <h2 className="card-title" id={`${uid}-chk`}>Checks</h2>
+              {checks.length > 0 && <p className="card-description">{rows.length - fails} of {rows.length} rows pass</p>}
+            </div>
           </div>
-          <ChecksPanel checks={checks} onSelectRow={goToRow} />
-        </div>
-        <div className="revs">
-          <p className="strong">Revisions</p>
-          <ol>
-            {dirty && <li className="unsaved">Your edits, not saved yet</li>}
-            {revisions.map((r) => (
-              <li key={r.n}><span className="rev-n">{r.n}</span> <span>{r.label}</span></li>
-            ))}
-          </ol>
-        </div>
-      </section>
+          <div className="card-content checks-body">
+            <ChecksPanel checks={checks} onSelectRow={goToRow} />
+          </div>
+        </section>
+        <section className="card" aria-labelledby={`${uid}-rev`}>
+          <div className="card-header">
+            <div>
+              <h2 className="card-title" id={`${uid}-rev`}>Revisions</h2>
+              <p className="card-description">Revision 1 is never overwritten.</p>
+            </div>
+          </div>
+          <div className="card-content checks-body">
+            <ol className="revs">
+              {dirty && <li className="unsaved"><Icon name="pencil" />Your edits, not saved yet</li>}
+              {revisions.map((r) => (
+                <li key={r.n}><span className="rev-n">{r.n}</span> <span>{r.label}</span></li>
+              ))}
+            </ol>
+          </div>
+        </section>
+      </div>
 
       <div className="toast" data-on={toast.on} role="status" aria-live="polite">{toast.text}</div>
     </div>

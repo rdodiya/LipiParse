@@ -1,6 +1,7 @@
 ---
 title: GST invoices to checked Excel
 description: Vendor, GSTIN, invoice number, date, line items, tax and total from an invoice PDF or photo, each checked before export. Planned after the first release.
+status: Planned
 ---
 
 ## Planned fields and checks

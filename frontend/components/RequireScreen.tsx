@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import type { ReactNode } from 'react';
+import Icon from '@/components/Icon';
 import { useConfig } from '@/lib/configContext';
 
 /** True when `public-config.screens` lists the screen. The service decides which optional screens exist. */
@@ -12,10 +13,13 @@ export default function RequireScreen({ name, children }: { name: string; childr
   const on = useScreen(name);
   if (on) return <>{children}</>;
   return (
-    <div className="pane result-msg">
-      <h1 className="view-title">Not available</h1>
-      <p>This screen is not available on this service.</p>
-      <Link className="strong" href="/workspace/">Upload</Link>
+    <div className="card state-page state-card">
+      <div className="inner">
+        <span className="empty-icon"><Icon name="cloud-off" /></span>
+        <h1>Not available</h1>
+        <p>This screen is not available on this service.</p>
+        <Link className="btn" href="/workspace/">Upload</Link>
+      </div>
     </div>
   );
 }
@@ -23,5 +27,5 @@ export default function RequireScreen({ name, children }: { name: string; childr
 /** "See plans" after a `trial_exhausted` message. Nothing when the service has no plans screen. */
 export function PlansLink() {
   if (!useScreen('plans')) return null;
-  return <>{' '}<Link className="strong" href="/workspace/plans/">See plans</Link></>;
+  return <>{' '}<Link className="link" href="/workspace/plans/">See plans</Link></>;
 }
