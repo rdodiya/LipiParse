@@ -24,7 +24,7 @@ const site = () => {
   put('workspace/job/index.html', page('Job'));
   put('sitemap.xml', '<urlset><url><loc>https://x.test/privacy/</loc></url></urlset>');
   put('robots.txt', 'Sitemap: https://x.test/sitemap.xml');
-  put('privacy/index.html', page('Privacy: kept for 30 days, not encrypted at rest'));
+  put('privacy/index.html', page('Privacy: kept for 30 days. Uploaded files are encrypted at rest; extracted data is not yet.'));
   put('convert/pdf-to-excel/index.html', page('Convert'));
 };
 afterEach(() => dir && rmSync(dir, { recursive: true, force: true }));

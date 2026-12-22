@@ -32,7 +32,7 @@ export function checkOut(out) {
   }
 
   const privacy = read('privacy/index.html');
-  for (const s of ['kept for 30 days', 'not encrypted at rest']) {
+  for (const s of ['kept for 30 days', 'Uploaded files are encrypted at rest', 'not yet']) {
     if (!privacy.includes(s)) errors.push(`privacy/index.html must say "${s}"`);
   }
   if (!/<loc>[^<]*\/privacy\/<\/loc>/.test(read('sitemap.xml'))) errors.push('sitemap.xml must list the privacy page');

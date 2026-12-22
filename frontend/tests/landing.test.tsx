@@ -89,7 +89,8 @@ describe('landing page', () => {
     render(<Landing />);
     const text = document.body.textContent ?? '';
     expect(text).toContain('kept for 30 days');
-    expect(text).toContain('not encrypted at rest');
+    expect(text).toContain('Uploaded files are encrypted at rest');
+    expect(text).toContain('not yet');
     expect(text).not.toMatch(/\b(customers|rated|ratings|reviews|testimonials)\b|trusted by/i);
   });
 });
