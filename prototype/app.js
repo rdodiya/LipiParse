@@ -166,7 +166,7 @@
         <div class="band-head"><h2 id="live">Where your files live</h2><p><a class="link" href="#/privacy">Read the privacy notes</a></p></div>
         <div class="facts">
           <div class="card"><p class="big">30 days</p><p>Files are kept on our server, then deleted.</p></div>
-          <div class="card"><p class="big">Not encrypted</p><p>Files are not encrypted at rest. Google Drive tokens are.</p></div>
+          <div class="card"><p class="big">Files encrypted</p><p>Every stored file is locked with strong encryption. Your Google Drive connection is encrypted too.</p></div>
           <div class="card"><p class="big">7-day grace</p><p>Switch history off and your files are deleted after 7 days.</p></div>
           <div class="card"><p class="big mono" style="font-size:1.25rem">LipiParse/</p><p>Or save results to this folder in your own Google Drive.</p></div>
         </div>
@@ -220,8 +220,8 @@
       body: `<h2>How it will work</h2><ul><li><strong>Input.</strong> Two ledger PDFs.</li><li><strong>Result.</strong> Matched. Only in ledger 1. Only in ledger 2. Amount differs.</li><li><strong>Safety.</strong> A warning appears when the two ledgers cover different periods.</li></ul><h2>Where this stands</h2><p>Ledger compare is planned and is not available yet.</p>` },
     pricing: { t: 'Pricing', d: 'Plans and prices are not set yet. There is a free trial, capped by pages. Page packs and an annual plan come later.', cta: ['Start the free trial', '#/login'],
       body: `<h2>Plans and prices are not set yet</h2><p>We have not decided what LipiParse will cost, so no prices are shown here. This is what is planned.</p><ul><li><strong>Free trial.</strong> Capped by pages. Sign in with Google to use it.</li><li><strong>Page packs.</strong> Buy pages and use them any time. Planned, for after the first subscribers.</li><li><strong>Annual plan.</strong> Planned, for after the first subscribers.</li><li><strong>Firms.</strong> A firm workspace with its own parties and history is planned.</li></ul>` },
-    privacy: { t: 'Privacy', d: 'What LipiParse does with your files, in plain words. Files are kept for 30 days and are not encrypted at rest.',
-      body: `<h2>How long files are kept</h2><p>Files, extracted results and search data are kept for 30 days, then deleted.</p><h2>Encryption</h2><p>Files are not encrypted at rest. Google Drive tokens are encrypted.</p><h2>Turning history off</h2><p>Switch history off in Settings and your data is deleted after 7 days. Switch it on again within those 7 days to cancel the deletion.</p><h2>Your own Google Drive</h2><p>You can save originals and results to a <code>LipiParse/</code> folder in your Google Drive.</p><h2>Logs</h2><p>Logs record who did something and when. They never contain document content.</p><h2>Passwords on locked PDFs</h2><p>A password you type for a locked PDF is used to open that file once. It is never stored.</p><h2>Delete a job now</h2><p>Open <a class="link" href="#/workspace/history">History</a> and delete any job at once. You do not have to wait for the 30 days.</p>` },
+    privacy: { t: 'Privacy', d: 'What LipiParse does with your files, in plain words. Files are kept for 30 days. Every stored file is protected with strong encryption.',
+      body: `<h2>How long files are kept</h2><p>Files, extracted results and search data are kept for 30 days, then deleted.</p><h2>Encryption</h2><p>Every stored file is protected with strong encryption. Google Drive tokens are encrypted.</p><h2>Turning history off</h2><p>Switch history off in Settings and your data is deleted after 7 days. Switch it on again within those 7 days to cancel the deletion.</p><h2>Your own Google Drive</h2><p>You can save originals and results to a <code>LipiParse/</code> folder in your Google Drive.</p><h2>Logs</h2><p>Logs record who did something and when. They never contain document content.</p><h2>Passwords on locked PDFs</h2><p>A password you type for a locked PDF is used to open that file once. It is never stored.</p><h2>Delete a job now</h2><p>Open <a class="link" href="#/workspace/history">History</a> and delete any job at once. You do not have to wait for the 30 days.</p>` },
     'convert/pdf-to-excel': { t: 'Convert PDF to Excel', d: 'Turn a PDF or a scan into an Excel file you have checked against the original. Edit any cell, then export to Excel, CSV or Markdown.', cta: ['Upload a file', '#/workspace'],
       body: `<h2>Checked, not guessed</h2><p>Most converters hand you a spreadsheet and ask you to trust it. LipiParse shows the original beside the extracted rows, so you can see where each value came from. Rows that fail a check are marked and named.</p>
       <h2>What it takes</h2><ul><li><strong>Input.</strong> Digital PDF, scanned PDF, JPG or PNG. Locked PDFs ask for the password once and never store it.</li><li><strong>Preview.</strong> The original on one side, the extracted table on the other. Select a row to find its line in the original.</li><li><strong>Edit.</strong> Fix any cell. The original OCR output is never overwritten: your changes are saved as a new revision, and you can restore the original.</li><li><strong>Output.</strong> Excel (.xlsx), CSV or Markdown, from the latest revision.</li></ul>
@@ -239,7 +239,7 @@
         ${p.cta ? `<div class="cta-row" style="margin-top:22px"><a class="btn btn-primary btn-lg" href="${p.cta[1]}">${p.cta[1] === '#/workspace' ? icon('upload') : ''}${p.cta[0]}</a></div>` : ''}</header>
       <article class="card prose">${p.body}</article>
       <aside class="aside card"><div class="card-header"><p class="card-title">Related</p></div><div class="card-content"><ul style="list-style:none;padding:0;display:grid;gap:8px">${related.map(([h, l]) => `<li><a class="link" href="${h}">${l}</a></li>`).join('')}</ul></div>
-        <div class="card-footer"><p class="small muted">Files are kept for 30 days and are not encrypted at rest.</p></div></aside>
+        <div class="card-footer"><p class="small muted">Files are kept for 30 days. Every stored file is encrypted.</p></div></aside>
     </div>`;
   }
 
@@ -657,7 +657,7 @@
   function renderSettings() {
     const h = $('#hist-set'); if (!h) return;
     h.innerHTML = `<div class="set-row"><label class="switch"><input type="checkbox" role="switch" id="keep"${settings.keep ? ' checked' : ''}><span class="switch-ui" aria-hidden="true"></span><span>Keep history</span><span class="switch-state" aria-hidden="true">${settings.keep ? 'On' : 'Off'}</span></label></div>
-      <p class="small muted" role="status">${settings.keep ? 'Files and results are kept 30 days on our server, then deleted. They are not encrypted at rest. You can delete any job at once from History.' : 'History is off. Your files are deleted after 7 days. Switch it back on before then to cancel.'}</p>`;
+      <p class="small muted" role="status">${settings.keep ? 'Files and results are kept 30 days on our server, then deleted. Every stored file is protected with strong encryption. You can delete any job at once from History.' : 'History is off. Your files are deleted after 7 days. Switch it back on before then to cancel.'}</p>`;
     $('#keep').addEventListener('change', (e) => {
       if (e.target.checked) { settings.keep = true; renderSettings(); toast('History is on', 'ok'); return; }
       e.target.checked = true;

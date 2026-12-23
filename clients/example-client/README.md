@@ -22,7 +22,7 @@ client's name must not be committed to this public repository (PRD 8.7); keep re
 
 | File | What | Secret? |
 |---|---|---|
-| `core.env.example` -> `core.env` | The core's settings (below) | `core.env` stays on the VM, mode 640, never committed. Nothing in it is a secret today (the Google client id is public), but treat it as private: later features (Drive, B12) add real secrets |
+| `core.env.example` -> `core.env` | The core's settings (below) | `core.env` stays on the VM, mode 640, never committed. It holds secrets (`FILE_KEY`, and the Drive keys when Drive is on), so treat the whole file as private |
 | `secrets/` (optional) | Files for credentials added later (for example the Drive token key). Installed 600, owned by the client's service user | Yes. VM only, never committed |
 | `service.env` | `CORE_PORT`: this client's core on `127.0.0.1`. Unique per client on a VM. Caddy's site block for this client proxies to it | No |
 | `modules.yaml` | Which modules, their URLs and the pipeline per document type (format: `backend/core/README.md`) | No |
@@ -42,6 +42,7 @@ match the sandbox. Do not put them in `core.env`.
 | `TRUSTED_PROXIES` | Peers whose `X-Forwarded-For` is believed: `127.0.0.1` (Caddy on the same VM) | exactly `127.0.0.1` |
 | `RETENTION_DAYS` | Every job's lifetime (default 30) | whole number |
 | `DEMO_CLIENT_IDS`, `DEMO_RETENTION_HOURS` | Demo tenants: each user sees only their own jobs, parties and templates, and files go after N hours (default 24). A public demo must list its own `DEFAULT_CLIENT_ID`; a private firm leaves it empty (colleagues share the workspace) | whole number |
+| `FILE_KEY` | Encrypts every stored file (AES-256-GCM). One or more 32-byte urlsafe base64 keys (44 characters ending in `=`), comma separated: the first encrypts, all decrypt (rotation). A secret, unique per client. Lost key = lost files: keep a copy apart from the file backups. How to generate, back up and rotate it: `deploy/RUNBOOK.md`, "File encryption key" | a valid key; never printed, even when wrong |
 | `DEV_LOGIN` | Accepts a fixed dev token. Local development only | refused if on |
 
 `deploy/install_client.sh` refuses a missing value, a value containing `example`, `replace`, `changeme`, `.invalid`

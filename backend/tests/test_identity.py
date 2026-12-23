@@ -18,6 +18,7 @@ from google.auth import crypt, jwt
 from starlette.requests import Request
 
 from contracts.stubs import create_stub, serve_in_thread
+from tests.keys import FILE_KEY
 from core.app import create_app
 from core.config import Config, load_config
 from core.identity import client_ip
@@ -66,7 +67,7 @@ def make_client(tmp_path, transport=None, **overrides) -> TestClient:
     settings = dict(cors_origin=ORIGIN, data_dir=str(tmp_path / "data"), modules_file=str(tmp_path / "none.yaml"),
                     google_client_id=AUDIENCE, allowed_email_domains=frozenset({"firm.test"}), default_client_id="firm")
     settings.update(overrides)
-    app = create_app(Config(**settings))
+    app = create_app(Config(file_key=FILE_KEY, **settings))
     app.state.google_transport = transport or FakeCerts()
     return TestClient(app)
 
@@ -186,7 +187,7 @@ def test_dev_login_is_off_by_default(tmp_path, monkeypatch):
         monkeypatch.delenv(key, raising=False)
     config = load_config(str(tmp_path / "missing.env"))
     assert config.dev_login is False
-    config.data_dir, config.modules_file = str(tmp_path / "data"), str(tmp_path / "none.yaml")
+    config.data_dir, config.modules_file, config.file_key = str(tmp_path / "data"), str(tmp_path / "none.yaml"), FILE_KEY
     with TestClient(create_app(config)) as client:
         assert client.get("/public-config").json()["devLogin"] is False
         assert_error(client.get("/jobs", headers=bearer("dev-token")), 401, "unauthorized")
@@ -196,7 +197,7 @@ def test_dev_login_enabled_from_core_env(tmp_path, monkeypatch):
     monkeypatch.delenv("DEV_LOGIN", raising=False)
     env = tmp_path / "core.env"
     env.write_text(f"DEV_LOGIN=1\nDATA_DIR={tmp_path / 'data'}\nMODULES_FILE={tmp_path / 'none.yaml'}\n"
-                   f"GOOGLE_CLIENT_ID={AUDIENCE}\n", encoding="utf-8")
+                   f"GOOGLE_CLIENT_ID={AUDIENCE}\nFILE_KEY={FILE_KEY}\n", encoding="utf-8")
     monkeypatch.setenv("CORE_ENV", str(env))
     config = load_config()
     assert config.dev_login is True

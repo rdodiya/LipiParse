@@ -1,6 +1,6 @@
 ---
 title: Privacy
-description: What LipiParse does with your files, in plain words. Files are kept for 30 days and are not encrypted at rest.
+description: What LipiParse does with your files, in plain words. Files are kept for 30 days. Every stored file is protected with strong encryption.
 ---
 
 ## How long files are kept
@@ -9,7 +9,7 @@ Files, extracted results and search data are kept for 30 days, then deleted.
 
 ## Encryption
 
-Files are not encrypted at rest. Google Drive tokens are encrypted.
+Every stored file is protected with strong encryption. Google Drive tokens are encrypted.
 
 ## Turning history off
 

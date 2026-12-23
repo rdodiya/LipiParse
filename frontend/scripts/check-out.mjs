@@ -32,8 +32,12 @@ export function checkOut(out) {
   }
 
   const privacy = read('privacy/index.html');
-  for (const s of ['kept for 30 days', 'not encrypted at rest']) {
+  // The body sentence is required: the footer's short form alone would also pass a page that dropped the body sentence.
+  for (const s of ['kept for 30 days', 'Every stored file is protected with strong encryption']) {
     if (!privacy.includes(s)) errors.push(`privacy/index.html must say "${s}"`);
+  }
+  for (const bad of ['not encrypted at rest', 'not yet encrypted']) {
+    if (privacy.includes(bad)) errors.push(`privacy/index.html must not say "${bad}"`);
   }
   if (!/<loc>[^<]*\/privacy\/<\/loc>/.test(read('sitemap.xml'))) errors.push('sitemap.xml must list the privacy page');
   if (!/^Sitemap: https?:\/\//m.test(read('robots.txt'))) errors.push('robots.txt must point at the sitemap');

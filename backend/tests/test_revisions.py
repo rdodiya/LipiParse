@@ -12,6 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from contracts.stubs import serve_in_thread
+from tests.keys import FILE_KEY
 from core import results
 from core.app import create_app
 from core.config import Config
@@ -43,7 +44,7 @@ def system(tmp_path, document=None, pipelines=True):
         if pipelines:
             yaml += "pipelines:\n  table: [document.table, export]\n"
         (tmp_path / "modules.yaml").write_text(yaml, encoding="utf-8")
-        config = Config(cors_origin=ORIGIN, data_dir=str(tmp_path / "data"), modules_file=str(tmp_path / "modules.yaml"), tokens=TOKENS, dev_login=True)
+        config = Config(file_key=FILE_KEY, cors_origin=ORIGIN, data_dir=str(tmp_path / "data"), modules_file=str(tmp_path / "modules.yaml"), tokens=TOKENS, dev_login=True)
         with TestClient(create_app(config)) as client:
             yield client, client.app.state.store, client.app
 

@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
 from contracts.stubs import create_stub, serve_in_thread
+from tests.keys import FILE_KEY
 from core.app import create_app as create_core
 from core.config import Config
 from core.worker import run_once
@@ -36,7 +37,7 @@ def core(tmp_path, modules: dict[str, str], **overrides):
     lines = "".join(f"  {k}: {v}\n" for k, v in modules.items())
     steps = [k for k in ("ocr", "document.table") if k in modules]
     yaml.write_text(f"modules:\n{lines}" + (f"pipelines:\n  table: [{', '.join(steps)}]\n" if steps else ""), encoding="utf-8")
-    config = Config(cors_origin="http://localhost:3000", data_dir=str(tmp_path / "data"), modules_file=str(yaml),
+    config = Config(file_key=FILE_KEY, cors_origin="http://localhost:3000", data_dir=str(tmp_path / "data"), modules_file=str(yaml),
                     dev_login=True, tokens=TOKENS, **overrides)
     with TestClient(create_core(config)) as client:
         yield client

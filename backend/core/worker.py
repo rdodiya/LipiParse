@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import drive_worker
-from .config import load_config
+from .config import file_key_problem, load_config
 from .drive import HttpDriveClient, keys as drive_keys
 from .pipeline import PipelineError, Step, run_pipeline
 from .policy_client import PolicyClient
@@ -103,7 +103,9 @@ def run_once(store: Store, registry: Registry, **options) -> bool:
 def main(poll_seconds: float = 2.0) -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
     config = load_config()
-    store = Store(str(Path(config.data_dir) / "core.db"), str(Path(config.data_dir) / "files"))
+    if problem := file_key_problem(config):
+        raise ValueError(problem)
+    store = Store(str(Path(config.data_dir) / "core.db"), str(Path(config.data_dir) / "files"), file_key=config.file_key)
     registry = load_registry(config.modules_file)
     if recovered := recover_running_jobs(store, registry):
         log.warning("worker start: %d job(s) left running were failed", len(recovered))

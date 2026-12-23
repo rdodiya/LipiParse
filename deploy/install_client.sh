@@ -85,6 +85,13 @@ if [ -f "$bundle/core.env" ]; then
     printf '%s' "$v" | grep -Eq '^[A-Za-z0-9_-]{1,64}$' || bad "DEFAULT_CLIENT_ID may hold only letters, digits, '-' and '_' (1 to 64)"
     [ "$v" != default ] || bad "DEFAULT_CLIENT_ID must name this client, not 'default'"
   fi
+  # FILE_KEY encrypts every stored file. Its value is never printed, even when wrong (need() would echo it), and never
+  # held in a shell variable or an argument: the value only travels through pipes, so `sh -x` cannot trace it.
+  if ! val "$bundle/core.env" FILE_KEY | grep -q .; then
+    bad "FILE_KEY is missing or empty in core.env (generate one: deploy/RUNBOOK.md, 'File encryption key')"
+  else
+    val "$bundle/core.env" FILE_KEY | grep -Eq '^[A-Za-z0-9_-]{43}=(,[A-Za-z0-9_-]{43}=)*$' || bad "FILE_KEY must be one or more 32-byte urlsafe base64 keys (43 characters and '='), comma separated; the value is not shown (generate one: deploy/RUNBOOK.md)"
+  fi
   domains=$(val "$bundle/core.env" ALLOWED_EMAIL_DOMAINS)
   emails=$(val "$bundle/core.env" ALLOWED_EMAILS)
   if [ -z "$domains" ] && [ -z "$emails" ]; then
@@ -132,6 +139,7 @@ if [ "$dry" -eq 0 ]; then
   command -v python3 >/dev/null 2>&1 || bad "python3 is not installed (3.12 or newer is required)"
   python3 -c 'import sys; sys.exit(sys.version_info < (3, 12))' 2>/dev/null || bad "python3 3.12 or newer is required (python3-venv too: apt install python3-venv)"
   command -v systemctl >/dev/null 2>&1 || bad "systemctl not found: this installer is for a systemd VM"
+  command -v runuser >/dev/null 2>&1 || bad "runuser not found (util-linux): it converts stored files as the client's service user"
 fi
 
 if [ "$errors" -gt 0 ]; then
@@ -157,6 +165,15 @@ ensure_user() {
 step "users (unprivileged, no login): lipiparse runs the shared modules, $user runs this client's core and worker"
 ensure_user lipiparse
 ensure_user "$user"
+
+step "stop this client's retention timer, core and worker (before the code changes: a crashing old core must not restart on new code and unconverted files)"
+# Nothing may write or delete files from here until they are converted. The services stay stopped until the final step,
+# so any failure after this point leaves this client DOWN (deploy/RUNBOOK.md, 'File encryption key'). Nothing to stop
+# on a first install: the unit files do not exist yet.
+if [ "$dry" -eq 1 ] || { [ -f "$UNITS/lipiparse-core@.service" ] && [ -f "$UNITS/lipiparse-retention@.timer" ]; }; then
+  run systemctl stop "lipiparse-retention@$client.timer" "lipiparse-retention@$client.service" "lipiparse-core@$client.service" "lipiparse-worker@$client.service" \
+    || die "could not stop the services of '$client'; nothing was changed"
+fi
 
 step "code to $PREFIX/backend (root-owned; replaced as a whole on every run)"
 run install -d -m 755 "$PREFIX"
@@ -190,7 +207,7 @@ if [ -d "$bundle/secrets" ]; then
     [ -f "$s" ] && run install -m 600 -o "$user" -g "$user" "$s" "$cfg/secrets/$(basename "$s")"
   done
 fi
-run install -d -m 750 -o "$user" -g "$user" "$VAR/$client"
+run install -d -m 750 -o "$user" -g "$user" "$VAR/$client" "$VAR/$client/files"
 run install -d -m 750 -o lipiparse -g lipiparse "$VAR/modules"
 run install -d -m 755 "$TESSDATA"
 
@@ -230,6 +247,13 @@ for p in $(grep -v '^[[:space:]]*#' "$bundle/modules.yaml" | grep -Eo '127\.0\.0
   esac
 done
 run systemctl daemon-reload
+
+step "encrypt stored files: convert files written before encryption, as $user (the services are stopped)"
+# Any failure stops the install here, so the NEW core and worker are never started on a half-converted folder.
+# env -i: a FILE_KEY or DATA_DIR exported in root's shell must not override core.env. umask 077 and the service user
+# keep every file private to $user, as in the units.
+run runuser -u "$user" -- env -i PATH=/usr/local/bin:/usr/bin:/bin CORE_ENV="$cfg/core.env" DATA_DIR="$VAR/$client" PYTHONDONTWRITEBYTECODE=1 sh -c "umask 077 && cd $PREFIX/backend && $PREFIX/venv/bin/python -m core.encrypt_files" \
+  || die "stored files were not all converted (see FAILED lines above). The retention timer, core and worker of '$client' are STOPPED (and still enabled: systemctl disable them until this is fixed) and the new code is already installed. Fix or remove the files named, then re-run this script: deploy/RUNBOOK.md, 'File encryption key'"
 
 step "enable and (re)start: modules first, then this client's core and worker; retention timer daily"
 for m in $used; do
