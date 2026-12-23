@@ -200,8 +200,7 @@ describe('settings', () => {
     const toggle = await screen.findByRole('switch', { name: /Keep history/ });
     expect((toggle as HTMLInputElement).checked).toBe(true);
     expect(screen.getByText(/kept 30 days/)).toBeTruthy();
-    expect(screen.getByText(/Uploaded files are encrypted at rest/)).toBeTruthy();
-    expect(screen.getByText(/not yet/)).toBeTruthy();
+    expect(screen.getByText(/Every stored file is protected with strong encryption/)).toBeTruthy();
 
     fireEvent.click(toggle);
     const warn = await screen.findByRole('alertdialog');

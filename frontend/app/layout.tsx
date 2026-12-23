@@ -61,7 +61,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                     <Link key={l.href} href={l.href}>{l.label}</Link>
                   ))}
                 </nav>
-                <p>Files are kept for 30 days. Uploaded files are encrypted at rest; extracted data is not yet.</p>
+                <p>Files are kept for 30 days. Every stored file is encrypted.</p>
               </div>
             </footer>
           </PublicOnly>

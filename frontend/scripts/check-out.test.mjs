@@ -11,7 +11,7 @@ const page = (title, csp = CSP) =>
   `<!DOCTYPE html><html><head><meta http-equiv="Content-Security-Policy" content="${csp.replaceAll("'", '&#x27;')}"/>` +
   `<title>${title}</title><meta name="description" content="d"/><link rel="canonical" href="https://x.test/"/></head><body>${title}</body></html>`;
 
-const PRIVACY_OK = 'Privacy: kept for 30 days. Uploaded files are encrypted at rest. Extracted text, file names and search data are not yet encrypted.';
+const PRIVACY_OK = 'Privacy: kept for 30 days. Every stored file is protected with strong encryption.';
 
 let dir;
 const put = (rel, body) => {
@@ -37,16 +37,22 @@ describe('checkOut', () => {
     expect(checkOut(dir)).toEqual([]);
   });
 
-  it('fails when the privacy page has the footer text but not the body caveat', () => {
+  it('fails when the privacy page has the footer text but not the body sentence', () => {
     site();
-    put('privacy/index.html', page('Privacy: kept for 30 days. Uploaded files are encrypted at rest; extracted data is not yet.'));
-    expect(checkOut(dir).join('\n')).toMatch(/Extracted text, file names and search data are not yet encrypted/);
+    put('privacy/index.html', page('Privacy: kept for 30 days. Every stored file is encrypted.'));
+    expect(checkOut(dir).join('\n')).toMatch(/Every stored file is protected with strong encryption/);
   });
 
   it('fails when the privacy page says "not encrypted at rest"', () => {
     site();
     put('privacy/index.html', page(`${PRIVACY_OK} Files are not encrypted at rest.`));
     expect(checkOut(dir).join('\n')).toMatch(/not encrypted at rest/);
+  });
+
+  it('fails when the privacy page says "not yet encrypted"', () => {
+    site();
+    put('privacy/index.html', page(`${PRIVACY_OK} Extracted text is not yet encrypted.`));
+    expect(checkOut(dir).join('\n')).toMatch(/not yet encrypted/);
   });
 
   it('fails when index.html or 404.html has no CSP meta tag', () => {

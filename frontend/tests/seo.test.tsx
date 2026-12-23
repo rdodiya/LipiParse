@@ -42,13 +42,13 @@ describe('content route', () => {
     expect(m.openGraph).toMatchObject({ url: m.alternates?.canonical, siteName: 'LipiParse', title: 'Privacy | LipiParse' });
   });
 
-  it('privacy page says files are kept for 30 days and uploaded files are encrypted at rest', async () => {
+  it('privacy page says files are kept for 30 days and every stored file is encrypted', async () => {
     render(await ContentPage(params('privacy')));
     expect(screen.getByRole('heading', { level: 1, name: 'Privacy' })).toBeTruthy();
     const text = document.body.textContent ?? '';
     expect(text).toContain('kept for 30 days');
-    expect(text).toContain('Uploaded files are encrypted at rest');
-    expect(text).toContain('not yet');
+    expect(text).toContain('Every stored file is protected with strong encryption');
+    expect(text).toContain('Google Drive tokens are encrypted');
   });
 
   it('pricing page says plainly that plans and prices are not set yet, with no price figures', async () => {

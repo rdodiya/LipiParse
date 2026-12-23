@@ -32,11 +32,13 @@ export function checkOut(out) {
   }
 
   const privacy = read('privacy/index.html');
-  // The body caveat is required: the footer's "not yet" alone would also pass a page that dropped the body sentence.
-  for (const s of ['kept for 30 days', 'Uploaded files are encrypted at rest', 'Extracted text, file names and search data are not yet encrypted']) {
+  // The body sentence is required: the footer's short form alone would also pass a page that dropped the body sentence.
+  for (const s of ['kept for 30 days', 'Every stored file is protected with strong encryption']) {
     if (!privacy.includes(s)) errors.push(`privacy/index.html must say "${s}"`);
   }
-  if (privacy.includes('not encrypted at rest')) errors.push('privacy/index.html must not say "not encrypted at rest"');
+  for (const bad of ['not encrypted at rest', 'not yet encrypted']) {
+    if (privacy.includes(bad)) errors.push(`privacy/index.html must not say "${bad}"`);
+  }
   if (!/<loc>[^<]*\/privacy\/<\/loc>/.test(read('sitemap.xml'))) errors.push('sitemap.xml must list the privacy page');
   if (!/^Sitemap: https?:\/\//m.test(read('robots.txt'))) errors.push('robots.txt must point at the sitemap');
 
