@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from openpyxl import load_workbook
 
 from contracts.stubs import create_stub, serve_in_thread
+from tests.keys import FILE_KEY
 from core.app import create_app
 from core.config import Config
 from core.results import JobResult
@@ -48,7 +49,7 @@ def system(tmp_path, policy=None, export_url: str | None = None):
         if policy is not None:
             modules += f"  policy: {stack.enter_context(serve_in_thread(policy))}\n"
         (tmp_path / "modules.yaml").write_text(f"modules:\n{modules}", encoding="utf-8")
-        config = Config(cors_origin=ORIGIN, data_dir=str(tmp_path / "data"), modules_file=str(tmp_path / "modules.yaml"), tokens=TOKENS, dev_login=True)
+        config = Config(file_key=FILE_KEY, cors_origin=ORIGIN, data_dir=str(tmp_path / "data"), modules_file=str(tmp_path / "modules.yaml"), tokens=TOKENS, dev_login=True)
         with TestClient(create_app(config)) as client:
             yield client, client.app.state.store
 
@@ -140,7 +141,7 @@ def test_export_module_down_or_not_configured_is_503_module_unavailable(tmp_path
         r = client.get(f"/jobs/{job.id}/export?format=csv", headers=A)
         assert r.status_code == 503 and r.json() == {"code": "module_unavailable", "message": r.json()["message"], "retryable": True}
     (tmp_path / "modules.yaml").write_text("modules: {}\n", encoding="utf-8")
-    config = Config(cors_origin=ORIGIN, data_dir=str(tmp_path / "data2"), modules_file=str(tmp_path / "modules.yaml"), tokens=TOKENS, dev_login=True)
+    config = Config(file_key=FILE_KEY, cors_origin=ORIGIN, data_dir=str(tmp_path / "data2"), modules_file=str(tmp_path / "modules.yaml"), tokens=TOKENS, dev_login=True)
     with TestClient(create_app(config)) as client:
         job = done_job(client.app.state.store)
         assert client.get(f"/jobs/{job.id}/export?format=csv", headers=A).json()["code"] == "module_unavailable"

@@ -4,6 +4,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from contracts.stubs import create_stub, serve_in_thread
+from tests.keys import FILE_KEY
 from core.app import create_app
 from core.config import Config
 from core.registry import load_registry
@@ -22,7 +23,7 @@ def write_modules(tmp_path, modules: dict[str, str]) -> str:
 
 
 def make_client(tmp_path, modules: dict[str, str] | None = None) -> TestClient:
-    config = Config(cors_origin=ORIGIN, data_dir=str(tmp_path / "data"),
+    config = Config(file_key=FILE_KEY, cors_origin=ORIGIN, data_dir=str(tmp_path / "data"),
                     modules_file=write_modules(tmp_path, modules or {}), tokens=TOKENS, dev_login=True)
     return TestClient(create_app(config))
 
@@ -64,7 +65,7 @@ def test_delete_other_tenant_job_is_404(client):
 
 
 def test_queue_serves_tenants_round_robin(tmp_path):
-    store = Store(str(tmp_path / "core.db"), str(tmp_path / "files"))
+    store = Store(str(tmp_path / "core.db"), str(tmp_path / "files"), file_key=FILE_KEY)
     a_jobs = [store.create_job("tenant-a", "a@local", f"a{i}.pdf", b"%PDF") for i in range(3)]
     b_job = store.create_job("tenant-b", "b@local", "b.pdf", b"%PDF")
     order = [store.claim_next_job() for _ in range(4)]
@@ -162,7 +163,7 @@ def test_public_config_shape(client):
 
 
 def test_public_config_passes_the_optional_trial_through(tmp_path):
-    config = Config(data_dir=str(tmp_path / "data"), modules_file=write_modules(tmp_path, {}))
+    config = Config(file_key=FILE_KEY, data_dir=str(tmp_path / "data"), modules_file=write_modules(tmp_path, {}))
     assert "trial" not in TestClient(create_app(config)).get("/public-config").json()  # no trial claim unless configured
     config.public_config["trial"] = {"scans": 2, "pages": 3}
     assert TestClient(create_app(config)).get("/public-config").json()["trial"] == {"scans": 2, "pages": 3}

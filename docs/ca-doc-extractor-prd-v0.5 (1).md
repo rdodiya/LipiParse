@@ -350,7 +350,7 @@ Financial documents are sensitive. v1 needs: HTTPS only, per-user access to file
 - **Decision (v0.5 addendum 2): compression is lossless only.** Stored files are compressed with `gzip` (or `zstd`) and restored byte for byte, so content and format are never changed. No lossy recompression of PDFs or images. Files that are already compressed (PDF, JPG, `.xlsx`) are stored as they are when compression saves little.
 - **Compressed requests and responses:** Caddy serves API responses with `encode zstd gzip` (JSON, CSV, Markdown and text compress well). The browser decompresses transparently, so content and format are unchanged. Already compressed downloads are not compressed again.
 - Capacity check, using an assumed 1 MB per page average (to be replaced by measured values): 200 GB over 30 days allows about 6.6 GB a day, which is roughly 6,600 pages a day. The OCR throughput on 1 GB (question 17) is likely to be the tighter limit.
-- The privacy page must say files stay 30 days and are **not encrypted at rest** (decided, question 26). This does not apply to Google Drive tokens: they are credentials and are stored encrypted (see the Drive decision below).
+- The privacy page must say files stay 30 days and are **not encrypted at rest** (decided, question 26; **superseded**: see `docs/superpowers/specs/2026-12-22-file-encryption-design.md`, stored files are now encrypted). This does not apply to Google Drive tokens: they are credentials and are stored encrypted (see the Drive decision below).
 
 **History screen.** The user sees past jobs (name, date, party, status), can **preview** and **download** the original and the converted files, search them (section 4.1), and delete any one at once.
 
@@ -540,7 +540,7 @@ Review focus (cases the PRD does not state but a user will hit): a module that i
 - **23 Drive:** background upload at export, if the user enabled it (read as server-side, option A).
 - **24 History off:** 7-day grace period, then deletion by the nightly job. Stored files are compressed losslessly; API responses use `zstd`/`gzip` compression; content and format never change.
 - **25 Edit trust:** "revision 2, edited by you" is enough; no cell-level audit trail.
-- **26 Encryption at rest:** none for documents. Drive refresh tokens are still stored encrypted.
+- **26 Encryption at rest:** none for documents. Drive refresh tokens are still stored encrypted. **Superseded** by `docs/superpowers/specs/2026-12-22-file-encryption-design.md`: stored files are now encrypted.
 - **27 Compression and storage:** gzip for stored files, measured on the shared samples; a storage adapter lets files move to Oracle or another S3-compatible cloud store later.
 - **28 Name:** LipiParse (domain and trademark still to check).
 - **29 Borrowed features:** every "Adopt" row in section 2.2 is in this version (tasks 13 to 16).

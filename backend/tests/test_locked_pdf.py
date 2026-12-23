@@ -4,7 +4,6 @@ Rules under test: the password is used in memory at upload only; the original (e
 the worker reads a derived decrypted copy; nothing is stored or counted when the password is missing or wrong.
 """
 import contextlib
-import gzip
 import io
 import logging
 import sqlite3
@@ -17,6 +16,7 @@ from fastapi.testclient import TestClient
 from pypdf import PdfReader
 
 from contracts.stubs import create_stub, serve_in_thread
+from tests.keys import FILE_KEY
 from core.app import create_app
 from core.config import Config
 from core.retention import run_retention
@@ -90,7 +90,7 @@ def system(tmp_path, policy=None, ocr=None):
             urls["policy"] = stack.enter_context(serve_in_thread(policy))
         (tmp_path / "modules.yaml").write_text(
             "modules:\n" + "".join(f"  {k}: {v}\n" for k, v in urls.items()) + "pipelines:\n  table: [ocr, document.table, export]\n", encoding="utf-8")
-        config = Config(cors_origin=ORIGIN, data_dir=str(tmp_path / "data"), modules_file=str(tmp_path / "modules.yaml"),
+        config = Config(file_key=FILE_KEY, cors_origin=ORIGIN, data_dir=str(tmp_path / "data"), modules_file=str(tmp_path / "modules.yaml"),
                         tokens=TOKENS, dev_login=True, demo_client_ids=frozenset({"demo"}))
         with TestClient(create_app(config)) as client:
             yield client, client.app.state.store, client.app.state.registry, received
@@ -109,7 +109,7 @@ def assert_error(response, status, code):
 
 
 def stored_files(tmp_path) -> list[Path]:
-    return sorted((tmp_path / "data" / "files").rglob("*.gz"))
+    return sorted((tmp_path / "data" / "files").rglob("*.enc"))
 
 
 def work(store, registry):
@@ -178,13 +178,13 @@ def test_password_not_in_db_or_logs(tmp_path, caplog):
     needle = PASSWORD.encode()
     assert PASSWORD not in caplog.text and PASSWORD + "x" not in caplog.text
     scanned = 0
-    for path in (tmp_path / "data").rglob("*"):  # core.db, its -wal and -shm, every stored file (raw and gunzipped)
+    for path in (tmp_path / "data").rglob("*"):  # core.db, its -wal and -shm, every stored file (encrypted and decrypted)
         if path.is_file():
             raw = path.read_bytes()
             scanned += 1
             assert needle not in raw, path
-            if path.suffix == ".gz":
-                assert needle not in gzip.decompress(raw), path
+            if path.suffix == ".enc":
+                assert needle not in store.storage.get(path.relative_to(tmp_path / "data" / "files").as_posix().removesuffix(".enc")), path
     assert scanned >= 2
 
 
@@ -229,7 +229,7 @@ def test_failed_password_does_not_consume_a_demo_scan(tmp_path):
     with contextlib.ExitStack() as stack:
         policy = stack.enter_context(serve_in_thread(create_demo_policy(str(tmp_path / "policy.db"))))
         (tmp_path / "modules.yaml").write_text(f"modules:\n  policy: {policy}\n", encoding="utf-8")
-        config = Config(cors_origin=ORIGIN, data_dir=str(tmp_path / "data"), modules_file=str(tmp_path / "modules.yaml"), tokens=TOKENS, dev_login=True)
+        config = Config(file_key=FILE_KEY, cors_origin=ORIGIN, data_dir=str(tmp_path / "data"), modules_file=str(tmp_path / "modules.yaml"), tokens=TOKENS, dev_login=True)
         with TestClient(create_app(config)) as client:
             locked, plain = make_pdf(password=PASSWORD), make_pdf()
             for attempt in (None, "wrong", "wrong2", None, "wrong3"):
@@ -243,7 +243,7 @@ def test_an_invalid_party_does_not_consume_a_demo_scan(tmp_path):
     with contextlib.ExitStack() as stack:
         policy = stack.enter_context(serve_in_thread(create_demo_policy(str(tmp_path / "policy.db"))))
         (tmp_path / "modules.yaml").write_text(f"modules:\n  policy: {policy}\n", encoding="utf-8")
-        config = Config(cors_origin=ORIGIN, data_dir=str(tmp_path / "data"), modules_file=str(tmp_path / "modules.yaml"), tokens=TOKENS, dev_login=True)
+        config = Config(file_key=FILE_KEY, cors_origin=ORIGIN, data_dir=str(tmp_path / "data"), modules_file=str(tmp_path / "modules.yaml"), tokens=TOKENS, dev_login=True)
         with TestClient(create_app(config)) as client:
             for _ in range(3):
                 assert upload(client, make_pdf(), party_id="no-such-party", headers=DEMO).status_code == 404
@@ -289,7 +289,7 @@ def test_a_database_from_before_b10_is_migrated(tmp_path):
                    "user_id TEXT NOT NULL, name TEXT NOT NULL, party_id TEXT, content_type TEXT, status TEXT NOT NULL DEFAULT 'queued', "
                    "error_code TEXT, error_message TEXT, created_at TEXT NOT NULL, max_pages INTEGER)")
         db.execute("INSERT INTO jobs (id, client_id, user_id, name, created_at) VALUES ('old1', 'tenant-a', 'u', 'old.pdf', '2026-01-01')")
-    store = Store(str(db_path), str(tmp_path / "files"))
+    store = Store(str(db_path), str(tmp_path / "files"), file_key=FILE_KEY)
     assert store.get_job("tenant-a", "old1").locked is False
     assert store.add_party("tenant-a", "Acme")["name"] == "Acme"
 
@@ -333,7 +333,7 @@ def test_page_limit_at_upload_keeps_the_demo_policy_rule_and_burns_no_scan(tmp_p
     with contextlib.ExitStack() as stack:
         policy = stack.enter_context(serve_in_thread(create_demo_policy(str(tmp_path / "policy.db"))))
         (tmp_path / "modules.yaml").write_text(f"modules:\n  policy: {policy}\n", encoding="utf-8")
-        config = Config(cors_origin=ORIGIN, data_dir=str(tmp_path / "data"), modules_file=str(tmp_path / "modules.yaml"), tokens=TOKENS, dev_login=True)
+        config = Config(file_key=FILE_KEY, cors_origin=ORIGIN, data_dir=str(tmp_path / "data"), modules_file=str(tmp_path / "modules.yaml"), tokens=TOKENS, dev_login=True)
         with TestClient(create_app(config)) as client:
             for _ in range(3):
                 assert_error(upload(client, make_pdf(4), headers=DEMO), 422, "page_limit")

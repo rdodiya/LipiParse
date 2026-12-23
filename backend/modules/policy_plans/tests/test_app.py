@@ -15,6 +15,7 @@ import yaml
 from fastapi.testclient import TestClient
 
 from contracts.stubs import create_stub, serve_in_thread
+from tests.keys import FILE_KEY
 from core.app import create_app as create_core
 from core.config import Config, load_config as load_core_config
 from core.worker import run_once
@@ -213,7 +214,7 @@ def core(tmp_path, modules: dict[str, str], **overrides):
     lines = "".join(f"  {k}: {v}\n" for k, v in modules.items())
     steps = [k for k in ("ocr", "document.table") if k in modules]
     yaml_file.write_text(f"modules:\n{lines}" + (f"pipelines:\n  table: [{', '.join(steps)}]\n" if steps else ""), encoding="utf-8")
-    config = Config(cors_origin="http://localhost:3000", data_dir=str(tmp_path / "data"), modules_file=str(yaml_file),
+    config = Config(file_key=FILE_KEY, cors_origin="http://localhost:3000", data_dir=str(tmp_path / "data"), modules_file=str(yaml_file),
                     dev_login=True, tokens=TOKENS, **overrides)
     with TestClient(create_core(config)) as client:
         yield client
@@ -281,7 +282,7 @@ def test_prices_come_from_config(tmp_path, monkeypatch):
         public.write_text(json.dumps({"brand": {"name": "T"}, **({"plans": block} if block else {})}), encoding="utf-8")
         monkeypatch.setenv("PUBLIC_CONFIG_FILE", str(public))
         config = load_core_config(str(tmp_path / "no-core.env"))
-        config.modules_file, config.data_dir = str(tmp_path / "none.yaml"), str(tmp_path / "data")
+        config.modules_file, config.data_dir, config.file_key = str(tmp_path / "none.yaml"), str(tmp_path / "data"), FILE_KEY
         with TestClient(create_core(config)) as client:
             return client.get("/public-config").json()
 

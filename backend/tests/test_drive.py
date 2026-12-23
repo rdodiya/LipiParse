@@ -12,6 +12,7 @@ from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 
 from contracts.stubs import serve_in_thread
+from tests.keys import FILE_KEY
 from core import drive, drive_worker
 from core.app import create_app
 from core.config import Config, load_config
@@ -67,7 +68,7 @@ def drive_config(tmp_path, **overrides) -> Config:
                   tokens=TOKENS, dev_login=True, drive_enabled=True, drive_client_id="cid.apps.googleusercontent.com",
                   drive_client_secret=CLIENT_SECRET, drive_redirect_uri="https://app.test/workspace/settings/",
                   drive_token_key=KEY)
-    return Config(**{**values, **overrides})
+    return Config(file_key=FILE_KEY, **{**values, **overrides})
 
 
 @contextlib.contextmanager
@@ -420,3 +421,16 @@ def test_drive_disabled_is_not_available(tmp_path):
 def test_public_config_reports_drive_when_enabled(tmp_path):
     with system(tmp_path) as (client, store, fake):
         assert client.get("/public-config").json()["drive"] is True
+
+
+def test_unreadable_original_fails_the_drive_save(tmp_path, caplog):
+    with system(tmp_path) as (client, store, fake):
+        connect(client)
+        job = done_job(store)
+        store.queue_drive_upload("tenant-a", job.id)
+        (enc,) = (tmp_path / "data").rglob("*.enc")
+        enc.write_bytes(b"LPE1junk")
+        with caplog.at_level(logging.WARNING):
+            assert run_drive(client) is True  # returns without raising (claimed one job)
+        assert drive_status(client, job) == "failed" and fake.uploads == []
+        assert "original unreadable" in caplog.text and "crashed" not in caplog.text
