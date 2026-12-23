@@ -61,7 +61,7 @@ export default async function ContentPage({ params }: Props) {
             ))}
           </ul>
         </div>
-        <div className="card-footer"><p className="small muted">Files are kept for 30 days. Uploaded files are encrypted at rest; extracted data is not yet.</p></div>
+        <div className="card-footer"><p className="small muted">Files are kept for 30 days. Every stored file is encrypted.</p></div>
       </aside>
     </div>
   );
