@@ -1,5 +1,6 @@
 """Route tests of the ocr module, with a fake engine (no OCR needed), plus the contract suite against the real app."""
 import base64
+import io
 import subprocess
 import sys
 from pathlib import Path
@@ -150,6 +151,50 @@ def test_the_engine_restores_misread_words_without_taking_runs_from_the_metadata
             return SimpleNamespace(pages=[SimpleNamespace(width=595, height=842, text_items=runs)], images=[])
 
     assert [b["text"] for b in Engine().extract(TINY_PDF, ["en"])["pages"][0]["blocks"]] == ["qr9ym", "20.00"]
+
+
+def test_a_latin_page_with_a_few_stray_indic_characters_is_read_again_in_english_only():
+    """Tesseract with eng+hin+guj reads some R's of 'R5 642.73' as the Gujarati digit 2; Gujarati and mixed pages stay."""
+    def ocr(text):
+        return SimpleNamespace(text=text, x=10, y=10, width=100, height=10, confidence=0.6, words=None)
+
+    first = {1: "-\u0ae860.00 R5 642.73 TRANSACTION CHARGE", 2: "\u0aaa\u0a97\u0abe\u0ab0 \u0a9c\u0aae\u0abe NEFT 2000.00", 3: "Hello"}
+
+    class Engine(service.LiteParseEngine):
+        calls = []
+
+        def _parse(self, data, **options):
+            self.calls.append((options.get("ocr_language"), options.get("target_pages")))
+            if options.get("extract_text_metadata"):
+                items = [[], [], []]
+            elif options.get("ocr_language") == "eng":
+                items = [[ocr("-R60.00 R5 642.73 TRANSACTION CHARGE")]]
+            else:
+                items = [[ocr(t)] for t in first.values()]
+            return SimpleNamespace(pages=[SimpleNamespace(width=595, height=842, text_items=i) for i in items], images=[])
+
+    engine = Engine()
+    pages = engine.extract(TINY_PDF, ["en", "hi", "gu"])["pages"]
+    assert [p["blocks"][0]["text"] for p in pages] == ["-R60.00 R5 642.73 TRANSACTION CHARGE", first[2], "Hello"]
+    assert ("eng", "1") in engine.calls and len([c for c in engine.calls if c[0] == "eng"]) == 1
+
+
+def test_real_engine_reads_a_small_latin_screenshot_without_indic_characters():
+    """A screenshot's text is about 9 px tall: read at its own size, eng+hin+guj gave the Gujarati digit 2 for R."""
+    pytest.importorskip("PIL")  # not a dependency of this module: the backend venv has it for export_xlsx
+    from PIL import Image, ImageDraw, ImageFont
+
+    rows = ["-R200.00 R7 822.73", "-R120.00 R7 702.73", "-R2 000.00 R5 702.73", "-R60.00 R5 642.73", "-R150.00 R5 492.73",
+            "-R15.00 R5 477.73", "R0.00 R5 477.73", "-R20.00 R5 457.73", "-R1 000.00 R4 457.73", "Current Balance R13.40"]
+    img = Image.new("L", (168, 205), 255)
+    draw, font = ImageDraw.Draw(img), ImageFont.load_default(12)
+    for i, row in enumerate(rows):
+        draw.text((5, 5 + i * 19.2), row, font=font, fill=0)
+    png = io.BytesIO()
+    img.save(png, "PNG", dpi=(144, 144))
+    text = " ".join(b["text"] for p in service.LiteParseEngine().extract(png.getvalue(), list(service.LANGUAGES))["pages"] for b in p["blocks"])
+    assert not [c for c in text if "\u0900" <= c <= "\u0aff"], text
+    assert sum(r.split()[0] in text.split() for r in rows) >= 7, text
 
 
 PAGE = {"page": 1, "width": 600, "height": 800, "blocks": []}
