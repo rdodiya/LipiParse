@@ -1,6 +1,6 @@
 # core
 
-The one process that owns identity, files, jobs and the SQLite database (PRD 8.3). It knows nothing about document
+The one process that owns identity, files, jobs and the encrypted SQLite database (PRD 8.3). It knows nothing about document
 types or business rules and never imports `modules/`; it reaches modules over HTTP through the registry.
 
 ## Files
@@ -9,7 +9,7 @@ types or business rules and never imports `modules/`; it reaches modules over HT
 |---|---|
 | `app.py` | `create_app(config=None) -> FastAPI`: error shape, CORS, `/public-config`, `/status`, mounts the job routes |
 | `jobs.py` | `/jobs` routes (thin), `ApiError`, the `caller` auth dependency, `public_job()` (the JSON the frontend reads) |
-| `store.py` | `Store` and `Job`: the only code that touches SQLite and (through `storage.py`) the tenant files; every tenant query takes `client_id` |
+| `store.py` | `Store` and `Job`: the only code that touches the database and (through `storage.py`) the tenant files; `connect()` opens `core.db` with SQLCipher under a key derived from `FILE_KEY` (`db_keys`); every tenant query takes `client_id` |
 | `parties.py` | `GET /parties`, `POST /parties {name}`: a tenant's client workspaces; `clean_name` holds the name rules |
 | `templates.py` | `/templates` routes, `apply_mapping(columns, rows, mapping)` and `use_template(...)` (the worker's call): saved column mappings, see Templates below |
 | `pdf_unlock.py` | `unlock_pdf(data, password) -> bytes` and `open_pdf(...) -> (bytes, pages)`: opens a locked PDF in memory with pypdf; `PdfError` `password_required` / `password_wrong` / `corrupt_file` |
@@ -41,8 +41,8 @@ process environment, which wins.
 | Variable | Default | Meaning |
 |---|---|---|
 | `CORS_ORIGIN` | `http://localhost:3000` | The only browser origin allowed. A request with any other `Origin` gets `403 forbidden_origin` |
-| `DATA_DIR` | `data` | `core.db` (SQLite, WAL) and `files/<client_id>/<job_id>.enc` |
-| `FILE_KEY` | (empty) | **Required.** AES-256 key(s) that encrypt every stored file: 32 random bytes as urlsafe base64 (44 characters), comma separated for rotation (the first encrypts, all decrypt). Generate: `python -c "import base64,os;print(base64.urlsafe_b64encode(os.urandom(32)).decode())"`. A secret: `core.env` only, never committed, never logged. Missing or malformed: the core and the worker refuse to start, naming the variable. **Lost key = lost files**: keep a copy apart from the file backups |
+| `DATA_DIR` | `data` | `core.db` (SQLCipher: encrypted SQLite, WAL) and `files/<client_id>/<job_id>.enc` |
+| `FILE_KEY` | (empty) | **Required.** AES-256 key(s) that encrypt every stored file: 32 random bytes as urlsafe base64 (44 characters), comma separated for rotation (the first encrypts, all decrypt). Generate: `python -c "import base64,os;print(base64.urlsafe_b64encode(os.urandom(32)).decode())"`. A secret: `core.env` only, never committed, never logged. Missing or malformed: the core and the worker refuse to start, naming the variable. **Lost key = lost database and files**: keep a copy apart from the backups. The database key is derived from the first key (HMAC-SHA256), so one `FILE_KEY` protects both. The `sqlite3` command-line tool cannot read `core.db` |
 | `MODULES_FILE` | `modules.yaml` | The registry file (below). Missing file: no modules, no policy |
 | `PUBLIC_CONFIG_FILE` | (built-in defaults) | JSON served at `GET /public-config`; `googleClientId` and `devLogin` in it are always replaced by `GOOGLE_CLIENT_ID` and `DEV_LOGIN`. Its optional `plans` block is served as it is (see Plans below) |
 | `CORE_ENV` | `core.env` | Where to read the env file |
@@ -545,5 +545,5 @@ The frontend (`frontend/public/config.json` has `apiBase` `http://localhost:8000
 ## Test
 
 ```
-python -m pytest tests/test_tenancy.py tests/test_pipeline.py tests/test_export.py tests/test_identity.py tests/test_retention.py tests/test_history_search.py tests/test_revisions.py tests/test_pdf_unlock.py tests/test_locked_pdf.py tests/test_parties.py tests/test_drive.py tests/test_templates.py tests/test_compare.py -q
+python -m pytest tests/test_tenancy.py tests/test_pipeline.py tests/test_export.py tests/test_identity.py tests/test_retention.py tests/test_history_search.py tests/test_revisions.py tests/test_pdf_unlock.py tests/test_locked_pdf.py tests/test_parties.py tests/test_drive.py tests/test_templates.py tests/test_compare.py tests/test_db_encryption.py -q
 ```

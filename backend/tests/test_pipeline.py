@@ -1,7 +1,7 @@
 """Pipeline runner and worker (Task B3): three steps over contract stubs, retry only `retryable`, a dead module fails
 the job and keeps the file, the worker carries on."""
 import contextlib
-import sqlite3
+import sqlcipher3
 
 import pytest
 from fastapi.responses import JSONResponse
@@ -179,7 +179,7 @@ def test_revision_1_is_never_overwritten(tmp_path):
     store = Store(str(tmp_path / "core.db"), str(tmp_path / "files"), file_key=FILE_KEY)
     job = new_job(store)
     store.save_result("tenant-a", job.id, JobResult([{"field": "a", "header": "A"}], [{"a": 1}], []))
-    with pytest.raises(sqlite3.IntegrityError):
+    with pytest.raises(sqlcipher3.IntegrityError):
         store.save_result("tenant-a", job.id, JobResult([], [], []))
     assert store.get_result("tenant-a", job.id).rows == [{"a": 1}]
     assert store.get_result("tenant-b", job.id) is None

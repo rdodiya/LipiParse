@@ -25,7 +25,7 @@ class StorageError(Exception):
     """A stored file cannot be decrypted, or no key was given. Never quotes the key."""
 
 
-def parse_keys(file_key: str) -> list[AESGCM]:
+def raw_keys(file_key: str) -> list[bytes]:
     """`FILE_KEY`: urlsafe base64 of 32 bytes, comma separated; the first encrypts, any decrypts."""
     try:
         raw = [base64.urlsafe_b64decode(k.strip()) for k in file_key.split(",")]
@@ -33,7 +33,11 @@ def parse_keys(file_key: str) -> list[AESGCM]:
         raw = []
     if not raw or any(len(r) != 32 for r in raw):
         raise ValueError("FILE_KEY must be one or more comma separated urlsafe base64 keys of 32 bytes")
-    return [AESGCM(r) for r in raw]
+    return raw
+
+
+def parse_keys(file_key: str) -> list[AESGCM]:
+    return [AESGCM(r) for r in raw_keys(file_key)]
 
 
 class Storage(Protocol):
