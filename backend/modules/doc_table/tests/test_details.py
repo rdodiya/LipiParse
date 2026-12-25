@@ -58,6 +58,38 @@ def test_text_after_the_table_is_after():
     assert d == [{"label": "This is a computer generated statement.", "value": "", "place": "after"}]
 
 
+PLAIN_ROWS = parse(s.ocr(s.statement_page()))[1]
+FOOTER = "This is a computer generated statement."
+
+
+def test_lone_footer_below_the_last_row_is_a_detail_not_a_row():
+    for y in (212, 225, 300):  # right under the last row (within the wrap distance), and far below
+        columns, rows, d = parse(one_page(s.footer(y)))
+        assert rows == PLAIN_ROWS and len(columns) == 3
+        assert d == [{"label": FOOTER, "value": "", "place": "after"}]
+
+
+def test_two_cell_footer_with_a_digit_is_a_detail_not_a_row():
+    columns, rows, d = parse(one_page([s.block("Generated on", 40, 300), s.block("01/04/2026 10:30", 330, 300)]))
+    assert rows == PLAIN_ROWS
+    assert d == [{"label": "Generated on", "value": "01/04/2026 10:30", "place": "after"}]
+
+
+def test_wrapped_last_description_stays_in_its_row():
+    wrapped = [*s.words("paid online", 120, 212), *s.words("with reference", 120, 224)]
+    columns, rows, d = parse(one_page(wrapped, s.footer(300)))
+    assert rows[:-1] == PLAIN_ROWS[:-1] and rows[-1]["narration"] == "Electricity bill paid online with reference"
+    assert [x["label"] for x in d] == [FOOTER]
+
+
+def test_footer_at_the_bottom_of_a_page_before_a_repeated_header_is_a_detail():
+    page2 = s.statement_page(2, rows=[("20/04/2026", "Rent paid", "5,000.00")])
+    both = s.ocr(s.page(1, s.statement_page()["blocks"] + s.footer(300)), page2)
+    columns, rows, d = parse(both)
+    assert len(rows) == len(PLAIN_ROWS) + 1 and rows[-1]["narration"] == "Rent paid"
+    assert d == [{"label": FOOTER, "value": "", "place": "after"}]
+
+
 def test_line_repeated_on_pages_is_kept_once_even_when_numbers_differ():
     labels = [x["label"] for x in details_of(two_pages())]
     assert labels.count("Page 1 of 2") == 1 and "Page 2 of 2" not in labels
