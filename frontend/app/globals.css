@@ -487,44 +487,47 @@ main:focus { outline: none; }
 .xl { margin: 16px 0 0 auto; width: 82%; border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); box-shadow: var(--shadow-lg); overflow: hidden; font-size: 0.8125rem; }
 .xl-bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); background: var(--muted); font-weight: 500; }
 .xl-bar .i { color: var(--success); }
-.xl table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-.xl th, .xl td { border: 1px solid var(--border); padding: 6px 8px; white-space: nowrap; text-align: left; }
-.xl th { background: var(--muted); color: var(--muted-foreground); font-weight: 500; font-size: 0.75rem; text-align: center; }
-.xl tbody th { width: 28px; }
-.xl td.num { text-align: right; }
-.xl .xl-head td { font-weight: 600; }
+:is(.xl, .p2r-sheet) table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+:is(.xl, .p2r-sheet) :is(th, td) { border: 1px solid var(--border); padding: 6px 8px; white-space: nowrap; text-align: left; }
+:is(.xl, .p2r-sheet) th { background: var(--muted); color: var(--muted-foreground); font-weight: 500; font-size: 0.75rem; text-align: center; }
+:is(.xl, .p2r-sheet) tbody th { width: 28px; }
+:is(.xl, .p2r-sheet) td.num { text-align: right; }
+:is(.xl, .p2r-sheet) .xl-head td { font-weight: 600; }
 
 /* A visible label on every drawn sample: "Sample data, not a real statement". */
 .sample-tag { display: inline-block; padding: 2px 10px; border: 1px dashed var(--input); border-radius: 999px; background: var(--card); color: var(--foreground); font-size: 0.75rem; font-weight: 500; white-space: nowrap; }
-/* From the page to rows: an invented bank statement page, each transaction outlined and numbered, landing as one row each in the table. */
+/* The whole page, not just the rows: an invented bank statement page in four numbered parts (picture, details above, table, text after),
+   and the Excel sheet that lays the same four parts out in that order, one empty row between them. */
 .p2r { display: grid; gap: 14px; }
 .p2r-panes { display: grid; grid-template-columns: minmax(0, 1fr) 40px minmax(0, 1.05fr); gap: 16px; align-items: center; }
-.p2r-page { background: var(--paper); color: var(--paper-ink); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-lg); padding: 22px 20px 24px; font-size: 0.75rem; line-height: 1.4; font-variant-numeric: tabular-nums; }
-.p2r-bank { display: flex; align-items: center; gap: 10px; padding-bottom: 10px; border-bottom: 1.5px solid var(--paper-ink); }
-.p2r-logo { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; border: 1.5px solid var(--paper-ink); font-weight: 700; font-size: 0.6875rem; }
+.p2r-page { background: var(--paper); color: var(--paper-ink); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-lg); padding: 14px 20px 18px; font-size: 0.75rem; line-height: 1.4; font-variant-numeric: tabular-nums; }
+.p2r-zone { position: relative; margin: 20px 0 0; padding: 12px 10px 10px; border-radius: 4px; box-shadow: inset 0 0 0 1.5px #0b7f78; }
+.p2r-zone.is-pic { width: fit-content; padding: 12px 14px 10px; }
+.p2r-chip { position: absolute; left: 8px; top: -9px; padding: 1px 9px; border-radius: 999px; background: #0b6862; color: #fff; font-size: 0.6875rem; font-weight: 600; line-height: 1.5; white-space: nowrap; }
+.p2r-logo { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; border: 1.5px solid var(--paper-ink); font-weight: 700; font-size: 0.6875rem; line-height: 1; }
 .p2r-title { font-weight: 600; font-size: 0.875rem; }
-.p2r-meta { color: var(--paper-muted); }
-.p2r-doc { margin-left: auto; font-weight: 600; }
-.p2r-cust { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 16px; margin: 10px 0 14px; padding: 8px 10px; border: 1px solid var(--paper-rule); border-radius: 4px; }
-.p2r-cust div { display: flex; gap: 6px; min-width: 0; }
-.p2r-cust dt { color: var(--paper-muted); flex: none; }
-.p2r-cust dd { margin: 0; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.p2r-cols, .p2r-open, .p2r-txn { display: grid; grid-template-columns: 62px minmax(0, 1fr) 62px 66px 72px; gap: 6px; }
-.p2r-txn > :nth-child(2) { white-space: nowrap; }
+.p2r-cust { display: grid; gap: 2px; margin: 6px 0 0; }
+.p2r-cust div { display: flex; gap: 8px; min-width: 0; }
+.p2r-cust dt { color: var(--paper-muted); flex: none; min-width: 7.5em; }
+.p2r-cust dd { margin: 0; font-weight: 500; overflow-wrap: anywhere; }
+.p2r-cols, .p2r-txn { display: grid; grid-template-columns: 62px minmax(0, 1fr) 62px 66px 72px; gap: 6px; }
 .p2r-cols { padding: 5px 6px; background: var(--paper-rule); font-weight: 600; }
-.p2r-cols > :nth-child(n+3), .p2r-open > :nth-child(n+3), .p2r-txn > :nth-child(n+4) { text-align: right; }
-.p2r-open { padding: 6px; color: var(--paper-muted); border-bottom: 1px solid var(--paper-rule); }
-.p2r-txn { position: relative; margin: 8px 0; padding: 6px 6px 6px 10px; border-radius: 4px; box-shadow: inset 0 0 0 1.5px #0b7f78; }
+.p2r-txn { padding: 6px; border-bottom: 1px solid var(--paper-rule); }
+.p2r-txn:last-child { border-bottom: 0; }
+.p2r-txn > :first-child { white-space: nowrap; }
+.p2r-cols > :nth-child(n+3), .p2r-txn > :nth-child(n+3) { text-align: right; }
 .p2r-line { display: block; }
-.p2r-tag { position: absolute; left: -7px; top: -7px; display: grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 999px; background: #0b6862; color: #fff; font-size: 0.625rem; font-weight: 600; }
+.p2r-foot { color: var(--paper-muted); font-style: italic; }
 .p2r-arrow { width: 40px; height: 24px; color: var(--primary); }
 .p2r-sheet { overflow-x: auto; }
-.p2r-sheet .p2r-tag { position: static; display: inline-grid; }
-.p2r-sheet td.p2r-desc { white-space: normal; min-width: 0; overflow-wrap: anywhere; }
-.p2r-sheet .grid { font-size: 0.8125rem; }
-.p2r-sheet .grid :is(th, td) { padding: 8px 6px; }
-.p2r-sheet td { vertical-align: top; }
-.p2r figcaption { color: var(--muted-foreground); font-size: 0.875rem; max-width: 680px; }
+.p2r-sheet .xl-bar { background: var(--muted); }
+.p2r-sheet table { font-size: 0.8125rem; }
+.p2r-sheet :is(th, td) { padding: 5px 6px; vertical-align: top; }
+.p2r-sheet td.p2r-wrap { white-space: normal; min-width: 0; overflow-wrap: anywhere; }
+.p2r-sheet .p2r-gut { width: 30px; padding: 4px 2px; background: var(--accent); text-align: center; }
+.p2r-sheet .p2r-pic { vertical-align: middle; }
+.p2r-sheet .p2r-tag { display: inline-grid; place-items: center; min-width: 20px; height: 20px; border-radius: 999px; background: #0b6862; color: #fff; font-size: 0.6875rem; font-weight: 600; }
+.p2r figcaption { display: grid; gap: 6px; color: var(--muted-foreground); font-size: 0.875rem; }
 .xl-bar .grow { flex: 1; }
 .types { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 .types .card { padding: 20px; display: grid; gap: 8px; align-content: start; }
@@ -576,14 +579,14 @@ main:focus { outline: none; }
 [data-reveal] .flow-link[data-r][data-in] { transition-delay: 240ms; }
 [data-reveal] .flow-link[data-r]:not([data-in]) { opacity: 1; transform: none; clip-path: inset(0 100% 0 0); }
 [data-reveal] .flow-link.is-rtl[data-r]:not([data-in]) { clip-path: inset(0 0 0 100%); }
-/* From the page to rows (Motion 12): transaction by transaction, its outline is drawn on the page, then its row slides in
-   from the page side and lands in the table. 450ms per transaction, in reading order. */
-.p2r-txn { transition: box-shadow var(--t-guide) var(--ease); }
-.p2r-txn > .p2r-tag, .p2r-sheet tbody tr { transition: opacity var(--t-guide) var(--ease), transform var(--t-settle) var(--ease); }
-[data-reveal] .p2r[data-in] .p2r-txn, [data-reveal] .p2r[data-in] .p2r-txn > .p2r-tag { transition-delay: calc(200ms + var(--i, 0) * 450ms); }
+/* The page to the sheet (Motion 12): part by part, its outline and number are drawn on the page, then its rows slide in
+   from the page side and land in the sheet. 450ms per part, in the order the Excel file is written. */
+.p2r-zone { transition: box-shadow var(--t-guide) var(--ease); }
+.p2r-chip, .p2r-sheet tbody tr { transition: opacity var(--t-guide) var(--ease), transform var(--t-settle) var(--ease); }
+[data-reveal] .p2r[data-in] .p2r-zone, [data-reveal] .p2r[data-in] .p2r-chip { transition-delay: calc(200ms + var(--i, 0) * 450ms); }
 [data-reveal] .p2r[data-in] .p2r-sheet tbody tr { transition-delay: calc(420ms + var(--i, 0) * 450ms); }
-[data-reveal] .p2r[data-r]:not([data-in]) .p2r-txn { box-shadow: inset 0 0 0 1.5px transparent; }
-[data-reveal] .p2r[data-r]:not([data-in]) .p2r-txn > .p2r-tag { opacity: 0; }
+[data-reveal] .p2r[data-r]:not([data-in]) .p2r-zone { box-shadow: inset 0 0 0 1.5px transparent; }
+[data-reveal] .p2r[data-r]:not([data-in]) .p2r-chip { opacity: 0; }
 [data-reveal] .p2r[data-r]:not([data-in]) .p2r-sheet tbody tr { opacity: 0; transform: translateX(-24px); }
 @media print { [data-r] { opacity: 1 !important; transform: none !important; transition: none !important; } }
 
@@ -812,14 +815,16 @@ mark { background: var(--highlight); color: inherit; font-weight: 600; text-deco
   .xl-bar { flex-wrap: wrap; }
   .shot-badge, .flow-step:nth-child(even) .shot-badge { left: auto; right: 6px; width: 40px; height: 40px; }
   .flow-fig { margin-inline: 0; }
-  /* Page to rows on a phone: debit and credit are left out on both sides so date, description and balance stay readable. */
-  .p2r-page { padding: 18px 14px 20px; }
-  .p2r-cust { grid-template-columns: minmax(0, 1fr); }
-  .p2r-doc { display: none; }
-  .p2r-cols, .p2r-open, .p2r-txn { grid-template-columns: 62px minmax(0, 1fr) 72px; }
-  .p2r-cols > :is(:nth-child(3), :nth-child(4)), .p2r-open > :is(:nth-child(3), :nth-child(4)), .p2r-txn > :is(:nth-child(4), :nth-child(5)) { display: none; }
-  .p2r-sheet :is(th, td):is(:nth-child(1), :nth-child(4), :nth-child(5)) { display: none; }
-  .p2r-sheet td.p2r-desc { min-width: 0; }
+  /* The page to the sheet on a phone: debit and credit are left out on both sides so date, description and balance stay readable. */
+  .p2r-page { padding: 12px 14px 16px; }
+  .p2r-cols, .p2r-txn { grid-template-columns: 62px minmax(0, 1fr) 72px; }
+  .p2r-cols > :is(:nth-child(3), :nth-child(4)), .p2r-txn > :is(:nth-child(3), :nth-child(4)) { display: none; }
+  .p2r-sheet .c-dc { display: none; }
+  .p2r-sheet table { font-size: 0.75rem; }
+  .p2r-sheet :is(th, td) { padding: 4px 3px; }
+  .p2r-sheet .p2r-gut { width: 24px; padding: 4px 1px; }
+  .p2r-sheet tbody th { width: 20px; }
+  .p2r-sheet .p2r-tag { min-width: 18px; height: 18px; font-size: 0.625rem; }
 }
 
 @media (forced-colors: active) {

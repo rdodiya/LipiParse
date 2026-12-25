@@ -140,21 +140,38 @@ describe('how a job runs (DESIGN.md Motion 12)', () => {
     expect(phone).toEqual(['review-m', 'edit-m', 'search-m', 'export-m']);
   });
 
-  it('the page-to-rows figure lands every numbered transaction as one row, and is labelled as sample data', () => {
+  it('the page figure marks four parts and the sheet lays them out in the order the Excel file is written, labelled as sample data', () => {
     reducedMotion(false);
     render(<Landing />);
+    expect(document.querySelector('#read')?.textContent).toBe('The whole page, not just the rows');
     const fig = document.querySelector('.p2r')!;
-    const txns = fig.querySelectorAll('.p2r-page .p2r-txn');
-    const rows = fig.querySelectorAll('.p2r-sheet tbody tr');
-    expect(txns.length).toBe(5);
-    expect(rows.length).toBe(txns.length);
-    // A description wrapped over three lines on the page is one cell in the table.
-    expect(txns[1].querySelectorAll('.p2r-line').length).toBe(3);
-    expect(rows[1].querySelector('.p2r-desc')?.textContent).toBe('TRANSFER CR-Oakwood Traders-Invoice 2231 April supply');
+    expect([...fig.querySelectorAll('.p2r-page .p2r-chip')].map((c) => c.textContent)).toEqual(['1 Picture', '2 Details above', '3 Table', '4 Text after']);
+    // The sheet: picture rows, empty row, details (bank name alone, then label | value), empty row, header and table rows, empty row, footer text.
+    const rows = [...fig.querySelectorAll('.p2r-sheet tbody tr')];
+    const text = (tr: Element) => [...tr.querySelectorAll('td:not(.p2r-gut):not(.p2r-pic)')].map((td) => td.textContent).filter(Boolean);
+    expect(rows.map((tr) => tr.querySelector('th')?.textContent)).toEqual(rows.map((_, i) => String(i + 1)));
+    expect(rows.map(text)).toEqual([
+      [], [], [], ['Harbor Sample Bank'], ['Account holder', 'Alex J. Morgan'], ['Account no.', 'XXXXXX7342'], ['Address', '12 Sample Street, Riverside'], [],
+      ['Date', 'Description', 'Debit', 'Credit', 'Balance'],
+      ['02-04-26', 'CARD 4821/Northwind Grocers/groceries', '1,250.00', '48,750.00'],
+      ['04-04-26', 'TRANSFER CR-Oakwood Traders-Invoice 2231 April supply', '6,000.00', '54,750.00'],
+      ['10-04-26', 'ભાડું દુકાન નં. 4/Rent April', '1,800.00', '52,950.00'],
+      ['15-04-26', 'TRANSFER/ग्राहक भुगतान/Order 7781', '2,730.00', '55,680.00'],
+      [], ['Computer-generated, no signature required.'],
+    ]);
+    expect(rows[0].querySelector('.p2r-pic .p2r-logo')).toBeTruthy(); // the picture sits in the first rows, before any text
+    // The gutter numbers match the chips and each spans its part's rows.
+    expect([...fig.querySelectorAll('.p2r-sheet .p2r-tag')].map((t) => [t.textContent, t.parentElement?.getAttribute('rowspan')])).toEqual([['1', '2'], ['2', '4'], ['3', '5'], ['4', '1']]);
     expect(fig.querySelector('.p2r-label')?.textContent).toBe('Sample data, not a real statement');
-    // The customer block is drawn but never shown as extracted.
-    expect(fig.querySelector('.p2r-sheet')?.textContent).not.toMatch(/Morgan|XXXXXX7342/);
+    expect(fig.querySelectorAll('.p2r-page .p2r-txn').length).toBe(4);
+    expect(fig.querySelectorAll('.p2r-page .p2r-txn')[1].querySelectorAll('.p2r-line').length).toBe(3); // a description wrapped over three lines
     expect(fig.querySelector('[lang="gu"]')).toBeTruthy();
+    expect(fig.querySelector('[lang="hi"]')).toBeTruthy();
+    // What the figure says about pictures and the editor matches the code: pictures only in the Excel file, no full-page scans, and a review.
+    const note = fig.querySelector('figcaption')?.textContent ?? '';
+    expect(note).toMatch(/Pictures are in the Excel file only/);
+    expect(note).toMatch(/full-page scans are not copied/);
+    expect(note).toMatch(/look them over before you export/);
   });
 });
 
