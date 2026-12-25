@@ -47,3 +47,10 @@ def test_watermark_option_is_accepted(http):
 def test_unsupported_format_is_unsupported_format_error(http, assert_error):
     body = assert_error(render(http, "no-such-format"))
     assert body["code"] == "unsupported_format"
+
+
+def test_render_accepts_details_and_images(http):
+    body = {"rows": ROWS, "columns": COLUMNS, "format": "xlsx",
+            "details": [{"label": "Account Name", "value": "Mr. A B Example", "place": "before"}],
+            "images": [{"data": "iVBORw0KGgo="}]}
+    assert http.post("/render", json=body).status_code == 200

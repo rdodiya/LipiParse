@@ -1,4 +1,8 @@
+import jsonschema
+import pytest
+
 KIND = "ocr"
+PAGE = {"page": 1, "width": 1, "height": 1, "blocks": []}
 
 
 def test_extract_returns_pages_with_blocks(http, validate, tiny_pdf):
@@ -18,3 +22,12 @@ def test_not_a_document_is_corrupt_file_and_not_retryable(http, assert_error):
     body = assert_error(http.post("/extract", content=b"this is not a document"))
     assert body["code"] in {"corrupt_file", "unsupported_type"}
     assert body["retryable"] is False
+
+
+def test_images_schema_accepts_a_picture(validate):
+    validate("ExtractResult", {"pages": [PAGE], "images": [{"page": 1, "bbox": [0, 0, 1, 1], "format": "png", "data": "AA=="}], "images_skipped": 0})
+
+
+def test_images_schema_rejects_page_0(validate):
+    with pytest.raises(jsonschema.ValidationError):
+        validate("ExtractResult", {"pages": [PAGE], "images": [{"page": 0, "bbox": [0, 0, 1, 1], "format": "png", "data": "AA=="}]})

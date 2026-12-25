@@ -69,12 +69,20 @@ components:
           properties:
             pages: { type: array }
         document_type: { type: string, description: "One of the manifest capabilities" }
+    Detail:
+      type: object
+      required: [label, value, place]
+      properties:
+        label: { type: string }
+        value: { type: string }
+        place: { type: string, enum: [before, after], description: "Above or below the table" }
     ParseResult:
       type: object
       required: [columns, rows]
       properties:
         columns: { type: array, items: { $ref: "#/components/schemas/Column" } }
         rows: { type: array, items: { $ref: "#/components/schemas/Row" } }
+        details: { type: array, items: { $ref: "#/components/schemas/Detail" } }
     ValidateRequest:
       type: object
       required: [columns, rows]
