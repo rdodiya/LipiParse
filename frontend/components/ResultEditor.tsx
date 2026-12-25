@@ -5,7 +5,23 @@ import ChecksPanel from '@/components/ChecksPanel';
 import Icon from '@/components/Icon';
 import Mark from '@/components/Mark';
 import ResultGrid from '@/components/ResultGrid';
+import type { Detail } from '@/lib/results';
 import type { ResultEditorState } from '@/lib/useResultEditor';
+
+/** Read-only label and value pairs from the document, as text only. Nothing for an empty group. */
+function DocDetails({ title, items }: { title: string; items: Detail[] }) {
+  if (!items.length) return null;
+  return (
+    <details className="doc-details" open>
+      <summary>{title}</summary>
+      <dl>
+        {items.map((d, i) => (
+          <div key={i}><dt>{d.label}</dt><dd>{d.value}</dd></div>
+        ))}
+      </dl>
+    </details>
+  );
+}
 
 /** The data side of the job view: status line, grid with search, save and revert, checks, revisions and the toast.
  * Pass it the state from `useResultEditor(jobId)`, so the page can also call `editor.save()` (for example before an export). */
@@ -79,6 +95,7 @@ export default function ResultEditor({ editor, readOnly, onSelectRow, footer }: 
       )}
 
       <section className="card data-pane" aria-label="Extracted data">
+        <DocDetails title="Document details" items={(result.details ?? []).filter((d) => d.place === 'before')} />
         <div className="toolbar">
           <label className="search">
             <Icon name="search" />
@@ -106,7 +123,8 @@ export default function ResultEditor({ editor, readOnly, onSelectRow, footer }: 
             filter={filter}
           />
         </div>
-        {footer && <div className="data-foot">{footer}</div>}
+        <DocDetails title="Text after the table" items={(result.details ?? []).filter((d) => d.place === 'after')} />
+        {footer &&<div className="data-foot">{footer}</div>}
       </section>
 
       <div className="side-panels">
