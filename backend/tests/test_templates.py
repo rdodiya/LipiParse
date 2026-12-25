@@ -1,6 +1,5 @@
 """Templates (Task B13): a saved column mapping per party, applied by the worker after /parse and before the checks."""
 import contextlib
-import sqlite3
 
 import pytest
 from fastapi.responses import JSONResponse
@@ -279,8 +278,8 @@ def test_job_records_template_id(api):
 
 def test_old_database_gains_the_template_column(tmp_path):
     db, files = str(tmp_path / "core.db"), str(tmp_path / "files")
-    Store(db, files, file_key=FILE_KEY)
-    with sqlite3.connect(db) as conn:
+    store = Store(db, files, file_key=FILE_KEY)
+    with store._db() as conn:
         conn.execute("ALTER TABLE jobs DROP COLUMN template_id")  # what a B2-B12 database looks like
     store = Store(db, files, file_key=FILE_KEY)
     assert store.create_job("t", "u", "a.pdf", b"x", template_id="abc").template_id == "abc"

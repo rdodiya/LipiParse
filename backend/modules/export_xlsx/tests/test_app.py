@@ -1,4 +1,5 @@
 """Route tests of the export_xlsx module, plus the contract suite (`--kind export`) against the real app."""
+import base64
 import io
 import logging
 import subprocess
@@ -7,6 +8,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 from openpyxl import load_workbook
+from PIL import Image
 
 from contracts.stubs import serve_in_thread
 from modules.export_xlsx.app import create_app
@@ -37,6 +39,31 @@ def test_content_types_and_a_real_workbook():
 def test_options_are_optional_and_max_rows_over_http():
     assert client.post("/render", json={"rows": ROWS, "columns": COLUMNS, "format": "csv"}).status_code == 200
     assert len(render("csv", max_rows=5).content.decode("utf-8-sig").strip().splitlines()) == 6
+
+
+def test_images_and_details_over_http():
+    buf = io.BytesIO()
+    Image.new("RGB", (400, 100)).save(buf, "PNG")
+    body = {"rows": ROWS, "columns": COLUMNS, "format": "xlsx",
+            "images": [{"data": base64.b64encode(buf.getvalue()).decode()}],
+            "details": [{"label": "Account Name", "value": "Mr. A B Example", "place": "before"}]}
+    response = client.post("/render", json=body)
+    ws = load_workbook(io.BytesIO(response.content)).active
+    assert response.status_code == 200 and len(ws._images) == 1
+    assert [c.value for c in ws[5]][:2] == ["Account Name", "Mr. A B Example"]  # a 60 px picture is rows 1-3, row 4 is empty
+
+
+def test_bad_base64_image_or_detail_place_is_invalid_request():
+    for extra in [{"images": [{"data": "%%%"}]}, {"images": [{"data": "abc"}]}, {"images": [{"data": 5}]},
+                  {"details": [{"label": "a", "value": "b", "place": "side"}]}]:
+        response = client.post("/render", json={"rows": [], "columns": [], "format": "xlsx", **extra})
+        assert response.status_code == 422 and response.json()["code"] == "invalid_request", extra
+
+
+def test_too_many_images_is_a_non_retryable_422():
+    png = base64.b64encode(b"x").decode()
+    response = client.post("/render", json={"rows": [], "columns": [], "format": "xlsx", "images": [{"data": png}] * 21})
+    assert response.status_code == 422 and response.json()["code"] == "too_many_images" and response.json()["retryable"] is False
 
 
 def test_unsupported_format_is_unsupported_format():

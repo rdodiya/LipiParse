@@ -174,6 +174,8 @@ def test_dry_run_of_a_filled_bundle_prints_actions_and_touches_nothing(tmp_path)
     assert stops[0] < convert < restart, "stop core, worker and retention, convert the files, then start the new core"
     assert "env -i" in lines[convert] and "CORE_ENV=/etc/lipiparse/acme/core.env" in lines[convert], "a clean environment: an exported FILE_KEY cannot override core.env"
     assert "runuser -u lipiparse-acme" in lines[convert], "files must end up owned by the client's service user"
+    rekey = next(i for i, l in enumerate(lines) if "core.rekey_db" in l)
+    assert convert < rekey < restart and "env -i" in lines[rekey] and "runuser -u lipiparse-acme" in lines[rekey]
     assert FILE_KEY not in r.stdout + r.stderr, "the key is never printed"
 
 

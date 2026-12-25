@@ -1,6 +1,6 @@
 # core
 
-The one process that owns identity, files, jobs and the SQLite database (PRD 8.3). It knows nothing about document
+The one process that owns identity, files, jobs and the encrypted SQLite database (PRD 8.3). It knows nothing about document
 types or business rules and never imports `modules/`; it reaches modules over HTTP through the registry.
 
 ## Files
@@ -9,7 +9,7 @@ types or business rules and never imports `modules/`; it reaches modules over HT
 |---|---|
 | `app.py` | `create_app(config=None) -> FastAPI`: error shape, CORS, `/public-config`, `/status`, mounts the job routes |
 | `jobs.py` | `/jobs` routes (thin), `ApiError`, the `caller` auth dependency, `public_job()` (the JSON the frontend reads) |
-| `store.py` | `Store` and `Job`: the only code that touches SQLite and (through `storage.py`) the tenant files; every tenant query takes `client_id` |
+| `store.py` | `Store` and `Job`: the only code that touches the database and (through `storage.py`) the tenant files; `connect()` opens `core.db` with SQLCipher under a key derived from `FILE_KEY` (`db_keys`); every tenant query takes `client_id` |
 | `parties.py` | `GET /parties`, `POST /parties {name}`: a tenant's client workspaces; `clean_name` holds the name rules |
 | `templates.py` | `/templates` routes, `apply_mapping(columns, rows, mapping)` and `use_template(...)` (the worker's call): saved column mappings, see Templates below |
 | `pdf_unlock.py` | `unlock_pdf(data, password) -> bytes` and `open_pdf(...) -> (bytes, pages)`: opens a locked PDF in memory with pypdf; `PdfError` `password_required` / `password_wrong` / `corrupt_file` |
@@ -41,8 +41,8 @@ process environment, which wins.
 | Variable | Default | Meaning |
 |---|---|---|
 | `CORS_ORIGIN` | `http://localhost:3000` | The only browser origin allowed. A request with any other `Origin` gets `403 forbidden_origin` |
-| `DATA_DIR` | `data` | `core.db` (SQLite, WAL) and `files/<client_id>/<job_id>.enc` |
-| `FILE_KEY` | (empty) | **Required.** AES-256 key(s) that encrypt every stored file: 32 random bytes as urlsafe base64 (44 characters), comma separated for rotation (the first encrypts, all decrypt). Generate: `python -c "import base64,os;print(base64.urlsafe_b64encode(os.urandom(32)).decode())"`. A secret: `core.env` only, never committed, never logged. Missing or malformed: the core and the worker refuse to start, naming the variable. **Lost key = lost files**: keep a copy apart from the file backups |
+| `DATA_DIR` | `data` | `core.db` (SQLCipher: encrypted SQLite, WAL) and `files/<client_id>/<job_id>.enc` |
+| `FILE_KEY` | (empty) | **Required.** AES-256 key(s) that encrypt every stored file: 32 random bytes as urlsafe base64 (44 characters), comma separated for rotation (the first encrypts, all decrypt). Generate: `python -c "import base64,os;print(base64.urlsafe_b64encode(os.urandom(32)).decode())"`. A secret: `core.env` only, never committed, never logged. Missing or malformed: the core, the worker and retention refuse to start, naming the variable. **Lost key = lost database and files**: keep a copy apart from the backups. The database key is derived from the first key (HMAC-SHA256), so one `FILE_KEY` protects both. The `sqlite3` command-line tool cannot read `core.db` |
 | `MODULES_FILE` | `modules.yaml` | The registry file (below). Missing file: no modules, no policy |
 | `PUBLIC_CONFIG_FILE` | (built-in defaults) | JSON served at `GET /public-config`; `googleClientId` and `devLogin` in it are always replaced by `GOOGLE_CLIENT_ID` and `DEV_LOGIN`. Its optional `plans` block is served as it is (see Plans below) |
 | `CORE_ENV` | `core.env` | Where to read the env file |
@@ -53,7 +53,7 @@ process environment, which wins.
 | `DEV_LOGIN` | off | `1` accepts `Bearer dev-token` (`client_id "dev"`) and shows "Continue as dev user" (`devLogin: true`). Local development only; never in production |
 | `TRUSTED_PROXIES` | (empty) | Comma-separated peer addresses (for example `127.0.0.1` for Caddy on the same VM) whose `X-Forwarded-For` is believed. Empty: the peer address is the client's IP |
 | `DEMO_CLIENT_IDS` | (empty) | Comma-separated demo tenants: each user sees only their own jobs, parties and templates (another user's is `404`), and jobs are deleted after `DEMO_RETENTION_HOURS`. **A public demo must list its tenant here**, or strangers share one workspace (the installer refuses `ALLOWED_EMAIL_DOMAINS=*` without it) |
-| `DEMO_RETENTION_HOURS` | `24` | Demo files' lifetime (PRD 5) |
+| `DEMO_RETENTION_HOURS` | `720` (30 days) | Demo files' lifetime (PRD 5) |
 | `RETENTION_DAYS` | `30` | Every job's lifetime (PRD 10.1). The history-off grace is fixed at 7 days (`history.GRACE`) |
 | `DRIVE_ENABLED` | off | `1` turns Google Drive on (`drive: true` in `/public-config`). Then the four below are required: the core and the worker refuse to start without them or with a malformed key |
 | `DRIVE_CLIENT_ID` | (empty) | The Web OAuth client used for Drive (a separate client from sign-in is fine) |
@@ -102,6 +102,9 @@ through the tenant-scoped `Store.delete_job(client_id, job_id)` and writes an `a
 deletes nothing. A job whose file cannot be deleted is logged (id and exception type) and left whole for the next run;
 the run carries on. `now` is injectable for tests (the API's clock is `app.state.clock`).
 
+The nightly CLI needs `FILE_KEY` in the same `core.env` as the app, because it opens the encrypted `core.db`. With no key,
+or a key that does not open it, it prints one line to stderr and exits 1 (no traceback, nothing created or changed).
+
 `Store.delete_job` deletes the file first, then the row, results and search rows in one transaction. If the file delete
 fails, nothing changes; if the database step fails after it, the job stays listed without its file (download: `404`)
 and the next run finishes the delete. Document content is never left behind with no job pointing at it.
@@ -145,6 +148,15 @@ existing `.enc`, is kept and reported as `FAILED <path>: <ErrorType>` (never con
 the other files and exits 1. Re-running is safe. An S3 adapter implements the same protocol and is passed as
 `Store(db, files, storage=...)`; it is not built yet. (Google Drive is not a storage adapter: it is a copy saved into
 the user's own Drive, below.)
+
+## Encrypted database
+
+`core.db` and its WAL are SQLCipher files. The key is derived from `FILE_KEY` (HMAC-SHA256 of each raw key, used as a
+raw 256-bit key): the first listed key encrypts, any listed key opens, and neither `FILE_KEY` nor the derived key is ever
+logged or quoted in an error. Two refusals, both a `DatabaseKeyError` (a `ValueError`) raised before anything is created or
+written, so the app and the worker stop with a message and the data folder is unchanged: an **unencrypted** `core.db` is not
+converted ("is not encrypted"), and a `FILE_KEY` that opens nothing ("wrong or replaced key, or the file is damaged"). On a
+development machine, reset once: delete the data folder and start again.
 
 ## Google Drive
 
@@ -545,5 +557,5 @@ The frontend (`frontend/public/config.json` has `apiBase` `http://localhost:8000
 ## Test
 
 ```
-python -m pytest tests/test_tenancy.py tests/test_pipeline.py tests/test_export.py tests/test_identity.py tests/test_retention.py tests/test_history_search.py tests/test_revisions.py tests/test_pdf_unlock.py tests/test_locked_pdf.py tests/test_parties.py tests/test_drive.py tests/test_templates.py tests/test_compare.py -q
+python -m pytest tests/test_tenancy.py tests/test_pipeline.py tests/test_export.py tests/test_identity.py tests/test_retention.py tests/test_history_search.py tests/test_revisions.py tests/test_pdf_unlock.py tests/test_locked_pdf.py tests/test_parties.py tests/test_drive.py tests/test_templates.py tests/test_compare.py tests/test_db_encryption.py -q
 ```

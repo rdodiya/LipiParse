@@ -1,3 +1,4 @@
+import jsonschema
 import pytest
 
 KIND = "document"
@@ -43,3 +44,12 @@ def test_validate_rejects_missing_rows_with_error_shape(http, assert_error):
 def test_unknown_document_type_is_an_error(http, assert_error):
     body = assert_error(http.post("/parse", json={"ocr": OCR_SAMPLE, "document_type": "no-such-type"}))
     assert body["retryable"] is False
+
+
+def test_details_schema_accepts_a_detail(validate):
+    validate("ParseResult", {"columns": [], "rows": [], "details": [{"label": "IFSC Code", "value": "ABCD0000000", "place": "before"}]})
+
+
+def test_details_schema_rejects_an_unknown_place(validate):
+    with pytest.raises(jsonschema.ValidationError):
+        validate("ParseResult", {"columns": [], "rows": [], "details": [{"label": "a", "value": "", "place": "middle"}]})

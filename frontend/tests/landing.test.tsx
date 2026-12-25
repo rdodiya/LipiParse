@@ -15,58 +15,61 @@ function reducedMotion(reduced: boolean) {
     addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {},
   }));
 }
-const row7 = () => screen.getByRole('cell', { name: /^2,13,[56]30\.00$/ }).closest('tr') as HTMLElement;
 const status = () => screen.getByRole('status').textContent ?? '';
 const tick = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
 
 beforeEach(() => { vi.useFakeTimers(); nav.path = '/'; });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
+const balance7 = () => screen.getByRole('cell', { name: /^33,[56]30\.00$/ });
+
 describe('landing demo (DESIGN.md Motion 10)', () => {
-  it('starts with row 7 failing, then after 600ms corrects the balance and clears the check', () => {
+  it('shows row 7 as read, then after 1200ms the correction a user makes, saved as a new revision', () => {
     reducedMotion(false);
     render(<LandingDemo />);
-    expect(screen.getByRole('cell', { name: '2,13,630.00' })).toBeTruthy();
-    expect(row7().className).toContain('is-fail');
-    expect(row7().querySelector('.mk-swap')?.getAttribute('data-ok')).toBe('false');
-    expect(status()).toMatch(/Row 7: read 2,13,630\.00\. The original says 2,13,530\.00/);
+    expect(balance7().textContent).toBe('33,630.00');
+    expect(balance7().className).not.toContain('is-changed');
+    expect(status()).toMatch(/Row 7 was read as 33,630\.00\. Compare it with the original line/);
 
-    tick(599);
-    expect(screen.queryByRole('cell', { name: '2,13,530.00' })).toBeNull();
+    tick(1199);
+    expect(balance7().textContent).toBe('33,630.00');
     tick(1);
-    expect(screen.getByRole('cell', { name: '2,13,530.00' })).toBeTruthy();
-    expect(row7().className).not.toContain('is-fail');
-    expect(row7().querySelector('.mk-swap')?.getAttribute('data-ok')).toBe('true');
-    expect(status()).toMatch(/Row 7 now agrees with the original/);
+    expect(balance7().textContent).toBe('33,530.00');
+    expect(balance7().className).toContain('is-changed');
+    expect(status()).toMatch(/Row 7 corrected to 33,530\.00\. Saved as revision 2, edited by you/);
   });
 
-  it('Replay goes back to the failing state and repeats the correction', () => {
+  it('makes no check claim: no marks, no flagged row, no ring', () => {
+    reducedMotion(false);
+    const { container } = render(<LandingDemo />);
+    expect(container.querySelector('.mk-ok, .mk-fail, .mk-swap, .is-fail, .cell-fail')).toBeNull();
+    expect(container.textContent).not.toMatch(/agrees|check|flag|needs review/i);
+  });
+
+  it('Replay goes back to the reading and repeats the correction', () => {
     reducedMotion(false);
     render(<LandingDemo />);
-    tick(600);
+    tick(1200);
     fireEvent.click(screen.getByRole('button', { name: 'Replay' }));
-    expect(screen.getByRole('cell', { name: '2,13,630.00' })).toBeTruthy();
-    expect(status()).toMatch(/Row 7: read/);
-    tick(600);
-    expect(screen.getByRole('cell', { name: '2,13,530.00' })).toBeTruthy();
-    expect(status()).toMatch(/now agrees/);
+    expect(balance7().textContent).toBe('33,630.00');
+    tick(1200);
+    expect(balance7().textContent).toBe('33,530.00');
   });
 
   it('with reduced motion shows the end state straight away, and Replay swaps instantly', () => {
     reducedMotion(true);
     render(<LandingDemo />);
-    expect(screen.getByRole('cell', { name: '2,13,530.00' })).toBeTruthy(); // no 600ms wait
-    expect(row7().className).not.toContain('is-fail');
+    expect(balance7().textContent).toBe('33,530.00'); // no wait
     fireEvent.click(screen.getByRole('button', { name: 'Replay' }));
-    expect(screen.getByRole('cell', { name: '2,13,630.00' })).toBeTruthy(); // swapped at once, no timer needed
-    tick(600);
-    expect(screen.getByRole('cell', { name: '2,13,530.00' })).toBeTruthy();
+    expect(balance7().textContent).toBe('33,630.00'); // swapped at once, no timer needed
+    tick(1200);
+    expect(balance7().textContent).toBe('33,530.00');
   });
 
-  it('labels the data as sample data and tags Gujarati text with its language', () => {
+  it('labels the data as sample data, not a real statement, and tags Gujarati text with its language', () => {
     reducedMotion(false);
     const { container } = render(<LandingDemo />);
-    expect(screen.getByText(/Sample data/)).toBeTruthy();
+    expect(screen.getByText('Sample data, not a real statement')).toBeTruthy();
     expect(container.querySelector('[lang="gu"]')).toBeTruthy();
   });
 });
@@ -75,7 +78,7 @@ describe('landing page', () => {
   it('has the headline and actions that lead to existing routes', () => {
     reducedMotion(false);
     render(<Landing />);
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('PDFs and scans in. Checked Excel out.');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('PDFs and scans in. Reviewed Excel out.');
     // next/link adds the trailing slash itself in the real build (trailingSlash: true); compare without it.
     const href = (name: string) => screen.getAllByRole('link', { name }).map((a) => a.getAttribute('href')?.replace(/\/$/, ''));
     expect(href('Upload a file')).toContain('/workspace');
@@ -89,9 +92,119 @@ describe('landing page', () => {
     render(<Landing />);
     const text = document.body.textContent ?? '';
     expect(text).toContain('kept for 30 days');
-    expect(text).toContain('Every stored file is protected with strong encryption');
-    expect(text).toContain('Files encrypted');
+    expect(text).toContain('Your file, and everything read from it, is stored encrypted');
+    expect(text).toContain('Stored encrypted');
+    // The strip walks upload, stored encrypted, reviewed, deleted, and the page never over-claims.
+    expect([...document.querySelectorAll('.vault > li h3')].map((h) => h.textContent)).toEqual(['Upload', 'Stored encrypted', 'Reviewed by you', 'Deleted']);
+    expect(text).not.toMatch(/end-to-end|zero-knowledge|bank-grade|military|not even us|nobody can read/i);
     expect(text).not.toMatch(/\b(customers|rated|ratings|reviews|testimonials)\b|trusted by/i);
+  });
+
+  it('never names an engine, a model or an encryption algorithm, in text or in image descriptions', () => {
+    reducedMotion(false);
+    render(<Landing />);
+    const alts = [...document.querySelectorAll('img, [role="img"]')].map((e) => e.getAttribute('alt') ?? e.getAttribute('aria-label') ?? '');
+    const all = `${document.body.textContent} ${alts.join(' ')}`;
+    expect(all).not.toMatch(/ocria|llama|liteparse|tesseract|paddle|\bAES\b|\bRSA\b|accuracy|\d+\s?%/i);
+  });
+});
+
+describe('how a job runs (DESIGN.md Motion 12)', () => {
+  it('walks through the four steps in order, each beside a crop of the app with a description', () => {
+    reducedMotion(false);
+    render(<Landing />);
+    const list = document.querySelector('.flow')!;
+    const steps = [...list.querySelectorAll(':scope > li')];
+    expect(steps.map((li) => li.querySelector('h3')?.textContent)).toEqual([
+      'Step 1: Upload', 'Step 2: Preview', 'Step 3: Edit and search', 'Step 4: Export',
+    ]);
+    steps.forEach((li) => expect(li.querySelector('.flow-fig img[alt]:not([alt=""])')).toBeTruthy());
+    // A connector between steps, none after the last.
+    expect(steps.map((li) => !!li.querySelector('.flow-link'))).toEqual([true, true, true, false]);
+  });
+
+  it('loads each screenshot lazily with its size set, one image per theme from public/landing/', () => {
+    reducedMotion(false);
+    render(<Landing />);
+    const imgs = [...document.querySelectorAll<HTMLImageElement>('.flow img')];
+    expect(imgs.length).toBe(10); // upload, review, edit, search, export: light and dark
+    for (const img of imgs) {
+      expect(img.getAttribute('loading')).toBe('lazy');
+      expect(Number(img.getAttribute('width'))).toBeGreaterThan(0);
+      expect(Number(img.getAttribute('height'))).toBeGreaterThan(0);
+      expect(img.getAttribute('src')).toMatch(/\/landing\/[a-z]+-(light|dark)\.webp$/);
+    }
+    expect(imgs.filter((i) => i.closest('picture')?.className === 'only-dark').length).toBe(imgs.length / 2);
+    // Every wide crop has a narrower, legible crop for phones (the upload box is already small).
+    const phone = [...document.querySelectorAll('picture.only-light source[media="(max-width: 640px)"]')].map((s) => s.getAttribute('srcset')?.match(/landing\/([a-z-]+)-light\.webp$/)?.[1]);
+    expect(phone).toEqual(['review-m', 'edit-m', 'search-m', 'export-m']);
+  });
+
+  it('the page-to-rows figure lands every numbered transaction as one row, and is labelled as sample data', () => {
+    reducedMotion(false);
+    render(<Landing />);
+    const fig = document.querySelector('.p2r')!;
+    const txns = fig.querySelectorAll('.p2r-page .p2r-txn');
+    const rows = fig.querySelectorAll('.p2r-sheet tbody tr');
+    expect(txns.length).toBe(5);
+    expect(rows.length).toBe(txns.length);
+    // A description wrapped over three lines on the page is one cell in the table.
+    expect(txns[1].querySelectorAll('.p2r-line').length).toBe(3);
+    expect(rows[1].querySelector('.p2r-desc')?.textContent).toBe('TRANSFER CR-Oakwood Traders-Invoice 2231 April supply');
+    expect(fig.querySelector('.p2r-label')?.textContent).toBe('Sample data, not a real statement');
+    // The customer block is drawn but never shown as extracted.
+    expect(fig.querySelector('.p2r-sheet')?.textContent).not.toMatch(/Morgan|XXXXXX7342/);
+    expect(fig.querySelector('[lang="gu"]')).toBeTruthy();
+  });
+});
+
+describe('no balance or totals check is claimed (the app does not do one)', () => {
+  const CLAIM = /\bcheck(s|ed|ing)?\b|\bflag|needs review|\btotals?\b|agrees?\b|validat|running balance|does not match/i;
+
+  it('on the landing page, outside the contact form', () => {
+    reducedMotion(false);
+    render(<Landing />);
+    document.querySelector('#contact form')?.remove();
+    const alts = [...document.querySelectorAll('img, [role="img"], [aria-label]')].map((e) => e.getAttribute('alt') ?? e.getAttribute('aria-label') ?? '');
+    expect(`${document.body.textContent} ${alts.join(' ')}`).not.toMatch(CLAIM);
+    expect(document.querySelector('.mk-fail, .is-fail, .cell-fail')).toBeNull();
+  });
+
+  it('in the public pages under content/', async () => {
+    const { readFileSync, readdirSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const walk = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name)) : [join(d, e.name)]));
+    for (const file of walk(join(process.cwd(), 'content')).filter((f) => f.endsWith('.md'))) {
+      expect(readFileSync(file, 'utf8'), file).not.toMatch(CLAIM);
+    }
+  });
+});
+
+describe('the public site is for everyone, not one country', () => {
+  const LOCAL = /\bGST|\bCGST|Tally|\bUPI\b|\bNEFT\b|\bIMPS\b|₹|\brupees?\b|\bINR\b|\blakh|\bIndia|\bCA firms?\b|Vadodara|\d,\d\d,\d\d\d\.\d\d/i;
+
+  it('the landing names no India-specific tax, payment, currency, place or lakh-grouped amount', () => {
+    reducedMotion(false);
+    render(<Landing />);
+    const alts = [...document.querySelectorAll('img, [role="img"], [aria-label]')].map((e) => e.getAttribute('alt') ?? e.getAttribute('aria-label') ?? '');
+    expect(`${document.body.textContent} ${alts.join(' ')}`).not.toMatch(LOCAL);
+  });
+
+  it('nor do the pages under content/', async () => {
+    const { readFileSync, readdirSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const walk = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name)) : [join(d, e.name)]));
+    for (const file of walk(join(process.cwd(), 'content')).filter((f) => f.endsWith('.md'))) {
+      expect(readFileSync(file, 'utf8'), file).not.toMatch(LOCAL);
+    }
+  });
+
+  it('states the three languages and offers more on request, with a link to contact', () => {
+    reducedMotion(false);
+    render(<Landing />);
+    const contact = screen.getByRole('link', { name: 'contact us right away' });
+    expect(contact.getAttribute('href')).toMatch(/#contact$/);
+    expect(contact.closest('p')?.textContent).toMatch(/Gujarati, Hindi and English documents are supported today.*Need another language\?/);
   });
 });
 

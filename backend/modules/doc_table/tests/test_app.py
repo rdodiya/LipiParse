@@ -23,6 +23,17 @@ def test_manifest():
     assert body["name"] == "doc_table" and body["kind"] == "document" and body["capabilities"] == ["table"]
 
 
+def test_parse_returns_details_that_validate_against_the_result_model():
+    from modules.doc_table.schemas import ParseResult
+    body = parse(one_page_with_details()).json()
+    assert isinstance(body["details"], list) and body["details"]
+    assert ParseResult(**body).details[0].place == "before"
+
+
+def one_page_with_details():
+    return s.ocr(s.page(1, s.detail_block(20) + s.statement_page()["blocks"]))
+
+
 def test_parse_then_validate_round_trip_as_the_core_calls_it():
     parsed = parse(s.statement_with_title()).json()
     assert [c["field"] for c in parsed["columns"]] == ["date", "narration", "amount"] and len(parsed["rows"]) == 4

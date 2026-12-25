@@ -1,37 +1,32 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import ContactForm from '@/components/ContactForm';
+import FileJourney from '@/components/FileJourney';
 import Icon from '@/components/Icon';
 import LandingDemo from '@/components/LandingDemo';
+import { HowItRuns, PageToRows } from '@/components/LandingFlow';
 import Mark from '@/components/Mark';
 import Reveal from '@/components/Reveal';
 import { absUrl } from '@/lib/site';
 
 const description =
-  'LipiParse reads Gujarati, Hindi and English documents, checks every row against its own totals, and lets you fix mistakes before you export to Excel, CSV or Markdown.';
+  'LipiParse reads Gujarati, Hindi and English documents into rows, shows them beside the original so you can compare, and lets you fix any cell before you export to Excel, CSV or Markdown.';
 
 export const metadata: Metadata = {
   description,
   alternates: { canonical: absUrl('/') },
-  openGraph: { type: 'website', title: 'LipiParse: checked Excel from PDFs and scans', description, url: absUrl('/'), siteName: 'LipiParse' },
+  openGraph: { type: 'website', title: 'LipiParse: Excel from PDFs and scans, beside the original', description, url: absUrl('/'), siteName: 'LipiParse' },
 };
 
-const STEPS = [
-  ['Upload', 'A PDF, scan or phone photo. Locked PDFs ask for the password once and never store it.'],
-  ['Preview', 'Your original sits on the left, the extracted rows on the right. Select a row to find its line.'],
-  ['Edit and search', 'Fix any cell. The original is never overwritten: your changes are saved as a new revision.'],
-  ['Export', 'Excel, CSV or Markdown, from the latest revision.'],
-];
-
 const TYPES = [
-  { name: 'Bank statements', check: 'Each balance equals the previous balance, minus debits, plus credits. The row that does not agree is named and its cell ringed.', status: 'First release', href: '/bank-statements/' },
-  { name: 'GST invoices', check: 'GSTIN format and check digit. Totals equal line items plus tax.', status: 'Planned', href: '/invoices/' },
-  { name: 'Investment statements', check: 'Quantity times price equals value. Totals add up.', status: 'Planned' },
+  { name: 'Bank statements', text: 'Date, narration, debit, credit and balance, one row per transaction. Gujarati and Hindi narrations stay in their own script.', status: 'First release', href: '/bank-statements/' },
+  { name: 'Invoices', text: 'Vendor, invoice number, date, line items and tax.', status: 'Planned', href: '/invoices/' },
+  { name: 'Investment statements', text: 'Holdings, quantity, price and value.', status: 'Planned' },
 ];
 
 const PRINCIPLES = [
   ['The original beside the data', 'You never have to trust a number you cannot see. The page it came from is right there, view only.'],
-  ['Failures are specific', 'Not a vague error: which row, which check, and the numbers behind it. Fix the cell and the check clears.'],
+  ['Fix any cell', 'Type over a value that was read wrong. A changed cell stays tinted until you save, so you can see what you touched.'],
   ['Your edits are yours', 'Every save is a new revision, labelled edited by you. Revision 1, the original reading, is never overwritten.'],
 ];
 
@@ -41,19 +36,15 @@ export default function Landing() {
       <div className="wrap">
         <section className="hero" aria-labelledby="hero-h">
           <div className="hero-copy">
-            <h1 id="hero-h">PDFs and scans in. <em>Checked</em> Excel out.</h1>
+            <h1 id="hero-h">PDFs and scans in. <em>Reviewed</em> Excel out.</h1>
             <p className="lead">
-              LipiParse reads Gujarati, Hindi and English documents, checks every row against its own totals, and lets you fix mistakes before you export.
+              LipiParse reads Gujarati, Hindi and English documents into rows, puts them beside the original so you can compare, and lets you fix any cell before you export.
             </p>
             <div className="cta-row">
               <Link className="btn btn-primary btn-lg" href="/workspace/"><Icon name="upload" />Upload a file</Link>
               <Link className="btn btn-lg" href="/login/">See a sample</Link>
             </div>
             <p className="hero-note">Sign in with Google to start.</p>
-            <ul className="legend" aria-label="Check marks">
-              <li><Mark kind="ok" />Agrees with the original</li>
-              <li><Mark kind="fail" />Differs, needs review</li>
-            </ul>
           </div>
           <LandingDemo />
         </section>
@@ -63,22 +54,28 @@ export default function Landing() {
             <h2 id="how">How a job runs</h2>
             <p>Four steps, and nothing is exported until you have seen it.</p>
           </div>
-          <ol className="steps">
-            {STEPS.map(([t, p]) => <li key={t} className="card"><h3>{t}</h3><p>{p}</p></li>)}
-          </ol>
+          <HowItRuns />
+        </section>
+
+        <section className="band" aria-labelledby="read">
+          <div className="band-head">
+            <h2 id="read">From the page to rows</h2>
+            <p>Each transaction on the page becomes one row in the table, even when its description runs over two or three lines.</p>
+          </div>
+          <PageToRows />
         </section>
 
         <section className="band" aria-labelledby="types">
           <div className="band-head">
-            <h2 id="types">Document types and their checks</h2>
-            <p>Digital PDFs, scanned PDFs and phone photos (JPG, PNG, TIFF). Each document type brings its own check.</p>
+            <h2 id="types">Document types</h2>
+            <p>Digital PDFs, scanned PDFs and phone photos (JPG, PNG, TIFF).</p>
           </div>
           <div className="types">
             {TYPES.map((t) => (
               <div key={t.name} className="card">
                 <p><span className={t.status === 'Planned' ? 'badge badge-outline' : 'badge'}>{t.status}</span></p>
                 <h3>{t.name}</h3>
-                <p>{t.check}</p>
+                <p>{t.text}</p>
                 {t.href && <p><Link className="link" href={t.href}>{t.name}, in detail</Link></p>}
               </div>
             ))}
@@ -87,8 +84,8 @@ export default function Landing() {
 
         <section className="band" aria-labelledby="checked">
           <div className="band-head">
-            <h2 id="checked">Checked, not guessed</h2>
-            <p>Most converters hand you a spreadsheet and ask you to trust it. LipiParse shows its working.</p>
+            <h2 id="checked">Seen, not trusted blind</h2>
+            <p>Most converters hand you a spreadsheet and ask you to trust it. LipiParse puts the page next to the rows, so you decide.</p>
           </div>
           <div className="types">
             {PRINCIPLES.map(([t, p]) => <div key={t} className="card"><h3>{t}</h3><p>{p}</p></div>)}
@@ -98,7 +95,7 @@ export default function Landing() {
         <section className="band" aria-labelledby="scripts">
           <div className="band-head">
             <h2 id="scripts">Your script, read as written</h2>
-            <p>Gujarati and Hindi narrations stay in their own script in the grid and in the Excel file.</p>
+            <p>Gujarati, Hindi and English documents are supported today, and Gujarati and Hindi narrations stay in their own script in the grid and in the Excel file. Need another language? We can add support for it: <Link className="link" href="/#contact">contact us right away</Link>.</p>
           </div>
           <div className="scripts" aria-label="Same word in three scripts">
             <div className="card"><p className="word" lang="gu">ભાડું</p><p className="cap">Gujarati</p></div>
@@ -110,11 +107,12 @@ export default function Landing() {
         <section className="band" aria-labelledby="live">
           <div className="band-head">
             <h2 id="live">Where your files live</h2>
-            <p>Files are kept for 30 days on our server, then deleted. Every stored file is protected with strong encryption. <Link className="link" href="/privacy/">Read the privacy notes</Link></p>
+            <p>Your file, and everything read from it, is stored encrypted on our server. Files are kept for 30 days, then deleted. <Link className="link" href="/privacy/">Read the privacy notes</Link></p>
           </div>
+          <FileJourney />
           <div className="facts">
             <div className="card"><p className="big">30 days</p><p>Files and results are kept on our server, then deleted.</p></div>
-            <div className="card"><p className="big">Files encrypted</p><p>Every stored file is locked with strong encryption. Your Google Drive connection is encrypted too.</p></div>
+            <div className="card"><p className="big">Stored encrypted</p><p>The file, its rows, the text around the table, your edits and the search text. The sign-in token for your Google Drive is stored encrypted too.</p></div>
             <div className="card"><p className="big">7-day grace</p><p>Switch history off and your files are deleted after 7 days.</p></div>
             <div className="card"><p className="big mono">LipiParse/</p><p>Or save results to this folder in your own Google Drive.</p></div>
           </div>
@@ -123,8 +121,8 @@ export default function Landing() {
         <section className="band firms" id="contact" aria-labelledby="firms-h">
           <div>
             <div className="band-head">
-              <h2 id="firms-h">For CA firms and bookkeepers</h2>
-              <p>Month-end work for many clients, many of them in Gujarati or Hindi. Tell us about your firm and we will reply by email.</p>
+              <h2 id="firms-h">For accounting firms and bookkeepers</h2>
+              <p>Month-end work for many clients, in Gujarati, Hindi or English. Tell us about your firm and we will reply by email.</p>
             </div>
             <ul className="firm-list">
               <li><Mark kind="ok" /><span><strong>Parties.</strong> Each client is a party, so their jobs and history stay apart.</span></li>

@@ -1,6 +1,6 @@
 # LipiParse backend
 
-A multi-tenant FastAPI **core** (identity, files, jobs, pipeline, SQLite) plus replaceable HTTP **modules**
+A multi-tenant FastAPI **core** (identity, files, jobs, pipeline, encrypted SQLite) plus replaceable HTTP **modules**
 (ocr, document, export, policy, compare) behind one versioned contract, `ca-extract/1`.
 Spec: `docs/ca-doc-extractor-prd-v0.5 (1).md` (section 8). Plan: `docs/superpowers/plans/2026-12-19-lipiparse-backend.md`.
 

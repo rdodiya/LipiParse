@@ -44,6 +44,24 @@ components:
           items:
             type: object
             additionalProperties: { type: [string, number, "null"] }
+        details:
+          type: array
+          items:
+            type: object
+            required: [label, value, place]
+            properties:
+              label: { type: string }
+              value: { type: string }
+              place: { type: string, enum: [before, after], description: "Above or below the table" }
+          description: "xlsx only; csv and md ignore them"
+        images:
+          type: array
+          items:
+            type: object
+            required: [data]
+            properties:
+              data: { type: string, description: "Base64 of the picture bytes" }
+          description: "xlsx only; csv and md ignore them"
         format: { type: string, description: "xlsx, csv or md; manifest capabilities lists them. A module may add more (later tally)" }
         options:
           type: object

@@ -66,7 +66,7 @@ function Login() {
         <div className="keep">
           <Icon name="lock" />
           <p>
-            <span className="strong">What we keep.</span> Your Google email, and the files and results of your jobs for 30 days.
+            <span className="strong">What we keep.</span> Your Google email, and the files and results of your jobs for 30 days, stored encrypted.
             You can delete any job at once from History.
           </p>
         </div>

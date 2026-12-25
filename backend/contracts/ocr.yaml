@@ -53,8 +53,23 @@ components:
         width: { type: number }
         height: { type: number }
         blocks: { type: array, items: { $ref: "#/components/schemas/Block" } }
+    Image:
+      type: object
+      required: [page, bbox, format, data]
+      properties:
+        page: { type: integer, minimum: 1 }
+        bbox:
+          type: array
+          minItems: 4
+          maxItems: 4
+          items: { type: number }
+          description: "[x0, y0, x1, y1] in page points, origin top left"
+        format: { type: string }
+        data: { type: string, description: "Base64 of the picture bytes" }
     ExtractResult:
       type: object
       required: [pages]
       properties:
         pages: { type: array, minItems: 1, items: { $ref: "#/components/schemas/Page" } }
+        images: { type: array, items: { $ref: "#/components/schemas/Image" } }
+        images_skipped: { type: integer, minimum: 0 }

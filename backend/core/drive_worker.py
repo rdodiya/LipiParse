@@ -45,7 +45,8 @@ def upload(store: Store, registry: Registry, client: DriveClient, fernet: MultiF
     if not decision.allow:
         return finish(store, job, "failed", f"export not allowed ({decision.reason})")
     try:
-        files = [(download_name(job.name, "xlsx"), render(registry, result, "xlsx", render_options(decision)), XLSX)]
+        images = store.get_images(job.client_id, job.id)
+        files = [(download_name(job.name, "xlsx"), render(registry, result, "xlsx", render_options(decision), images), XLSX)]
     except ApiError as e:
         return finish(store, job, "failed", f"export render failed ({e.code})")
     if job.drive_revision is None:  # the original goes up once, with the first result

@@ -1,5 +1,10 @@
 # LipiParse Frontend Implementation Plan (Next.js)
 
+> **Status (25 Dec 2026, task level from the PRD section 0.4 and 0.3 tables, checked against git log; step checkboxes not verified, so none ticked):** Done for Tasks 1 to 4, 7, 8; Changed for Tasks 5, 6, 9, 10; Task 11 not verified.
+> - **Commits (examples):** `66926eb` (static export and GitHub Pages), `e3920ba` (landing, SEO, privacy, sitemap), `366f99f` (teal redesign), `2aea61f` (signed-in user on public pages).
+> - **Changed:** Task 5 uses native viewers (PDF iframe, CSV via papaparse, no PDF.js and no in-PDF search, Word preview removed); Task 6 is a plain editable table, not AG Grid or Tabulator; Task 9 has a handful of content pages, no per-bank pages, and the production API address and live deploy are not confirmed; Task 10 templates and compare exist (screens off by default), page packs and annual plan have no payment or prices.
+> - **Test evidence:** the frontend unit and component suite ran green in the PRD review (202 tests in 26 files). Not re-run in this review.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** A static Next.js site, built by GitHub Actions and served from GitHub Pages, where a user uploads a file, previews it, edits and searches the extracted data, and exports it.
@@ -84,6 +89,8 @@ frontend/
 
 ### Task 1: Scaffold, static export and GitHub Pages deploy
 
+**Status: Done** (commit `66926eb`; the live deploy address is not confirmed).
+
 **Files:**
 - Create: `frontend/package.json`, `frontend/next.config.mjs`, `frontend/app/layout.tsx`, `frontend/app/page.tsx`, `frontend/app/not-found.tsx`, `frontend/app/workspace/job/page.tsx` (placeholder), `frontend/public/config.json`, `frontend/scripts/check-out.mjs`, `.github/workflows/pages.yml`
 - Test: `frontend/scripts/check-out.mjs` (run as `npm run check:out`)
@@ -106,6 +113,8 @@ git commit -m "feat(frontend): Next.js static export and GitHub Pages deploy"
 ```
 
 ### Task 2: Runtime config, API client and mock core
+
+**Status: Done.**
 
 **Files:**
 - Create: `frontend/lib/config.ts`, `frontend/lib/api.ts`, `frontend/components/ServiceDown.tsx`, `frontend/app/providers.tsx`, `frontend/mock-core/server.mjs`
@@ -131,6 +140,8 @@ git commit -m "feat(frontend): Next.js static export and GitHub Pages deploy"
 
 ### Task 3: Google sign-in and route guard
 
+**Status: Done.** Google verification tested with fakes only.
+
 **Files:**
 - Create: `frontend/lib/auth.tsx`, `frontend/app/login/page.tsx`, `frontend/app/workspace/layout.tsx`
 - Test: `frontend/tests/auth.test.tsx`
@@ -146,6 +157,8 @@ git commit -m "feat(frontend): Next.js static export and GitHub Pages deploy"
 - [ ] **Step 5: Commit** (`feat(frontend): Google sign-in and route guard`).
 
 ### Task 4: Upload and job status
+
+**Status: Done.**
 
 **Files:**
 - Create: `frontend/components/UploadBox.tsx`, `frontend/components/PasswordPrompt.tsx`, `frontend/lib/useJobPoll.ts`, `frontend/app/workspace/page.tsx`
@@ -166,6 +179,8 @@ git commit -m "feat(frontend): Next.js static export and GitHub Pages deploy"
 
 ### Task 5: File preview
 
+**Status: Changed.** Native viewers: PDF in the browser's viewer (no PDF.js, no in-PDF search), images, CSV read-only (first 500 rows), Markdown and text as plain text; Word preview removed; `.xlsx` download only.
+
 **Files:**
 - Create: `frontend/lib/preview.ts`, `frontend/components/FilePreview.tsx`
 - Test: `frontend/tests/preview.test.tsx`
@@ -181,6 +196,8 @@ git commit -m "feat(frontend): Next.js static export and GitHub Pages deploy"
 - [ ] **Step 6: Commit** (`feat(frontend): file preview with lazy viewer`).
 
 ### Task 6: Editable result grid, checks and revisions
+
+**Status: Changed.** Plain editable table, not AG Grid or Tabulator (AG Grid judged too large for 10 to 500 rows). Revisions, restore and stale-tab prompt done. The plan's check set is reduced to the three server checks.
 
 **Files:**
 - Create: `frontend/lib/results.ts`, `frontend/components/ResultGrid.tsx`, `frontend/components/ChecksPanel.tsx`
@@ -202,6 +219,8 @@ git commit -m "feat(frontend): Next.js static export and GitHub Pages deploy"
 
 ### Task 7: Split-view job page and export
 
+**Status: Done.** Export `xlsx`, `csv`, `md`; `tally` export is not built.
+
 **Files:**
 - Create: `frontend/app/workspace/job/page.tsx` (replaces the Task 1 placeholder)
 - Test: `frontend/e2e/job-flow.spec.ts` (Playwright, against the mock core)
@@ -219,6 +238,8 @@ git commit -m "feat(frontend): Next.js static export and GitHub Pages deploy"
 
 ### Task 8: History, search, parties and settings
 
+**Status: Done.**
+
 **Files:**
 - Create: `frontend/app/workspace/history/page.tsx`, `frontend/app/workspace/settings/page.tsx`, `frontend/components/PartyPicker.tsx`
 - Test: `frontend/tests/history.test.tsx`, `frontend/e2e/history.spec.ts`
@@ -235,6 +256,8 @@ git commit -m "feat(frontend): Next.js static export and GitHub Pages deploy"
 
 ### Task 9: SEO pages, privacy page, sitemap
 
+**Status: Changed (partly).** Privacy page and sitemap exist; only a handful of content pages, no per-bank pages.
+
 **Files:**
 - Create: `frontend/content/` (markdown with front matter `title`, `description`: `privacy.md`, `how-to/*.md`, `convert/*.md`), `frontend/app/[...slug]/page.tsx`, `frontend/app/sitemap.ts`, `frontend/app/robots.ts`
 - Test: `frontend/scripts/check-out.mjs` (extend)
@@ -249,6 +272,8 @@ git commit -m "feat(frontend): Next.js static export and GitHub Pages deploy"
 - [ ] **Step 5: Commit** (`feat(frontend): prerendered SEO and privacy pages`).
 
 ### Task 10: Templates, ledger compare and plans screens
+
+**Status: Changed (partly).** Templates and ledger compare done (screens off by default); plans screen exists, page packs and annual plan have no payment or prices.
 
 These screens depend on backend Tasks B13 to B15 and ship after them. Each is a small page on the same patterns; do them in this order.
 
@@ -268,6 +293,8 @@ These screens depend on backend Tasks B13 to B15 and ship after them. Each is a 
 - [ ] **Step 5: Commit** (`feat(frontend): templates, compare, plans screens`).
 
 ### Task 11: Hardening for a public static site
+
+**Status: Pending (not verified in this review).** Check the security e2e and `check:out` scripts before marking.
 
 **Files:**
 - Modify: `frontend/app/layout.tsx`, `.github/workflows/pages.yml`

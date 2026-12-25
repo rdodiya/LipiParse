@@ -1,7 +1,7 @@
 """Pipeline runner and worker (Task B3): three steps over contract stubs, retry only `retryable`, a dead module fails
 the job and keeps the file, the worker carries on."""
 import contextlib
-import sqlite3
+import sqlcipher3
 
 import pytest
 from fastapi.responses import JSONResponse
@@ -73,7 +73,7 @@ def test_three_step_pipeline_over_stubs_produces_result(tmp_path):
         assert result.rows == []
         assert [c["id"] for c in result.checks] == ["not-empty"]
         body = client.get(f"/jobs/{job.id}/result", headers=A).json()
-        assert body == {"revision": 1, "edited_by_user": False, "columns": result.columns, "rows": [], "checks": result.checks}
+        assert body == {"revision": 1, "edited_by_user": False, "columns": result.columns, "rows": [], "checks": result.checks, "details": []}
 
 
 def test_non_retryable_error_fails_job_once(tmp_path):
@@ -179,7 +179,7 @@ def test_revision_1_is_never_overwritten(tmp_path):
     store = Store(str(tmp_path / "core.db"), str(tmp_path / "files"), file_key=FILE_KEY)
     job = new_job(store)
     store.save_result("tenant-a", job.id, JobResult([{"field": "a", "header": "A"}], [{"a": 1}], []))
-    with pytest.raises(sqlite3.IntegrityError):
+    with pytest.raises(sqlcipher3.IntegrityError):
         store.save_result("tenant-a", job.id, JobResult([], [], []))
     assert store.get_result("tenant-a", job.id).rows == [{"a": 1}]
     assert store.get_result("tenant-b", job.id) is None

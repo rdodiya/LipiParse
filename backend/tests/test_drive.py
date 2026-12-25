@@ -1,8 +1,8 @@
 """Google Drive (Task B12): encrypted refresh tokens, OAuth state, background upload with retries, disconnect.
 Google is never called: `app.state.drive_client` is a fake."""
 import contextlib
+import io
 import logging
-import sqlite3
 from datetime import timedelta
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -10,8 +10,11 @@ from urllib.parse import parse_qs, urlparse
 import pytest
 from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
+from openpyxl import load_workbook
+from PIL import Image
 
 from contracts.stubs import serve_in_thread
+from tests.dbdump import db_text
 from tests.keys import FILE_KEY
 from core import drive, drive_worker
 from core.app import create_app
@@ -80,9 +83,9 @@ def system(tmp_path, **overrides):
             yield client, client.app.state.store, fake
 
 
-def done_job(store, tenant="tenant-a", user="a@local", name="statement.pdf"):
+def done_job(store, tenant="tenant-a", user="a@local", name="statement.pdf", details=(), images=None):
     job = store.create_job(tenant, user, name, b"%PDF-1.4 original")
-    store.save_result(tenant, job.id, JobResult(COLUMNS, ROWS, []))
+    store.save_result(tenant, job.id, JobResult(COLUMNS, ROWS, [], details=list(details), images=images))
     store.finish_job(job.id, "done")
     return job
 
@@ -103,10 +106,6 @@ def connect(client, headers=A):
 def run_drive(client, **options):
     s = client.app.state
     return drive_worker.run_once(s.store, s.registry, s.drive_client, s.drive_keys, **{"sleep": lambda _: None, **options})
-
-
-def db_bytes(tmp_path) -> bytes:
-    return b"".join(p.read_bytes() for p in (tmp_path / "data").glob("core.db*"))
 
 
 def drive_status(client, job, headers=A):
@@ -134,15 +133,17 @@ def test_disconnect_deletes_token(tmp_path):
     with system(tmp_path) as (client, store, fake):
         connect(client)
         cipher = store.get_drive_token("tenant-a", "a@local").ciphertext
-        assert cipher in db_bytes(tmp_path)
+        with store._db() as db:  # core.db is encrypted now, so the stored token is read through the key
+            assert [r[0] for r in db.execute("SELECT ciphertext FROM drive_tokens")] == [cipher]
         fake.revoke_fails = True  # best effort: Google refusing does not stop the disconnect
         r = client.delete("/me/drive", headers=A)
         assert r.status_code == 200 and r.json()["drive_connected"] is False
         assert fake.revoked == [REFRESH]
         assert store.get_drive_token("tenant-a", "a@local") is None
-        with sqlite3.connect(tmp_path / "data" / "core.db") as db:
+        with store._db() as db:  # the file bytes are ciphertext, so the wipe is: row gone, and deleted pages are zeroed
             assert db.execute("SELECT COUNT(*) FROM drive_tokens").fetchone()[0] == 0
-        assert cipher not in db_bytes(tmp_path)  # secure_delete + WAL truncate: not in core.db or core.db-wal
+            assert db.execute("PRAGMA secure_delete").fetchone()[0] == 1
+        assert cipher not in db_text(store).encode()
         assert client.get("/me/settings", headers=A).json()["drive_connected"] is False
 
 
@@ -169,8 +170,8 @@ def test_token_not_in_logs(tmp_path, caplog):
         fake.revoke_fails = True
         seen.append(client.delete("/me/drive", headers=A).text)
         seen += [client.get("/me/settings", headers=A).text, client.get("/jobs", headers=A).text]
-        with sqlite3.connect(tmp_path / "data" / "core.db") as db:
-            seen.append(repr(db.execute("SELECT * FROM audit").fetchall()))
+        with store._db() as db:
+            seen.append(repr([tuple(r) for r in db.execute("SELECT * FROM audit")]))
     text = caplog.text + repr(seen)
     for secret in (*secrets, q["code_challenge"]):
         assert secret not in text
@@ -182,8 +183,8 @@ def test_token_not_in_logs(tmp_path, caplog):
 def test_token_encrypted_at_rest(tmp_path):
     with system(tmp_path) as (client, store, fake):
         connect(client)
-        data = db_bytes(tmp_path)
-        assert REFRESH.encode() not in data
+        rows = db_text(store)  # core.db bytes are ciphertext, so read the rows through the key
+        assert "tenant-a" in rows and REFRESH not in rows
         cipher = store.get_drive_token("tenant-a", "a@local").ciphertext
         assert Fernet(KEY).decrypt(cipher).decode() == REFRESH
 
@@ -386,8 +387,8 @@ def test_disconnect_can_delete_the_users_server_copies(tmp_path):
         assert r.status_code == 200 and r.json() == {"drive_connected": False, "deleted_jobs": 2}
         assert all(store.get_job("tenant-a", j.id) is None for j in mine)
         assert store.get_job("tenant-a", colleague.id) and store.get_job("tenant-b", other_tenant.id)
-        with sqlite3.connect(tmp_path / "data" / "core.db") as db:
-            rows = db.execute("SELECT client_id, job_id, event, reason FROM audit ORDER BY seq").fetchall()
+        with store._db() as db:
+            rows = [tuple(r) for r in db.execute("SELECT client_id, job_id, event, reason FROM audit ORDER BY seq")]
         assert sorted(rows) == sorted(("tenant-a", j.id, "user_delete", "drive_disconnect") for j in mine)
 
 
@@ -434,3 +435,18 @@ def test_unreadable_original_fails_the_drive_save(tmp_path, caplog):
             assert run_drive(client) is True  # returns without raising (claimed one job)
         assert drive_status(client, job) == "failed" and fake.uploads == []
         assert "original unreadable" in caplog.text and "crashed" not in caplog.text
+
+
+def test_drive_xlsx_has_details_and_the_image(tmp_path):
+    buf = io.BytesIO()
+    Image.new("RGB", (40, 20), "red").save(buf, "PNG")
+    with system(tmp_path) as (client, store, fake):
+        connect(client)
+        job = done_job(store, details=[{"label": "Account Name", "value": "Mr. A B Example", "place": "before"}],
+                       images=[{"page": 1, "format": "png", "data": buf.getvalue()}])
+        store.queue_drive_upload("tenant-a", job.id)
+        assert run_drive(client) is True and drive_status(client, job) == "done"
+        xlsx = next(data for name, data, _ in fake.uploads if name.endswith(".xlsx"))
+        ws = load_workbook(io.BytesIO(xlsx)).active
+        cells = [c.value for r in ws.iter_rows() for c in r]
+        assert "Mr. A B Example" in cells and len(ws._images) == 1

@@ -1,54 +1,55 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import Mark, { StateMark } from '@/components/Mark';
-import { formatMoney, runChecks } from '@/lib/results';
+import Icon from '@/components/Icon';
+import { formatMoney } from '@/lib/results';
 
 // The one authored animation on the public pages (DESIGN.md Motion rule 10). Sample data only.
-// Rows 6 to 8 of the sample statement; row 7's balance is misread as 2,13,630.00, the original says 2,13,530.00.
+// Rows 6 to 8 of the sample statement; row 7's balance was read as 33,630.00, the original line says 33,530.00.
+// The visitor compares the row with the original line, and the demo shows the correction the user would make:
+// the cell takes the Changed tint and the edit is saved as a new revision. Nothing here claims the app spots the slip.
 const FIRST = 6;
-const WRONG = 213630;
-const RIGHT = 213530;
+const WRONG = 33630;
+const RIGHT = 33530;
 const SAMPLE = [
-  { date: '12 Apr', narration: 'વીજળી બિલ', lang: 'gu', debit: 3820, credit: null, balance: 153530 },
-  { date: '15 Apr', narration: 'NEFT / Shah Brothers', lang: 'en', debit: null, credit: 60000, balance: WRONG },
-  { date: '18 Apr', narration: 'ચેક ક્લિયરિંગ 004512', lang: 'gu', debit: 15000, credit: null, balance: 198530 },
+  { date: '12 Apr', narration: 'વીજળી બિલ', lang: 'gu', debit: 255, credit: null, balance: 27530 },
+  { date: '15 Apr', narration: 'Transfer / Oakwood Traders', lang: 'en', debit: null, credit: 6000, balance: WRONG },
+  { date: '18 Apr', narration: 'ચેક ક્લિયરિંગ 004512', lang: 'gu', debit: 1500, credit: null, balance: 32030 },
 ];
-const BAD = 1;
+const EDITED = 1;
 
 export default function LandingDemo() {
   const [fixed, setFixed] = useState(false);
-  const [run, setRun] = useState(0); // Replay bumps this to start the 600ms wait again
+  const [run, setRun] = useState(0); // Replay bumps this to start the wait again
 
   useEffect(() => {
-    // Reduced motion: the first view is the end state at once. A Replay still pauses so the failing state can be read.
+    // Reduced motion: the first view is the end state at once. A Replay still pauses so the first state can be read.
     if (run === 0 && matchMedia('(prefers-reduced-motion: reduce)').matches) {
       setFixed(true);
       return;
     }
-    const t = setTimeout(() => setFixed(true), 600);
+    const t = setTimeout(() => setFixed(true), 1200);
     return () => clearTimeout(t);
   }, [run]);
 
-  const rows = SAMPLE.map((r, i) => (i === BAD && fixed ? { ...r, balance: RIGHT } : r));
-  const failing = new Set(runChecks(rows).filter((c) => !c.ok && c.row !== undefined).map((c) => c.row));
+  const rows = SAMPLE.map((r, i) => (i === EDITED && fixed ? { ...r, balance: RIGHT } : r));
 
   return (
     <div className="card demo" aria-label="Live sample">
       <div className="demo-bar">
         <span className="dots" aria-hidden="true"><span /><span /><span /></span>
         <span className="strong small grow">Sample bank statement</span>
-        <span className="badge badge-outline">Sample data</span>
+        <span className="badge badge-outline">Sample data, not a real statement</span>
       </div>
       <div className="demo-body">
         <div>
-          <p className="small muted demo-label">Original, row 7. Row 7 is misread, then corrected.</p>
+          <p className="small muted demo-label">Original, row 7</p>
           <div className="doc" aria-label="Original line">
             <div className="doc-line">
               <span>15 Apr</span>
-              <span>NEFT / Shah Brothers</span>
+              <span>Transfer / Oakwood Traders</span>
               <span className="doc-gap" />
-              <span className="num">60,000.00</span>
+              <span className="num">6,000.00</span>
               <span className="num">{formatMoney(RIGHT)}</span>
             </div>
           </div>
@@ -58,7 +59,6 @@ export default function LandingDemo() {
           <table className="grid" aria-label="Sample extracted rows">
             <thead>
               <tr>
-                <th className="c-mk"><span className="sr-only">Check</span></th>
                 <th className="c-n">#</th>
                 <th>Date</th>
                 <th>Narration</th>
@@ -68,20 +68,16 @@ export default function LandingDemo() {
               </tr>
             </thead>
             <tbody>
-              {rows.map((r, i) => {
-                const bad = failing.has(i);
-                return (
-                  <tr key={r.date} className={bad ? 'is-fail' : undefined}>
-                    <td className="c-mk"><StateMark ok={!bad} /></td>
-                    <td className="c-n">{FIRST + i}</td>
-                    <td>{r.date}</td>
-                    <td lang={r.lang}>{r.narration}</td>
-                    <td className="num">{formatMoney(r.debit)}</td>
-                    <td className="num">{formatMoney(r.credit)}</td>
-                    <td className={bad ? 'num cell-fail' : 'num'}>{formatMoney(r.balance)}</td>
-                  </tr>
-                );
-              })}
+              {rows.map((r, i) => (
+                <tr key={r.date}>
+                  <td className="c-n">{FIRST + i}</td>
+                  <td>{r.date}</td>
+                  <td lang={r.lang}>{r.narration}</td>
+                  <td className="num">{formatMoney(r.debit)}</td>
+                  <td className="num">{formatMoney(r.credit)}</td>
+                  <td className={i === EDITED && fixed ? 'num is-changed' : 'num'}>{formatMoney(r.balance)}</td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>
@@ -89,11 +85,11 @@ export default function LandingDemo() {
 
       <div className="demo-foot">
         <p role="status">
-          <span key={String(fixed)} className={`status-line ${fixed ? 'st-ok' : 'st-fail'}`}>
+          <span key={String(fixed)} className="status-line">
             {fixed ? (
-              <><Mark kind="ok" />Row 7 now agrees with the original.</>
+              <><Icon name="save" className="mk" />Row 7 corrected to {formatMoney(RIGHT)}. Saved as revision 2, edited by you.</>
             ) : (
-              <><Mark kind="fail" />Row 7: read {formatMoney(WRONG)}. The original says {formatMoney(RIGHT)}.</>
+              <><Icon name="eye" className="mk" />Row 7 was read as {formatMoney(WRONG)}. Compare it with the original line.</>
             )}
           </span>
         </p>

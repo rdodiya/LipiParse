@@ -11,6 +11,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 from openpyxl import load_workbook
+from PIL import Image
 
 from contracts.stubs import create_stub, serve_in_thread
 from tests.keys import FILE_KEY
@@ -54,9 +55,15 @@ def system(tmp_path, policy=None, export_url: str | None = None):
             yield client, client.app.state.store
 
 
-def done_job(store, name="statement.pdf", tenant="tenant-a", rows=ROWS):
+def png() -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGB", (40, 20), "red").save(buf, "PNG")
+    return buf.getvalue()
+
+
+def done_job(store, name="statement.pdf", tenant="tenant-a", rows=ROWS, details=(), images=None):
     job = store.create_job(tenant, "u@local", name, b"%PDF-1.4 test")
-    store.save_result(tenant, job.id, JobResult(COLUMNS, rows, []))
+    store.save_result(tenant, job.id, JobResult(COLUMNS, rows, [], details=list(details), images=images))
     store.finish_job(job.id, "done")
     return job
 
@@ -220,3 +227,29 @@ def test_cors_exposes_content_disposition(tmp_path):
         r = client.get(f"/jobs/{job.id}/export?format=csv", headers={**A, "Origin": ORIGIN})
         assert r.headers["access-control-expose-headers"] == "Content-Disposition"
         assert r.headers["access-control-allow-origin"] == ORIGIN
+
+
+DETAILS = [{"label": "Account Name", "value": "Mr. A B Example", "place": "before"}]
+
+
+def test_xlsx_export_has_details_and_the_image(tmp_path):
+    with system(tmp_path) as (client, store):
+        job = done_job(store, details=DETAILS, images=[{"page": 1, "format": "png", "data": png()}])
+        ws = load_workbook(io.BytesIO(client.get(f"/jobs/{job.id}/export?format=xlsx", headers=A).content)).active
+        cells = [[c.value for c in r] for r in ws.iter_rows()]
+        assert ["Account Name", "Mr. A B Example"] in [r[:2] for r in cells] and len(ws._images) == 1
+
+
+def test_csv_export_is_table_only(tmp_path):
+    with system(tmp_path) as (client, store):
+        job = done_job(store, details=DETAILS, images=[{"page": 1, "format": "png", "data": png()}])
+        assert "Mr. A B Example" not in client.get(f"/jobs/{job.id}/export?format=csv", headers=A).text
+
+
+def test_xlsx_with_the_most_pictures_fits_the_request(tmp_path):
+    """20 pictures of 5 MB in all (the core's caps) reach the export module whole: nothing in between limits the request."""
+    big = png() + b"\0" * (5 * 1024 * 1024 // 20 - len(png()) - 1)  # trailing bytes after IEND: still a readable PNG
+    with system(tmp_path) as (client, store):
+        job = done_job(store, images=[{"page": 1, "format": "png", "data": big + bytes([i])} for i in range(20)])
+        r = client.get(f"/jobs/{job.id}/export?format=xlsx", headers=A)
+        assert r.status_code == 200 and len(load_workbook(io.BytesIO(r.content)).active._images) == 20

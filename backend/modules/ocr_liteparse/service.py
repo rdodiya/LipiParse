@@ -4,7 +4,10 @@ The engine sits behind the small `Engine` protocol (PRD 9: OCRia-nano must be sw
 `LiteParseEngine` wraps LiteParse (Apache-2.0): text layer from PDFium, OCR for scanned pages/images with its bundled
 Tesseract by default, or OCRia-nano-1.5 when OCR_BACKEND=ocria-nano and the model package was pulled (licence gate, PRD 9).
 """
+import base64
+import hashlib
 import os
+import re
 from pathlib import Path
 from typing import Protocol
 
@@ -20,6 +23,10 @@ MAX_PAGES = 50
 TESSERACT_DPI = 150  # render DPI for OCR; OCRia-nano's own default is 250
 OCRIA_DPI = 250
 OCR_WORKERS = 1  # LiteParse defaults to 4 concurrent OCR workers; one keeps memory flat
+SPLIT_GAP = 0.5  # of a text run's height: a wider gap between two of its words is a column gap, not a space
+FULL_PAGE = 0.5  # a picture over this share of its page's area is a scan or a background, not a logo
+MAX_IMAGES = 20  # pictures returned per document ...
+MAX_IMAGE_BYTES = 5 * 1024 * 1024  # ... and their raw bytes in total
 
 LANGUAGES = {"en": "eng", "hi": "hin", "gu": "guj"}  # contract hint -> Tesseract code
 
@@ -39,8 +46,9 @@ class ExtractError(Exception):
 class Engine(Protocol):
     def page_count(self, data: bytes) -> int: ...
 
-    def extract(self, data: bytes, langs: list[str]) -> list[dict]:
-        """Pages as contract dicts: {page, width, height, blocks:[{text, bbox:[x0,y0,x1,y1] top-left origin, confidence?}]}."""
+    def extract(self, data: bytes, langs: list[str]) -> dict:
+        """{"pages": [{page, width, height, blocks:[{text, bbox:[x0,y0,x1,y1] top-left origin, confidence?}]}],
+        "images": [{page, bbox, format, bytes, duplicate_of}]}; `images` may be absent (unfiltered: see pick_images)."""
 
 
 def load_manifest(path: Path = MANIFEST_PATH) -> Manifest:
@@ -72,12 +80,46 @@ def check_file(data: bytes) -> None:
     raise ExtractError("corrupt_file", "the file is not a readable PDF or image", 400)
 
 
-def extract(data: bytes, lang: str | None, engine: Engine) -> list[dict]:
+def pick_images(raw: list[dict], pages: list[dict]) -> tuple[list[dict], int]:
+    """Pictures worth keeping, in reading order, as contract images; with how many the caps left out.
+    Dropped without a count: pictures covering most of their page (a scan, a background), repeats (LiteParse's own
+    `duplicate_of`, or the same bytes again: a logo on every page is returned once). Then the first MAX_IMAGES within
+    MAX_IMAGE_BYTES raw bytes are kept; the first picture that does not fit and everything after it is skipped."""
+    sizes = {p["page"]: p["width"] * p["height"] for p in pages}
+    seen, wanted = set(), []
+    for r in sorted(raw, key=lambda r: (r["page"], r["bbox"][1], r["bbox"][0])):
+        x0, y0, x1, y1 = r["bbox"]
+        area = sizes.get(r["page"])
+        digest = hashlib.sha256(r["bytes"]).digest()
+        if not area or (x1 - x0) * (y1 - y0) > FULL_PAGE * area or r["duplicate_of"] or digest in seen:
+            continue
+        seen.add(digest)
+        wanted.append(r)
+    kept, size = [], 0
+    for r in wanted[:MAX_IMAGES]:
+        size += len(r["bytes"])
+        if size > MAX_IMAGE_BYTES:
+            break
+        kept.append({"page": r["page"], "bbox": list(r["bbox"]), "format": r["format"], "data": base64.b64encode(r["bytes"]).decode()})
+    return kept, len(wanted) - len(kept)
+
+
+def extract(data: bytes, lang: str | None, engine: Engine) -> dict:
     langs = parse_langs(lang)
     check_file(data)
     if engine.page_count(data) > MAX_PAGES:
         raise ExtractError("page_limit", f"the file has more than {MAX_PAGES} pages", 422)
-    return engine.extract(data, langs)
+    result = engine.extract(data, langs)
+    out = {"pages": result["pages"]}
+    try:
+        images, skipped = pick_images(result.get("images") or [], result["pages"])
+    except Exception:  # a picture is never worth failing the text
+        images, skipped = [], 0
+    if images:
+        out["images"] = images
+    if skipped:
+        out["images_skipped"] = skipped
+    return out
 
 
 class LiteParseEngine:
@@ -98,20 +140,79 @@ class LiteParseEngine:
     def page_count(self, data: bytes) -> int:
         return self._parse(data, ocr_enabled=False, target_pages="1").total_pages
 
-    def extract(self, data: bytes, langs: list[str]) -> list[dict]:
+    def extract(self, data: bytes, langs: list[str]) -> dict:
         ocria = self.backend == "ocria-nano"
         result = self._parse(
             data, ocr_enabled=True, ocr_backend=self.backend, tessdata_path=self.tessdata,
             ocr_language="+".join(LANGUAGES[l] for l in langs), dpi=OCRIA_DPI if ocria else TESSERACT_DPI,
+            emit_word_boxes=True,
         )
-        return [
-            {"page": i, "width": p.width, "height": p.height, "blocks": [block(t) for t in p.text_items if t.text.strip()]}
-            for i, p in enumerate(result.pages, 1)
+        # A second native-text pass for the font codes only: asking for them changes how lines are cut into runs.
+        # It also carries the pictures (extract_images). The main OCR pass must not.
+        # ponytail: all embedded pictures (scanned pages too) are held in memory before pick_images filters them; stream
+        # per page if memory on the 1 GB VM becomes a problem.
+        try:
+            coded = self._parse(data, ocr_enabled=False, extract_text_metadata=True, extract_images=True)
+        except Exception:  # a picture is never worth failing the text: read the codes again without pictures
+            coded = self._parse(data, ocr_enabled=False, extract_text_metadata=True)
+        fixes = [{k: v for t in p.text_items for k, v in misreads(t).items()} for p in coded.pages]
+        pages = [
+            {"page": i, "width": p.width, "height": p.height, "blocks": [b for t in p.text_items if t.text.strip() for b in blocks(t, f)]}
+            for i, (p, f) in enumerate(zip(result.pages, fixes), 1)
         ]
+        images = [
+            {"page": im.page, "bbox": [im.bbox.x, im.bbox.y, im.bbox.x + im.bbox.width, im.bbox.y + im.bbox.height],
+             "format": im.format, "bytes": im.bytes, "duplicate_of": im.duplicate_of}
+            for im in getattr(coded, "images", None) or []
+        ]
+        return {"pages": pages, "images": images}
 
 
-def block(t) -> dict:
-    out = {"text": t.text, "bbox": [t.x, t.y, t.x + t.width, t.y + t.height]}
-    if t.confidence is not None:
-        out["confidence"] = min(1.0, max(0.0, float(t.confidence)))
+LIGATURES = "ffi|ffl|ff|fi|fl|ft|ti|tt"  # what LiteParse may write in place of one character
+
+
+def misreads(t) -> dict[tuple[int, str], str]:
+    """LiteParse 'repairs' broken ligature fonts, and also rewrites real characters: a '9' between letters becomes 'ti'.
+    For a run whose font codes spell its text except for that, map (line y, wrong word) -> the word in the PDF. Empty when
+    there are no codes, or they are glyph numbers (those fonts need the repair), or they are cut short."""
+    real = "".join(chr(c) for c in getattr(t, "char_codes", None) or [] if c)
+    if not real or real == t.text or not (real.isascii() and real.isprintable()):
+        return {}
+    pattern = "".join(re.escape(c) if c.isalpha() else f"(?:{re.escape(c)}|{LIGATURES})" for c in real)
+    if not re.fullmatch(pattern, t.text):
+        return {}
+    return {(round(t.y), w): r for w, r in zip(t.text.split(), real.split()) if w != r}
+
+
+def blocks(t, fixes: dict | None = None) -> list[dict]:
+    """One text run as blocks. PDFium can join two table cells into one run ('Amount (Rs.) Balance (Rs.)', or a date and
+    its narration), so a run is split where the gap between two words is over SPLIT_GAP x its height. Text stays verbatim
+    (see misreads)."""
+    spans, cursor = [], 0  # (start, end) in t.text and (x0, x1) of each word
+    for w in getattr(t, "words", None) or []:
+        start = t.text.find(w.text, cursor)
+        if start < 0 or not w.text:
+            spans = []  # the words do not map onto the text: keep the run whole
+            break
+        cursor = start + len(w.text)
+        spans.append((start, cursor, w.x, w.x + w.width))
+    parts = [(0, len(t.text), t.x, t.x + t.width)]
+    if spans:
+        groups = [[spans[0]]]
+        for span in spans[1:]:
+            if span[2] - groups[-1][-1][3] > SPLIT_GAP * t.height:
+                groups.append([span])
+            else:
+                groups[-1].append(span)
+        if len(groups) > 1:
+            parts = [(g[0][0], g[-1][1], g[0][2], g[-1][3]) for g in groups]
+    out = []
+    for start, end, x0, x1 in parts:
+        text = t.text[start:end]
+        if fixes:
+            text = re.sub(r"\S+", lambda m: fixes.get((round(t.y), m[0]), m[0]), text)
+        b = {"text": text, "bbox": [x0, t.y, x1, t.y + t.height]}
+        if t.confidence is not None:
+            b["confidence"] = min(1.0, max(0.0, float(t.confidence)))
+        out.append(b)
     return out

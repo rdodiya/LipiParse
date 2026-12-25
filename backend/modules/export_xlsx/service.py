@@ -5,13 +5,20 @@ Rules shared by all formats:
    number format "@", so Excel never turns them into numbers, dates or scientific notation. Only real JSON numbers
    (int, float) become numbers. `null` is an empty cell.
  - Formula-injection guard (xlsx and csv, headers and cells): a string starting with `=`, `+`, `@`, a tab or a CR, or with
-   `-` unless the whole string is a plain negative amount (`-980.50`, `-2,13,530.00`), gets a single quote in front.
+   `-` unless the whole string is a plain negative amount (`-980.50`, `-2,13,530.00`, `-$4,465.35`) or a lone `-`, gets
+   a single quote in front.
    `(980.50)`, `980.50-`, dates and ordinary text are never touched. The quote is part of the cell text; it is the
    escape the OWASP CSV-injection guidance prescribes. xlsx cells are also always stored as strings, never as formulas.
  - `max_rows` limits data rows (the header is extra). More than MAX_ROWS rows or MAX_COLUMNS columns is refused.
  - `watermark` (the policy module's text): xlsx gets a bold-italic note row above the header (the header is then row 2 and
    the freeze pane follows it); csv has no comments, so the text is a last record (first cell, the rest empty);
    md gets a blank line and the text as a closing paragraph.
+ - `details` ({label, value, place}) and `images` are xlsx only (csv and md ignore them); the trial limits cut table rows only.
+   xlsx rows from the top: trial note, pictures (each at column A, scaled into IMAGE_BOX, then enough empty rows to clear it),
+   "before" details as `label | value`, the table, "after" details; one empty row between two groups that have content. With
+   pictures or "before" details nothing is frozen. Detail text goes through the same guard and "@" format as table cells.
+   More than MAX_IMAGES pictures or MAX_IMAGE_BYTES in total is refused (too_many_images); a picture Pillow cannot read, a
+   format other than PNG/JPEG/GIF, or one over MAX_IMAGE_PIXELS is skipped.
 """
 import csv
 import io
@@ -22,8 +29,10 @@ import yaml
 from openpyxl import Workbook
 from openpyxl.cell import WriteOnlyCell
 from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
+from openpyxl.drawing.image import Image as XlImage
 from openpyxl.styles import Font
 from openpyxl.utils import get_column_letter
+from PIL import Image as PILImage
 
 from .schemas import Manifest
 
@@ -32,15 +41,21 @@ MANIFEST_PATH = Path(__file__).with_name("manifest.yaml")
 # Resource ceilings for a 1 GB VM (50 dense pages are about 5,000 rows; xlsx is streamed, so memory stays flat).
 MAX_ROWS = 50_000
 MAX_COLUMNS = 100
+NONCHARS_RE = re.compile("[\ufffe\uffff]")  # openpyxl's ILLEGAL_CHARACTERS_RE misses these two, which XML forbids
 MAX_CELL = 32_767  # Excel's limit for one cell
 MAX_WIDTH = 60  # widest xlsx column, in characters
+MAX_IMAGES = 20  # pictures per workbook, and in total at most MAX_IMAGE_BYTES (the core's own caps)
+MAX_IMAGE_BYTES = 5 * 1024 * 1024
+MAX_IMAGE_PIXELS = 4_000_000  # width x height of one picture; 2,000 x 2,000. Larger is skipped (see fit_picture)
+IMAGE_BOX = (240, 80)  # px: a picture is scaled down to fit, aspect kept
 
 MEDIA = {
     "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     "csv": "text/csv",
     "md": "text/markdown",
 }
-PLAIN_NEGATIVE = re.compile(r"-\d[\d,]*(\.\d+)?")
+# A lone dash (an empty cell) holds no formula either. Rand amounts need both decimals: "-R200" alone is a cell reference.
+PLAIN_NEGATIVE = re.compile(r"-|-[$€£₹¥]?\d[\d,]*(\.\d+)?|-R\d{1,3}([ ,]?\d{3})*\.\d{2}")
 
 
 class RenderError(Exception):
@@ -62,8 +77,11 @@ def guard(value):
     return value
 
 
-def render(columns: list[dict], rows: list[dict], fmt: str, max_rows: int | None = None, watermark: str | None = None) -> tuple[bytes, str]:
-    """`columns` are {field, header}, `rows` are {field: str | number | None}. Returns (file bytes, media type)."""
+def render(columns: list[dict], rows: list[dict], fmt: str, max_rows: int | None = None, watermark: str | None = None,
+           details: list[dict] | None = None, images: list[bytes] | None = None) -> tuple[bytes, str]:
+    """`columns` are {field, header}, `rows` are {field: str | number | None}. Returns (file bytes, media type).
+
+    `details` ({label, value, place: before | after}) and `images` (raw picture bytes) reach the xlsx writer only."""
     if fmt not in MEDIA:
         raise RenderError("unsupported_format", f"supported formats: {', '.join(MEDIA)}")
     if len(columns) > MAX_COLUMNS:
@@ -74,7 +92,9 @@ def render(columns: list[dict], rows: list[dict], fmt: str, max_rows: int | None
         raise RenderError("too_many_rows", f"more than {MAX_ROWS} rows")
     headers = [c["header"] for c in columns]
     table = [["" if row.get(c["field"]) is None else row[c["field"]] for c in columns] for row in rows]
-    return {"xlsx": to_xlsx, "csv": to_csv, "md": to_md}[fmt](headers, table, watermark or None), MEDIA[fmt]
+    if fmt == "xlsx":
+        return to_xlsx(headers, table, watermark or None, details or [], images or []), MEDIA[fmt]
+    return {"csv": to_csv, "md": to_md}[fmt](headers, table, watermark or None), MEDIA[fmt]
 
 
 def to_csv(headers, table, watermark) -> bytes:
@@ -101,16 +121,46 @@ def to_md(headers, table, watermark) -> bytes:
     return ("\n".join(lines) + "\n").encode("utf-8")
 
 
-def to_xlsx(headers, table, watermark) -> bytes:
-    clean = lambda v: ILLEGAL_CHARACTERS_RE.sub("", v) if isinstance(v, str) else v  # noqa: E731
+def fit_picture(data: bytes) -> XlImage | None:
+    """The picture sized to IMAGE_BOX (never enlarged), or None when it is not a usable PNG, JPEG or GIF.
+
+    Only those three are accepted: openpyxl embeds their bytes as they are, so nothing is ever decoded to pixels here and
+    memory stays flat. Other formats (BMP, TIFF, WebP) would be decoded and re-encoded at save time: skipped instead.
+    The size is read from the header; a picture over MAX_IMAGE_PIXELS (a decompression bomb, or too big to be a logo) is skipped.
+    """
+    try:
+        with PILImage.open(io.BytesIO(data)) as im:
+            (w, h), fmt = im.size, im.format
+            if fmt not in ("PNG", "JPEG", "GIF") or not 0 < w * h <= MAX_IMAGE_PIXELS:
+                return None
+            im.verify()  # PNG: chunk checksums, without inflating the pixels
+        img = XlImage(io.BytesIO(data))
+    except Exception:  # noqa: BLE001  # whatever is wrong with the bytes (Pillow raises several types): skip it, never fail the export
+        return None
+    scale = min(1, IMAGE_BOX[0] / w, IMAGE_BOX[1] / h)
+    img.width, img.height = max(1, round(w * scale)), max(1, round(h * scale))
+    return img
+
+
+def to_xlsx(headers, table, watermark, details=(), images=()) -> bytes:
+    clean = lambda v: NONCHARS_RE.sub("", ILLEGAL_CHARACTERS_RE.sub("", v)) if isinstance(v, str) else v  # noqa: E731
+    if len(images) > MAX_IMAGES or sum(len(b) for b in images) > MAX_IMAGE_BYTES:
+        raise RenderError("too_many_images", f"more than {MAX_IMAGES} pictures or {MAX_IMAGE_BYTES // 1024 // 1024} MB of them")
+    if len(details) > MAX_ROWS:
+        raise RenderError("too_many_rows", f"more than {MAX_ROWS} details")
     headers, table = [clean(h) for h in headers], [[clean(c) for c in row] for row in table]
-    if any(isinstance(c, str) and len(c) > MAX_CELL for row in [headers, *table] for c in row):
+    details = [{**d, "label": clean(d["label"]), "value": clean(d["value"])} for d in details]
+    if any(isinstance(c, str) and len(c) > MAX_CELL for row in [headers, *table, *([d["label"], d["value"]] for d in details)] for c in row):
         raise RenderError("cell_too_long", f"a cell is longer than {MAX_CELL} characters, the most Excel can hold")
+    before, after = ([d for d in details if (d["place"] == "before") == side] for side in (True, False))
+    pictures = [p for p in map(fit_picture, images) if p]
     wb = Workbook(write_only=True)  # streams rows out: no cell objects are kept, so a 50,000-row sheet stays cheap
     ws = wb.create_sheet("Data")
-    ws.freeze_panes = "A3" if watermark else "A2"
-    for i in range(len(headers)):  # width from the longest line of the header or any cell
-        longest = max((len(line) for r in [headers, *table] for line in str(r[i]).split("\n")), default=0)
+    ws.freeze_panes = None if pictures or before else "A3" if watermark else "A2"
+    ncols = max(len(headers), 2 if any(d["value"] for d in details) else 1 if details else 0)
+    for i in range(ncols):  # width from the longest line of the header or any cell; detail labels count in A, values in B
+        texts = [r[i] for r in [headers, *table] if i < len(r)] + [d["label" if i == 0 else "value"] for d in details if i < 2]
+        longest = max((len(line) for t in texts for line in str(t).split("\n")), default=0)
         ws.column_dimensions[get_column_letter(i + 1)].width = min(MAX_WIDTH, max(8, longest + 2))
 
     def cell(value, font=None):
@@ -121,11 +171,40 @@ def to_xlsx(headers, table, watermark) -> bytes:
             c.font = font
         return c
 
+    rows_written = 0
+    def put(cells):
+        nonlocal rows_written
+        ws.append(cells)
+        rows_written += 1
+
+    def put_details(group):
+        for d in group:
+            put([cell(d["label"])] + ([cell(d["value"])] if d["value"] else []))
+
     if watermark:
-        ws.append([cell(clean(watermark), Font(bold=True, italic=True))])
-    ws.append([cell(h, Font(bold=True)) for h in headers])
-    for row in table:
-        ws.append([cell(v) for v in row])
+        put([cell(clean(watermark), Font(bold=True, italic=True))])
+    for img in pictures:  # each at column A of the next row, then enough empty rows to clear it (a row is 20 px)
+        img.anchor = f"A{rows_written + 1}"
+        ws.add_image(img)
+        for _ in range(-(-img.height // 20)):
+            put([])
+    gap = bool(pictures)  # one empty row between two groups that both have content
+    if before:
+        if gap:
+            put([])
+        put_details(before)
+        gap = True
+    if headers:
+        if gap:
+            put([])
+        put([cell(h, Font(bold=True)) for h in headers])
+        for row in table:
+            put([cell(v) for v in row])
+        gap = True
+    if after:
+        if gap:
+            put([])
+        put_details(after)
     out = io.BytesIO()
     wb.save(out)
     return out.getvalue()

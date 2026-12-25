@@ -25,7 +25,7 @@ class StorageError(Exception):
     """A stored file cannot be decrypted, or no key was given. Never quotes the key."""
 
 
-def parse_keys(file_key: str) -> list[AESGCM]:
+def raw_keys(file_key: str) -> list[bytes]:
     """`FILE_KEY`: urlsafe base64 of 32 bytes, comma separated; the first encrypts, any decrypts."""
     try:
         raw = [base64.urlsafe_b64decode(k.strip()) for k in file_key.split(",")]
@@ -33,7 +33,11 @@ def parse_keys(file_key: str) -> list[AESGCM]:
         raw = []
     if not raw or any(len(r) != 32 for r in raw):
         raise ValueError("FILE_KEY must be one or more comma separated urlsafe base64 keys of 32 bytes")
-    return [AESGCM(r) for r in raw]
+    return raw
+
+
+def parse_keys(file_key: str) -> list[AESGCM]:
+    return [AESGCM(r) for r in raw_keys(file_key)]
 
 
 class Storage(Protocol):
@@ -57,7 +61,7 @@ class LocalStorage:
     def __init__(self, root, file_key: str = ""):
         self.root = Path(root).resolve()
         self.root.mkdir(parents=True, exist_ok=True)
-        # An empty key is allowed: retention only deletes. put and get then raise StorageError.
+        # An empty key builds, but put and get then raise StorageError. The app and the worker refuse to start without FILE_KEY.
         self.keys = parse_keys(file_key) if file_key.strip() else []
 
     def _path(self, key) -> Path:

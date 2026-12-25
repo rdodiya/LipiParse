@@ -1,6 +1,6 @@
 """Retention (Task B7): demo tenants after 24 hours, everyone after 30 days; tenant-scoped, idempotent, audited without content."""
 import os
-import sqlite3
+import sqlcipher3
 import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
@@ -23,14 +23,22 @@ def store(tmp_path):
     return Store(str(tmp_path / "core.db"), str(tmp_path / "files"), file_key=FILE_KEY)
 
 
-def config(**kw):
-    return Config(demo_client_ids=frozenset({"demo"}), **kw)
+def config(**kw):  # 24 hours unless a test says otherwise, so a demo and a firm job differ in the age tests below
+    return Config(demo_client_ids=frozenset({"demo"}), **{"demo_retention_hours": 24, **kw})
+
+
+def test_demo_files_default_to_720_hours(store):
+    assert Config().demo_retention_hours == 720
+    old_demo = job_aged(store, "demo", timedelta(hours=721))
+    new_demo = job_aged(store, "demo", timedelta(hours=719))
+    run_retention(NOW, store=store, config=Config(demo_client_ids=frozenset({"demo"})))
+    assert gone(store, "demo", old_demo) and store.get_job("demo", new_demo.id)
 
 
 def job_aged(store, tenant, age: timedelta, status="done", name="SECRET-NAME.pdf"):
     job = store.create_job(tenant, "u@x", name, b"SECRET-BYTES")
     store.save_result(tenant, job.id, JobResult([{"field": "a", "header": "SECRET-HEADER"}], [{"a": "SECRET-CELL"}], []))
-    with sqlite3.connect(store.db_path) as db:
+    with store._db() as db:
         db.execute("UPDATE jobs SET created_at = ?, status = ? WHERE id = ?", ((NOW - age).isoformat(), status, job.id))
     return job
 
@@ -41,8 +49,7 @@ def gone(store, tenant, job) -> bool:
 
 
 def audit_rows(store):
-    with sqlite3.connect(store.db_path) as db:
-        db.row_factory = sqlite3.Row
+    with store._db() as db:
         return [dict(r) for r in db.execute("SELECT * FROM audit ORDER BY seq")]
 
 
@@ -109,9 +116,9 @@ def test_job_running_past_the_ceiling_is_failed_then_deleted_by_the_normal_rules
 
 
 def test_files_are_removed_when_the_job_row_cannot_be_written(store):
-    with sqlite3.connect(store.db_path) as db:
+    with store._db() as db:
         db.execute("ALTER TABLE jobs RENAME TO jobs_gone")  # every INSERT INTO jobs now fails
-    with pytest.raises(sqlite3.OperationalError):
+    with pytest.raises(sqlcipher3.OperationalError):
         store.create_job("firm", "u@x", "a.pdf", b"%PDF-1.4 x", decrypted=b"%PDF-1.4 open")
     assert store.storage.list("firm") == []  # retention walks rows, so orphan files would stay for ever
 
@@ -125,8 +132,17 @@ def test_retention_days_are_configurable(store):
 
 def test_cli_runs_against_core_env(tmp_path):
     env = tmp_path / "core.env"
-    env.write_text(f"DATA_DIR={tmp_path / 'data'}\nDEMO_CLIENT_IDS=demo\n", encoding="utf-8")
+    env.write_text(f"DATA_DIR={tmp_path / 'data'}\nFILE_KEY={FILE_KEY}\nDEMO_CLIENT_IDS=demo\n", encoding="utf-8")
     result = subprocess.run([sys.executable, "-m", "core.retention"], cwd=BACKEND, capture_output=True, text=True,
                             timeout=60, env={**os.environ, "CORE_ENV": str(env)})
     assert result.returncode == 0, result.stderr
     assert "deleted 0" in result.stdout
+
+
+def test_cli_without_a_key_stops_cleanly(tmp_path):
+    env = tmp_path / "core.env"
+    env.write_text(f"DATA_DIR={tmp_path / 'data'}\n", encoding="utf-8")
+    r = subprocess.run([sys.executable, "-m", "core.retention"], cwd=BACKEND, capture_output=True, text=True, timeout=60,
+                       env={**{k: v for k, v in os.environ.items() if k != "FILE_KEY"}, "CORE_ENV": str(env)})
+    assert r.returncode == 1 and "FILE_KEY is not set" in r.stderr and "Traceback" not in r.stderr
+    assert not (tmp_path / "data" / "core.db").exists()
