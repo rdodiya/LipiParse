@@ -59,8 +59,8 @@ export default function Landing() {
 
         <section className="band" aria-labelledby="read">
           <div className="band-head">
-            <h2 id="read">From the page to rows</h2>
-            <p>Each transaction on the page becomes one row in the table, even when its description runs over two or three lines.</p>
+            <h2 id="read">The whole page, not just the rows</h2>
+            <p>Beyond the transaction rows, LipiParse keeps the details printed above and below the table and pictures such as a bank logo. The Excel file puts them in page order: picture, details, table, then the text after it.</p>
           </div>
           <PageToRows />
         </section>

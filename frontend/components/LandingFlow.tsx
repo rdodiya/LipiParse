@@ -3,7 +3,7 @@ import Icon, { type IconName } from '@/components/Icon';
 import Mark from '@/components/Mark';
 import { BASE_PATH } from '@/lib/site';
 
-// The landing's "How a job runs" walk-through and the "From the page to rows" figure (DESIGN.md Motion 11 and 12).
+// The landing's "How a job runs" walk-through and the "whole page, not just the rows" figure (DESIGN.md Motion 11 and 12).
 // Server components with no script: components/Reveal.tsx animates them, and without it everything is visible.
 // The screenshots in public/landing/ are crops of the real app on made-up data (mock core), one per theme.
 // Nothing here claims the app checks balances or totals: it shows the original beside the rows, editing and revisions.
@@ -125,69 +125,107 @@ export function HowItRuns() {
   );
 }
 
-// "From the page to rows": an invented bank, account holder and transactions, laid out like a typical bank statement.
-// Descriptions wrap over two or three lines on the page and land as one row each in the table.
-// The customer block is drawn on the page only: reading it is not built, so it is never outlined or shown in the table.
+// "The whole page, not just the rows": an invented bank, account holder and transactions, laid out like a typical bank statement.
+// The page is drawn in four marked parts, in the order backend/modules/export_xlsx/service.py writes them: pictures first, the
+// details above the table (label | value), the table, then the details after it; one empty row between two parts. The same four
+// numbers sit in the gutter of the drawn sheet. Pictures are in the Excel file only; the editor shows the details, not the pictures.
 // Amounts stay under 100,000 so they group the same way in every locale.
 type Txn = { date: string; lines: string[]; lang?: string; dr: string; cr: string; bal: string };
 const TXNS: Txn[] = [
   { date: '02-04-26', lines: ['CARD 4821/', 'Northwind Grocers/', 'groceries'], dr: '1,250.00', cr: '', bal: '48,750.00' },
   { date: '04-04-26', lines: ['TRANSFER CR-Oakwood', 'Traders-Invoice 2231', 'April supply'], dr: '', cr: '6,000.00', bal: '54,750.00' },
-  { date: '07-04-26', lines: ['ATM WDL/Sample branch', 'ATM/Riverside'], dr: '500.00', cr: '', bal: '54,250.00' },
-  { date: '10-04-26', lines: ['ભાડું દુકાન નં. 4/', 'Rent April'], lang: 'gu', dr: '1,800.00', cr: '', bal: '52,450.00' },
-  { date: '15-04-26', lines: ['TRANSFER/ग्राहक भुगतान/', 'Order 7781'], lang: 'hi', dr: '', cr: '2,730.00', bal: '55,180.00' },
+  { date: '10-04-26', lines: ['ભાડું દુકાન નં. 4/', 'Rent April'], lang: 'gu', dr: '1,800.00', cr: '', bal: '52,950.00' },
+  { date: '15-04-26', lines: ['TRANSFER/ग्राहक भुगतान/', 'Order 7781'], lang: 'hi', dr: '', cr: '2,730.00', bal: '55,680.00' },
+];
+const BANK = 'Harbor Sample Bank';
+const DETAILS: [string, string][] = [['Account holder', 'Alex J. Morgan'], ['Account no.', 'XXXXXX7342'], ['Address', '12 Sample Street, Riverside']];
+const FOOTER = 'Computer-generated, no signature required.';
+const ZONES = ['Picture', 'Details above', 'Table', 'Text after'];
+const desc = (t: Txn) => t.lines.join(' ').replace(/\/ /g, '/');
+
+/** One Excel row of the drawn sheet. `i` is the part it belongs to (0 to 3), which sets when it slides in.
+ * `tag` is the part's number in the gutter: [number, rows it spans], or 'empty' for an empty row between parts. */
+type XRow = { i: number; kind: 'pic' | 'pic2' | 'blank' | 'text' | 'head' | 'txn'; cells?: string[]; lang?: string; tag?: [number, number] | 'empty' };
+const XROWS: XRow[] = [
+  { i: 0, kind: 'pic', tag: [1, 2] }, { i: 0, kind: 'pic2' },
+  { i: 1, kind: 'blank', tag: 'empty' },
+  { i: 1, kind: 'text', cells: [BANK], tag: [2, 4] },
+  ...DETAILS.map(([l, v]): XRow => ({ i: 1, kind: 'text', cells: [l, v] })),
+  { i: 2, kind: 'blank', tag: 'empty' },
+  { i: 2, kind: 'head', cells: ['Date', 'Description', 'Debit', 'Credit', 'Balance'], tag: [3, 5] },
+  ...TXNS.map((t): XRow => ({ i: 2, kind: 'txn', cells: [t.date, desc(t), t.dr, t.cr, t.bal], lang: t.lang })),
+  { i: 3, kind: 'blank', tag: 'empty' },
+  { i: 3, kind: 'text', cells: [FOOTER], tag: [4, 1] },
 ];
 
+function XlRow({ r, n }: { r: XRow; n: number }) {
+  // The empty cells to the right: C and D (debit, credit) are the ones dropped on a phone.
+  const pad = (from: number) => [2, 3, 4].filter((c) => c >= from).map((c) => <td key={c} className={c < 4 ? 'c-dc' : undefined} />);
+  const gut = r.tag === 'empty' ? <td className="p2r-gut" /> : r.tag ? <td className="p2r-gut" rowSpan={r.tag[1]}><span className="p2r-tag">{r.tag[0]}</span></td> : null;
+  const c = r.cells ?? [];
+  return (
+    <tr style={{ '--i': r.i } as CSSProperties} className={r.kind === 'head' ? 'xl-head' : undefined}>
+      {gut}
+      <th>{n}</th>
+      {r.kind === 'pic' && <td colSpan={2} rowSpan={2} className="p2r-pic"><span className="p2r-logo">HS</span></td>}
+      {(r.kind === 'pic' || r.kind === 'pic2') && pad(2)}
+      {r.kind === 'blank' && <><td /><td />{pad(2)}</>}
+      {r.kind === 'text' && (c.length === 1 ? <><td colSpan={2} className="p2r-wrap">{c[0]}</td>{pad(2)}</> : <><td>{c[0]}</td><td className="p2r-wrap">{c[1]}</td>{pad(2)}</>)}
+      {(r.kind === 'head' || r.kind === 'txn') && (
+        <>
+          <td>{c[0]}</td>
+          <td lang={r.lang} className="p2r-wrap">{c[1].split('/').map((part, k, all) => (k < all.length - 1 ? <span key={k}>{part}/<wbr /></span> : part))}</td>
+          <td className="num c-dc">{c[2]}</td><td className="num c-dc">{c[3]}</td><td className="num">{c[4]}</td>
+        </>
+      )}
+    </tr>
+  );
+}
+
 export function PageToRows() {
+  const zone = (i: number) => ({ '--i': i } as CSSProperties);
+  const chip = (i: number) => <span className="p2r-chip">{i + 1} {ZONES[i]}</span>;
   return (
     <figure className="p2r">
       <p className="p2r-label"><span className="sample-tag">{SAMPLE_LABEL}</span></p>
       <div className="p2r-panes">
-        <div className="p2r-page" role="img" aria-label={`A sample bank statement page from an invented bank. Each transaction, including descriptions that run over two or three lines, is outlined and numbered. ${SAMPLE_LABEL}.`}>
+        <div className="p2r-page" role="img" aria-label={`A sample bank statement page from an invented bank, in four marked parts: the bank's logo, the account details above the table, the transactions, and a line of text after them. ${SAMPLE_LABEL}.`}>
           <div aria-hidden="true">
-            <div className="p2r-bank">
-              <span className="p2r-logo">HS</span>
-              <div><p className="p2r-title">Harbor Sample Bank</p><p className="p2r-meta">Sample branch, Riverside</p></div>
-              <p className="p2r-doc">Statement of account</p>
+            <div className="p2r-zone is-pic" style={zone(0)}>{chip(0)}<span className="p2r-logo">HS</span></div>
+            <div className="p2r-zone" style={zone(1)}>
+              {chip(1)}
+              <p className="p2r-title">{BANK}</p>
+              <dl className="p2r-cust">
+                {DETAILS.map(([l, v]) => <div key={l}><dt>{l}</dt><dd>{v}</dd></div>)}
+              </dl>
             </div>
-            <dl className="p2r-cust">
-              <div><dt>Account holder</dt><dd>Alex J. Morgan</dd></div>
-              <div><dt>Account no.</dt><dd>XXXXXX7342</dd></div>
-              <div><dt>Address</dt><dd>12 Sample Street, Riverside</dd></div>
-              <div><dt>Period</dt><dd>01-04-26 to 30-04-26</dd></div>
-            </dl>
-            <div className="p2r-cols"><span>Txn date</span><span>Description</span><span>Debit</span><span>Credit</span><span>Balance</span></div>
-            <div className="p2r-open"><span /><span>Opening balance</span><span /><span /><span>50,000.00</span></div>
-            {TXNS.map((t, i) => (
-              <div key={t.date} className="p2r-txn" style={{ '--i': i } as CSSProperties}>
-                <span className="p2r-tag">{i + 1}</span>
-                <span>{t.date}</span>
-                <span lang={t.lang}>{t.lines.map((l) => <span key={l} className="p2r-line">{l}</span>)}</span>
-                <span>{t.dr}</span><span>{t.cr}</span><span>{t.bal}</span>
-              </div>
-            ))}
+            <div className="p2r-zone" style={zone(2)}>
+              {chip(2)}
+              <div className="p2r-cols"><span>Txn date</span><span>Description</span><span>Debit</span><span>Credit</span><span>Balance</span></div>
+              {TXNS.map((t) => (
+                <div key={t.date} className="p2r-txn">
+                  <span>{t.date}</span>
+                  <span lang={t.lang}>{t.lines.map((l) => <span key={l} className="p2r-line">{l}</span>)}</span>
+                  <span>{t.dr}</span><span>{t.cr}</span><span>{t.bal}</span>
+                </div>
+              ))}
+            </div>
+            <div className="p2r-zone" style={zone(3)}>{chip(3)}<p className="p2r-foot">{FOOTER}</p></div>
           </div>
         </div>
         <svg className="p2r-arrow" viewBox="0 0 40 24" aria-hidden="true"><path d="M2 12h34M26 3l10 9-10 9" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
-        <div className="p2r-sheet card">
-          <table className="grid" aria-label={`The same transactions as rows: date, description, debit, credit, balance. ${SAMPLE_LABEL}.`}>
-            <thead><tr><th className="c-n">#</th><th>Date</th><th>Description</th><th className="num">Debit</th><th className="num">Credit</th><th className="num">Balance</th></tr></thead>
-            <tbody>
-              {TXNS.map((t, i) => (
-                <tr key={t.date} style={{ '--i': i } as CSSProperties}>
-                  <td className="c-n"><span className="p2r-tag">{i + 1}</span></td>
-                  <td>{t.date}</td>
-                  <td lang={t.lang} className="p2r-desc">{t.lines.join(' ').replace(/\/ /g, '/')}</td>
-                  <td className="num">{t.dr}</td>
-                  <td className="num">{t.cr}</td>
-                  <td className="num">{t.bal}</td>
-                </tr>
-              ))}
-            </tbody>
+        <div className="p2r-sheet card" role="img" aria-label={`The same page as a sheet in the Excel file, in order: the logo picture, an empty row, the details above the table, an empty row, the table rows, an empty row, then the text after the table. ${SAMPLE_LABEL}.`}>
+          <div className="xl-bar" aria-hidden="true"><Icon name="file" /><span className="grow">april-statement.xlsx</span></div>
+          <table aria-hidden="true">
+            <thead><tr><th className="p2r-gut" /><th /><th>A</th><th>B</th><th className="c-dc">C</th><th className="c-dc">D</th><th>E</th></tr></thead>
+            <tbody>{XROWS.map((r, k) => <XlRow key={k} r={r} n={k + 1} />)}</tbody>
           </table>
         </div>
       </div>
-      <figcaption>Each numbered transaction on the page lands as one row, its wrapped description joined into one cell. The account details at the top stay on the page.</figcaption>
+      <figcaption>
+        <p>The Excel file follows the page: the picture first, the details above the table, the table, then the text after it, with an empty row between the parts.</p>
+        <p>The editor shows the same details above and below the grid. Pictures are in the Excel file only, and full-page scans are not copied into it. Details are read from the page like the rows are, so look them over before you export.</p>
+      </figcaption>
     </figure>
   );
 }
