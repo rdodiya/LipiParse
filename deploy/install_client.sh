@@ -255,6 +255,10 @@ step "encrypt stored files: convert files written before encryption, as $user (t
 run runuser -u "$user" -- env -i PATH=/usr/local/bin:/usr/bin:/bin CORE_ENV="$cfg/core.env" DATA_DIR="$VAR/$client" PYTHONDONTWRITEBYTECODE=1 sh -c "umask 077 && cd $PREFIX/backend && $PREFIX/venv/bin/python -m core.encrypt_files" \
   || die "stored files were not all converted (see FAILED lines above). The retention timer, core and worker of '$client' are STOPPED (and still enabled: systemctl disable them until this is fixed) and the new code is already installed. Fix or remove the files named, then re-run this script: deploy/RUNBOOK.md, 'File encryption key'"
 
+step "encrypt the database: re-key core.db to the first FILE_KEY key, as $user (the services are stopped; a no-op when there is no database or it is current)"
+run runuser -u "$user" -- env -i PATH=/usr/local/bin:/usr/bin:/bin CORE_ENV="$cfg/core.env" DATA_DIR="$VAR/$client" PYTHONDONTWRITEBYTECODE=1 sh -c "umask 077 && cd $PREFIX/backend && $PREFIX/venv/bin/python -m core.rekey_db" \
+  || die "core.db could not be opened with FILE_KEY (see the message above); the retention timer, core and worker of '$client' are STOPPED (and still enabled: systemctl disable them until this is fixed) and the new code is already installed. Put the right FILE_KEY back in core.env (deploy/RUNBOOK.md, 'File encryption key'), then re-run this script"
+
 step "enable and (re)start: modules first, then this client's core and worker; retention timer daily"
 for m in $used; do
   run systemctl enable "lipiparse-module@$m.service"
