@@ -1,5 +1,10 @@
 # LipiParse Backend Implementation Plan
 
+> **Status (25 Dec 2026, task level from the PRD section 0.4 table, checked against git log and the tree; step checkboxes not verified, so none ticked):** Done for B1 to B4, B6 to B10 (with changes below); Changed for B5, B11 to B15. Pending: none of these tasks is entirely pending.
+> - **Changed:** B5 is a generic table module with three checks, not the bank-statement balance rule; B8 is local storage only, no S3 adapter; B11 is checked locally but never installed on a server; B12 to B15 are partly built (Drive partly, page packs and annual plan have no payment or prices, no time cap on the trial).
+> - **Commits (examples):** contracts `606b591`; export `02fe6d3`; extraction fixes `c4ca537`; deploy bundle `d1f7ef7`.
+> - **Not verified:** the red and green run steps and the VM steps; left unticked.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** A multi-tenant FastAPI core plus replaceable HTTP modules (OCR, document, export, policy, compare) that run locally first and later on the 1 GB Oracle VM, serving the frontend in `2026-12-19-lipiparse-frontend.md`.
@@ -57,6 +62,8 @@ The PRD names most endpoints but not these. They are defined now so both sides b
 
 ### Task B1: Contracts, contract tests, layering check (PRD Task 1)
 
+**Status: Done** (commit `606b591`; PRD adds a `compare` kind).
+
 **Files:** `contracts/*.yaml`, `contracts/tests/`, `ci/check_layering.py`, `.github/workflows/backend.yml`
 
 **Interfaces:** Produces `pytest contracts/tests --base-url <url> --kind ocr|document|export|policy|compare` and `python ci/check_layering.py` (exit 1 if any file in `core/` imports `modules`).
@@ -69,6 +76,8 @@ The PRD names most endpoints but not these. They are defined now so both sides b
 - [ ] **Step 6: Commit** (`feat: contracts and contract tests`).
 
 ### Task B2: Core skeleton, tenancy, public config (PRD Task 2)
+
+**Status: Done.**
 
 **Files:** `core/app.py`, `core/registry.py`, `core/jobs.py`, `core/store.py`, `core/policy_client.py`, `core/config.py`, `tests/test_tenancy.py`
 
@@ -84,6 +93,8 @@ The PRD names most endpoints but not these. They are defined now so both sides b
 
 ### Task B3: Pipeline runner and worker (PRD Task 3)
 
+**Status: Done.**
+
 **Files:** `core/pipeline.py`, `core/worker.py`, `tests/test_pipeline.py`
 
 **Interfaces:** `run_pipeline(job: Job, steps: list[Step]) -> JobResult`; steps come from `modules.yaml`; the worker runs one job at a time.
@@ -92,6 +103,8 @@ The PRD names most endpoints but not these. They are defined now so both sides b
 - [ ] **Step 2: Run to confirm failure**, **Step 3: implement**, **Step 4: run to confirm pass** (`pytest tests/test_pipeline.py -q`), **Step 5: commit** (`feat(core): pipeline and worker`).
 
 ### Task B4: OCR module and benchmark (PRD Task 4)
+
+**Status: Done.** Tesseract is the engine; the VM benchmark run is pending (PRD 0.4).
 
 **Files:** `modules/ocr_liteparse/app.py`, `context.md`
 
@@ -102,6 +115,8 @@ The PRD names most endpoints but not these. They are defined now so both sides b
 - [ ] **Step 5: Commit** (`feat(ocr): liteparse module and first benchmark`).
 
 ### Task B5: Generic table document module (PRD Task 5, first release scope)
+
+**Status: Changed (partly).** Generic table module with three checks (`empty_table`, `ragged_row`, `blank_row`) exists; the bank-statement balance rule was not built.
 
 The PRD's first release is three conversions, so the first `document` module is a generic table parser, not the bank/GST validators. Those are later `document` modules on the same contract.
 
@@ -115,6 +130,8 @@ The PRD's first release is three conversions, so the first `document` module is 
 
 ### Task B6: Export module and export endpoint (PRD Task 6 + `/jobs/{id}/export`)
 
+**Status: Done.** Commit `02fe6d3`. **Changed:** also `md` export; limits and watermark are options.
+
 **Files:** `modules/export_xlsx/app.py`, `core/routes_export.py`
 
 **Interfaces:** `POST /render {rows, columns, format: 'xlsx'|'csv'|'md', options:{watermark?, max_rows?}} -> bytes`; core `GET /jobs/{id}/export?format=` renders the **latest revision** (B9 adds revisions; until then revision 1).
@@ -125,6 +142,8 @@ The PRD's first release is three conversions, so the first `document` module is 
 
 ### Task B7: Identity, demo limits, retention (PRD Task 8)
 
+**Status: Done.** Google verification tested with fakes only.
+
 **Files:** `core/identity.py`, `modules/policy_demo/app.py`, `core/retention.py`, cron entry
 
 **Interfaces:** `verify_google_token(id_token: str) -> Caller{client_id, user_id, email}`; `policy_demo` enforces 2 lifetime scans, 3 pages each, 3 per IP per day; `run_retention(now) -> RetentionReport`.
@@ -133,6 +152,8 @@ The PRD's first release is three conversions, so the first `document` module is 
 - [ ] **Steps 2 to 4:** fail, implement, pass. **Step 5:** commit.
 
 ### Task B8: Storage adapter, history, settings, search (PRD Task 10)
+
+**Status: Changed.** History, settings and search are done; local storage only, no S3 adapter.
 
 **Files:** `core/storage.py`, `core/history.py`, `core/settings.py`, `core/search.py`
 
@@ -143,6 +164,8 @@ The PRD's first release is three conversions, so the first `document` module is 
 
 ### Task B9: Result revisions (PRD Task 11, server side)
 
+**Status: Done** (PRD 0.1 "Implemented"; revision tests were not re-run in this review).
+
 **Files:** `core/results.py`
 
 **Interfaces:** `GET /jobs/{id}/result -> JobResult`, `PATCH /jobs/{id}/result {base_revision, rows} -> JobResult`; revision 1 is the OCR output and is never overwritten; `409 stale_revision` when `base_revision` is not the latest.
@@ -151,6 +174,8 @@ The PRD's first release is three conversions, so the first `document` module is 
 - [ ] **Steps 2 to 4:** fail, implement, pass. **Step 5:** commit.
 
 ### Task B10: Parties and password-protected PDFs (PRD Task 13)
+
+**Status: Done.** **Changed:** Drive party sub-folders not built.
 
 **Files:** `core/parties.py`, `core/pdf_unlock.py`
 
@@ -162,6 +187,8 @@ The PRD's first release is three conversions, so the first `document` module is 
 
 ### Task B11: Per-client bundle and VM deployment (PRD Task 9 + step 0 on the VM)
 
+**Status: Changed (partly).** Bundle checked locally (commit `d1f7ef7`); never installed on a server. VM steps pending.
+
 **Files:** `clients/<client-id>/*`, `deploy/install_client.sh`, `deploy/*.service`, `deploy/Caddyfile`
 
 - [ ] **Step 1: Write failing check** `deploy/test_two_clients.sh`: two client folders point `document.bank` (or `document.table`) at different URLs and the core registry reports each.
@@ -171,6 +198,8 @@ The PRD's first release is three conversions, so the first `document` module is 
 - [ ] **Step 5: Commit** (`feat(deploy): client bundle, systemd, Caddy`).
 
 ### Tasks B12 to B15: Adopt features (PRD Tasks 12, 14, 15, 16)
+
+**Status: Changed (partly).** B12 Drive save partly (no party sub-folders); B13 parties done; B14 saved templates done (screen off by default); B15 Audit Ledger compare done (screen off by default); page-capped trial is in, but page packs and annual plan have no payment or prices and there is no time cap.
 
 Build in this order, each test-first with the checks in the PRD task, each its own commit:
 
