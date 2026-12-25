@@ -3,6 +3,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
+import ConfirmDelete from '@/components/ConfirmDelete';
 import Icon from '@/components/Icon';
 import { jobHref } from '@/components/JobStatus';
 import Mark from '@/components/Mark';
@@ -44,7 +45,7 @@ export default function HistoryPage() {
   const [partyId, setPartyId] = useState('');
   const [q, setQ] = useState('');
   const term = useDebounced(q.trim(), DEBOUNCE_MS);
-  const [confirming, setConfirming] = useState<string | null>(null); // job id waiting for "Yes, delete"
+  const [confirming, setConfirming] = useState<string | null>(null); // job id whose delete dialog is open
   const [actionError, setActionError] = useState<string | null>(null);
 
   const { data: parties } = useParties();
@@ -80,8 +81,8 @@ export default function HistoryPage() {
   const remove = (j: Job) =>
     act(async () => {
       await api.del(`/jobs/${encodeURIComponent(j.id)}`);
+      await queryClient.invalidateQueries({ queryKey: ['jobs'] }); // the row goes first, so focus moves to the heading
       setConfirming(null);
-      await queryClient.invalidateQueries({ queryKey: ['jobs'] });
     }, `${j.name ?? 'The job'} could not be deleted.`);
   const retryDrive = (j: Job) =>
     act(async () => {
@@ -90,6 +91,7 @@ export default function HistoryPage() {
     }, `${j.name ?? 'The file'} could not be sent to Google Drive again.`);
 
   const searching = q.trim() !== '';
+  const confirmingJob = jobs.data?.find((j) => j.id === confirming);
 
 
   return (
@@ -111,7 +113,15 @@ export default function HistoryPage() {
         <PartyPicker value={partyId} onChange={setPartyId} noneLabel="All parties" canCreate={false} />
       </div>
 
-      {actionError && <p className="msg-fail mb" role="alert"><Mark kind="fail" />{actionError}</p>}
+      {actionError && !confirmingJob && <p className="msg-fail mb" role="alert"><Mark kind="fail" />{actionError}</p>}
+      {confirmingJob && (
+        <ConfirmDelete
+          name={confirmingJob.name ?? `Job ${confirmingJob.id}`}
+          error={actionError}
+          onConfirm={() => remove(confirmingJob)}
+          onCancel={() => { setActionError(null); setConfirming(null); }}
+        />
+      )}
 
       {searching ? (
         <section className="card" aria-label="Search results">
@@ -196,19 +206,9 @@ export default function HistoryPage() {
                       </td>
                     )}
                     <td className="row-acts">
-                      {confirming === j.id ? (
-                        <span className="confirm-cell">
-                          <span className="small">Delete {name}? This cannot be undone.</span>
-                          <button type="button" className="btn btn-destructive btn-sm" onClick={() => void remove(j)}>Yes, delete {name}</button>
-                          <button type="button" className="btn btn-ghost btn-sm" autoFocus onClick={() => setConfirming(null)}>Keep it</button>
-                        </span>
-                      ) : (
-                        <>
-                          <Link className="btn btn-ghost btn-sm btn-icon" href={jobHref(j.id)} aria-label={`Preview ${name}`} title="Preview"><Icon name="eye" /></Link>
-                          <button type="button" className="btn btn-ghost btn-sm btn-icon" aria-label={`Download ${name}`} title="Download" onClick={() => void download(j)}><Icon name="download" /></button>
-                          <button type="button" className="btn btn-ghost btn-sm btn-icon" aria-label={`Delete ${name}`} title="Delete" onClick={() => setConfirming(j.id)}><Icon name="trash" /></button>
-                        </>
-                      )}
+                      <Link className="btn btn-ghost btn-sm btn-icon" href={jobHref(j.id)} aria-label={`Preview ${name}`} title="Preview"><Icon name="eye" /></Link>
+                      <button type="button" className="btn btn-ghost btn-sm btn-icon" aria-label={`Download ${name}`} title="Download" onClick={() => void download(j)}><Icon name="download" /></button>
+                      <button type="button" className="btn btn-ghost btn-sm btn-icon" aria-label={`Delete ${name}`} title="Delete" onClick={() => { setActionError(null); setConfirming(j.id); }}><Icon name="trash" /></button>
                     </td>
                   </tr>
                 );
