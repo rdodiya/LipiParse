@@ -221,6 +221,8 @@ tested.** What to back up, and keep separate from the key:
 
 Restore needs the same `FILE_KEY` list that encrypted the database. Do a test restore on a spare VM before you rely on it.
 
+Results saved by this version cannot be read by an older version, so a rollback to the old code loses access to them. Pictures kept with a result (up to 5 MB per job) grow the database and its backups.
+
 ### 1.10 Updating the backend later
 
 ```

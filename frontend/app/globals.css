@@ -649,6 +649,7 @@ main:focus { outline: none; }
 .doc-details dl > div { display: contents; }
 .doc-details dt { color: var(--muted-foreground); max-width: 40vw; overflow-wrap: anywhere; }
 .doc-details dd { margin: 0; min-width: 0; overflow-wrap: anywhere; white-space: pre-line; }
+.doc-details dd.wide { grid-column: 1 / -1; }
 .data-foot { display: grid; gap: 10px; padding: 12px; border-top: 1px solid var(--border); }
 .export-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .export-row > .muted { margin-right: auto; }
