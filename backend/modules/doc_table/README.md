@@ -26,15 +26,26 @@ are used (`bbox` is `[x0, y0, x1, y1]`, origin top left). Response `{columns, ro
 
 How the table is rebuilt (geometry only, so Gujarati, Hindi and English behave the same):
 
-1. **Lines.** Per page, blocks whose vertical centres are within 0.5 x the median text height are one line.
-2. **Cells.** In a line, blocks closer than 0.8 x the text height are one cell (words become a narration).
-3. **Header.** The first line with at least as many cells as the most common multi-cell line (so a title line with fewer cells
-   is not mistaken for it). Everything above it is dropped. On later pages the lines above a repeated header are dropped
-   too, and the repeated header itself (compared ignoring case and spacing). Pages without a repeated header simply continue.
-4. **Columns.** Every cell of the table is laid over the x axis; the empty stretches (at least 0.8 x text height) are the column
-   boundaries. This is why right-aligned numbers (different left edges, same right edge) and left-aligned text both work. A cell
-   goes to the band it overlaps most.
-5. **Fields.** `field` is the header in snake_case from its Latin letters and digits (`Value Date` -> `value_date`), `column_<n>`
+1. **Lines.** Per page, blocks whose vertical centres are within 0.5 x the median text height are one line. Vertical margin
+   text (a block taller than wide) is skipped.
+2. **Cells.** In a line, blocks closer than 0.5 x the text height are one cell (words become a narration).
+3. **Rows and header.** A row is a line with two or more cells, one of them an amount as printed (`2,13,530.00`, `(980.50)`,
+   `$310.45`, `R27 333.78`, `300.00 (Dr)`, `118.00 DR`). The header is the digit-free line that heads the most rows (so an
+   address block or a summary box above the table is not taken for it); a digit-free line right above or below it is part of
+   it (two-line headers). Without amount rows, the header is the first line with at least as many cells as the most common
+   multi-cell line. Everything above it is dropped. Dropped as well: repeated headers (compared ignoring case and spacing) and
+   the page title lines above them, page furniture (a line at the same height on at least 60% of the pages, numbers ignored:
+   address blocks, `Page 2 of 15`, an account-number line), pages without a money row once the table has begun, and whatever
+   follows another text line after the table's last row (a fee summary, a second table).
+4. **Columns.** The table's rows are laid over the x axis; the bands covered by more than 15% of them are the columns. This
+   is why right-aligned numbers (different left edges, same right edge) and left-aligned text both work, and why one address
+   or summary line crossing a gap does not merge two columns. A header word over no band adds a column (one empty in most
+   rows). A cell goes to the band it overlaps most.
+5. **Wrapped lines.** A line with a date (first column) starts a row; so does a dateless line with an amount (a second entry on
+   the same date) unless it sits within one text height of a row line whose amounts it does not overwrite. Between two row
+   lines the boundary is the widest vertical gap, so wrapped narrations join the right row whether the statement aligns cells
+   at the top, centre or bottom. Lines after a page's last row join it while each gap stays within 2 x the text height.
+6. **Fields.** `field` is the header in snake_case from its Latin letters and digits (`Value Date` -> `value_date`), `column_<n>`
    when it has none (Gujarati, Hindi or blank headers), `_2`, `_3` on repeats. `header` is the text as read.
 
 Text is returned **verbatim**: no normalisation, no script conversion, no number parsing. `2,13,530.00` and `(980.50)` stay
@@ -68,11 +79,13 @@ Nothing is logged from the document.
 
 ## Known limits (heuristics)
 
-- Columns closer than about 0.8 x text height merge into one (very tight gutters). Text that spans two columns joins the one it overlaps most.
+- Columns closer than about 0.5 x text height merge into one (very tight gutters). Text that spans two columns joins the one it overlaps most.
 - A table without a header row loses its first row to the header. A header OCR'd differently on a later page is not recognised as repeated and becomes a row.
-- A narration that wraps onto a second line becomes its own row (empty date and amount), and page footers such as "Page 1 of 2" can become rows of one cell: neither is merged or dropped. Edit them in the UI.
-- A large gap inside one cell's text (for example a reference number, then a name) splits the cell and can add a column.
-- One table per document (the first header onward); a second table with other columns is read with the first's columns.
+- Totals lines inside the table ("TOTALS AT END OF PAGE", "Ending balance") have amounts, so they stay rows (with an empty first column or their label in it).
+- Rows are found by the first column: a table whose first column is often empty (a date printed once per day) relies on the amount rule above, and a wrapped line in such a table can only be told apart by the gaps.
+- A footer printed on fewer than 60% of the pages, or in a different place on each page, can become a row.
+- A large gap inside one cell's text (for example a reference number, then a name) splits the cell and can add a column. Text beside the table (a sidebar) at the header's height can add a column.
+- One table per document (the best header onward); a statement with several accounts or sections with other columns (deposits, then withdrawals, then checks) is read with one set of columns and its section headings become rows.
 - Heights come from the median block on each page; pages scanned at very different scales in one file are not compared.
 
 ## Run and test (from `backend/`)

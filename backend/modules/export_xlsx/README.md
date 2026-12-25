@@ -36,9 +36,10 @@ The response body is the file; `Content-Type` is `application/vnd.openxmlformats
 A string cell that a spreadsheet could read as a formula gets a single quote **in front of it**:
 
 - starts with `=`, `+`, `@`, a tab or a carriage return, or
-- starts with `-` and is **not** a plain negative amount (`-` digits, commas, optional `.digits`).
+- starts with `-` and is **not** a plain negative amount (`-`, an optional `$ € £ ₹ ¥`, digits, commas, optional `.digits`;
+  Rand amounts such as `-R2 000.00` need both decimals) or a lone `-` (how some statements print an empty cell).
 
-So `=1+1` becomes `'=1+1`, `-cmd|' /C calc'!A0` becomes `'-cmd|...`, but `-980.50`, `-2,13,530.00`, `(980.50)`, `980.50-`,
+So `=1+1` becomes `'=1+1`, `-cmd|' /C calc'!A0` becomes `'-cmd|...`, but `-980.50`, `-2,13,530.00`, `-$4,465.35`, `-`, `(980.50)`, `980.50-`,
 dates and ordinary text are left alone. The quote is part of the cell text (the escape OWASP prescribes); in xlsx every
 string cell is also stored as a string, never as a formula. `md` output is not a spreadsheet and is not guarded.
 

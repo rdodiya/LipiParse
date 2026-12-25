@@ -1,18 +1,32 @@
 """Pure logic: no FastAPI, no HTTP. OCR output (text blocks with boxes) in, a table (columns and rows) out.
 
 How a table is rebuilt (geometry only, so it is script-neutral: Gujarati, Hindi and English cells are never touched):
- 1. Per page, blocks whose vertical centres lie within LINE_TOL x the median text height form one line.
+ 1. Per page, blocks whose vertical centres lie within LINE_TOL x the median text height form one line. Vertical
+    margin text (taller than wide) is skipped.
  2. In a line, blocks closer than CELL_GAP x text height are one cell ("UPI payment to X" arrives as words).
- 3. The header is the first line with at least as many cells as the most common multi-cell line (a title line has fewer).
-    Lines above it, and a page's lines above a repeated header, are dropped; a repeated header is dropped.
- 4. Columns are the horizontal bands left after laying every cell of the table over the x axis, so left aligned text
-    and right aligned numbers (whose left edges differ) land in the same band. Each cell goes to the band it overlaps most.
+ 3. Rows are lines with two or more cells, one of them an amount. The header is the text line (no digits) that heads the
+    most rows with the most common cell count, so an address block or a summary box above the table is not taken for
+    it; a digit-free line just above or below it is part of it (two-line headers). When no row has an amount, the
+    header is the first line with at least as many cells as the most common multi-cell line.
+    Lines above the header are dropped, and so are repeated headers, a page's lines above a repeated header when no
+    money row precedes it, and page furniture: a line printed at the same height on most pages (address block,
+    "Page 2 of 15", an account number), and pages without a money row once the table has begun. The table ends at
+    another text line after its last row (a fee summary, a second table).
+ 4. Columns are the horizontal bands where text lies in more than LOW of the table's rows, so left aligned text and
+    right aligned numbers (whose left edges differ) land in the same band, and a summary or address line that crosses
+    the gaps does not merge the columns. A header word over no band is a column of its own (a column empty in most
+    rows). Each cell goes to the band it overlaps most; each header block too.
+ 5. Lines are gathered into rows (join_wrapped): a line with a date (first column) starts a row, and so does a dateless
+    line with an amount (a second entry on the same day) unless it sits right by a row line it completes. Between two
+    row lines the boundary is the widest vertical gap, so wrapped narrations join the right row whether cells are top,
+    centre or bottom aligned.
 Cell text is returned exactly as read; nothing is converted (2,13,530.00 stays a string). The rules live in rules.py.
 """
+import math
 import re
 import statistics
-from collections import Counter
-from dataclasses import dataclass
+from collections import Counter, defaultdict
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
@@ -24,7 +38,16 @@ MANIFEST_PATH = Path(__file__).with_name("manifest.yaml")
 # Resource ceiling for a 1 GB VM: 50 OCR pages of a dense statement are about 5,000 blocks.
 MAX_BLOCKS = 20_000
 LINE_TOL = 0.5  # of the median text height: how far a block's centre may sit from its line's
-CELL_GAP = 0.8  # of the median text height: a narrower horizontal gap stays inside one cell
+CELL_GAP = 0.5  # of the median text height: a narrower horizontal gap stays inside one cell (word spaces are ~0.3)
+LOW = 0.15  # share of the table's lines that may cross a column gap (summary lines, addresses, prose)
+STACKED = 1.4  # of the text height: a line without digits this close above or below the header is part of it
+WRAP = 2.0  # of the text height: the most a wrapped line sits from the line it continues (centre to centre)
+ROW = 1.0  # of the text height: the most an amount printed off its row's line sits from it
+FURNITURE = 0.6  # share of the pages a line must repeat on, at the same height, to be page furniture
+# An amount as printed: 2,13,530.00 / -1,200.00 / (980.50) / $310.45 / -R617.50 / R27 333.78 / .11 / 300.00 (Dr) /
+# 118.00 DR / 2023. Dates are not.
+AMOUNT = re.compile(r"[-+(]?\s*(?:[$€£₹¥R]|rs\.?|inr)?\s*[-+]?(?:\d[\d,]*(?:\s\d{3})*(?:\.\d+)?|\.\d+)\)?"
+                    r"(?:\s*\(?(?:cr|dr)\)?\.?)?-?", re.I)
 
 
 class ParseError(Exception):
@@ -40,20 +63,25 @@ class Cell:
     x0: float
     x1: float
     text: str
+    y: float = 0.0  # the centre of its line
+    parts: list[tuple[float, float, str]] = field(default_factory=list)  # the blocks it was joined from
+
+
+Line = list[Cell]
 
 
 def load_manifest(path: Path = MANIFEST_PATH) -> Manifest:
     return Manifest(**yaml.safe_load(path.read_text(encoding="utf-8")))
 
 
-def page_lines(blocks) -> tuple[list[list[Cell]], float]:
+def page_lines(blocks) -> tuple[list[Line], float]:
     """One page's blocks as lines (top to bottom) of cells (left to right), and the page's median text height."""
     items = []  # (x0, x1, centre y, text)
     heights = []
     for b in blocks:
         text = b.text.strip()
-        if text:
-            x0, y0, x1, y1 = b.bbox
+        x0, y0, x1, y1 = b.bbox
+        if text and not (len(text) > 2 and abs(y1 - y0) > 1.5 * abs(x1 - x0)):  # vertical margin text is no cell
             items.append((min(x0, x1), max(x0, x1), (y0 + y1) / 2, text))
             heights.append(abs(y1 - y0))
     height = statistics.median([h for h in heights if h > 0] or [10.0])
@@ -66,37 +94,67 @@ def page_lines(blocks) -> tuple[list[list[Cell]], float]:
             groups.append([item])
     lines = []
     for group in groups:
-        cells: list[Cell] = []
+        y = statistics.fmean(i[2] for i in group)
+        cells: Line = []
         for x0, x1, _, text in sorted(group, key=lambda i: (i[0], i[1])):
             if cells and x0 - cells[-1].x1 < CELL_GAP * height:
                 cells[-1].x1, cells[-1].text = max(cells[-1].x1, x1), f"{cells[-1].text} {text}"
+                cells[-1].parts.append((x0, x1, text))
             else:
-                cells.append(Cell(x0, x1, text))
+                cells.append(Cell(x0, x1, text, y, [(x0, x1, text)]))
         lines.append(cells)
     return lines, height
 
 
-def key(line: list[Cell]) -> list[str]:
+def key(line: Line) -> list[str]:
     """What a repeated header is compared by: its cell texts, ignoring case and spacing."""
     return [" ".join(c.text.casefold().split()) for c in line]
 
 
-def bands(lines: list[list[Cell]], gap: float) -> list[tuple[float, float]]:
-    """The x ranges that hold text, with every empty stretch of at least `gap` as a separator (a column boundary)."""
+def is_amount(text: str) -> bool:
+    return bool(AMOUNT.fullmatch(text.strip()))
+
+
+def is_row(line: Line) -> bool:
+    """A table row: two or more cells, one of them an amount."""
+    return len(line) >= 2 and any(is_amount(c.text) for c in line)
+
+
+def is_text(line: Line) -> bool:
+    """A header-like line: two or more cells and no digit at all."""
+    return len(line) >= 2 and not any(ch.isdigit() for c in line for ch in c.text)
+
+
+def has_money(line: Line) -> bool:
+    """A line with a money amount (1,250.00, not an account number or a page number)."""
+    return any(is_amount(c.text) and re.search(r"[.,]\d", c.text) for c in line)
+
+
+def bands(spans: list[tuple[float, float]], gap: float, low: int = 0) -> list[tuple[float, float]]:
+    """The x ranges covered by more than `low` of the spans; a stretch of at least `gap` covered by `low` or fewer
+    separates two of them (a column boundary)."""
+    delta: Counter = Counter()
+    for x0, x1 in spans:
+        delta[x0] += 1
+        delta[x1] -= 1
+    points = sorted(delta)
     out: list[list[float]] = []
-    for c in sorted((c for line in lines for c in line), key=lambda c: (c.x0, c.x1)):
-        if out and c.x0 - out[-1][1] < gap:
-            out[-1][1] = max(out[-1][1], c.x1)
-        else:
-            out.append([c.x0, c.x1])
+    cover = 0
+    for a, b in zip(points, points[1:]):
+        cover += delta[a]
+        if cover > low:
+            if out and a - out[-1][1] < gap:
+                out[-1][1] = b
+            else:
+                out.append([a, b])
     return [(a, b) for a, b in out]
 
 
-def band_of(cell: Cell, bs: list[tuple[float, float]]) -> int:
-    """The band the cell overlaps most (when none does, the closest one); the first on a tie, so output is stable."""
+def band_of(x0: float, x1: float, bs: list[tuple[float, float]]) -> int:
+    """The band the span overlaps most (when none does, the closest one); the first on a tie, so output is stable."""
     def score(i: int) -> tuple[float, float]:
         b0, b1 = bs[i]
-        return min(cell.x1, b1) - max(cell.x0, b0), -abs((cell.x0 + cell.x1 - b0 - b1) / 2)
+        return min(x1, b1) - max(x0, b0), -abs((x0 + x1 - b0 - b1) / 2)
     return max(range(len(bs)), key=score)
 
 
@@ -107,12 +165,46 @@ def field_ids(headers: list[str]) -> list[str]:
     out = []
     for n, header in enumerate(headers, 1):
         base = re.sub(r"[^a-z0-9]+", "_", header.casefold()).strip("_") or f"column_{n}"
-        field, k = base, 2
-        while field in seen:
-            field, k = f"{base}_{k}", k + 1
-        seen.add(field)
-        out.append(field)
+        field_, k = base, 2
+        while field_ in seen:
+            field_, k = f"{base}_{k}", k + 1
+        seen.add(field_)
+        out.append(field_)
     return out
+
+
+def most_common(lines: list[Line]) -> int:
+    counts = Counter(len(line) for line in lines)
+    return max(counts, key=lambda n: (counts[n], n))  # the larger on a tie
+
+
+def find_header(pages: list[tuple[list[Line], float]]) -> tuple[int, int] | None:
+    """(page, line) of the header, or None when no line has two cells."""
+    multi = [(p, i) for p, (lines, _) in enumerate(pages) for i, line in enumerate(lines) if len(line) >= 2]
+    if not multi:
+        return None
+    rows = [pages[p][0][i] for p, i in multi if is_row(pages[p][0][i])]
+    if rows:
+        # Each full row counts for the nearest text line above it, until a line that is neither text nor a row (an
+        # address line) cuts the run; a repeated header adds up. The text line over the most rows is the header.
+        typical = most_common(rows)
+        first: dict[tuple[str, ...], tuple[int, int]] = {}
+        owned: Counter = Counter()
+        current = None
+        for p, (lines, _) in enumerate(pages):
+            for i, line in enumerate(lines):
+                if is_text(line):
+                    current = tuple(key(line))
+                    first.setdefault(current, (p, i))
+                elif is_row(line):
+                    if current is not None and len(line) >= typical:
+                        owned[current] += 1
+                elif len(line) >= 2:
+                    current = None
+        if owned:
+            return first[max(owned, key=lambda k: (owned[k], [-n for n in first[k]]))]
+    typical = most_common([pages[p][0][i] for p, i in multi])
+    return next((p, i) for p, i in multi if len(pages[p][0][i]) >= typical)
 
 
 def parse(ocr: Ocr) -> tuple[list[dict], list[dict]]:
@@ -121,37 +213,179 @@ def parse(ocr: Ocr) -> tuple[list[dict], list[dict]]:
         raise ParseError("too_many_blocks", f"the OCR output has more than {MAX_BLOCKS} text blocks", 422)
     pages = [page_lines(p.blocks) for p in sorted(ocr.pages, key=lambda p: p.page)]
     pages = [(lines, h) for lines, h in pages if lines]
-    multi = [(p, i) for p, (lines, _) in enumerate(pages) for i, line in enumerate(lines) if len(line) >= 2]
-    if not multi:
+    found = find_header(pages)
+    if found is None:
         return [], []
+    hp, hi = found
+    lines, height = pages[hp]
+    header_key = key(lines[hi])
+    heads = [lines[hi]]
 
-    counts = Counter(len(pages[p][0][i]) for p, i in multi)
-    typical = max(counts, key=lambda n: (counts[n], n))  # most common cell count; the larger on a tie
-    hp, hi = next((p, i) for p, i in multi if len(pages[p][0][i]) >= typical)
-    header = pages[hp][0][hi]
-    header_key = key(header)
+    def stacked(j: int) -> bool:  # a line without digits just above or below the header is part of it
+        return 0 <= j < len(lines) and abs(lines[j][0].y - lines[hi][0].y) <= STACKED * height and not any(
+            ch.isdigit() for c in lines[j] for ch in c.text)
+    if stacked(hi - 1):
+        heads.insert(0, lines[hi - 1])  # "Deposits/" over "Additions", "Ref/Cheque" over "No."
+    if stacked(hi + 1):
+        heads.append(lines[hi + 1])  # "Init." over "Br"
+    head_keys = [key(line) for line in heads]
 
-    kept = [header]
+    # Page furniture: a line printed at the same height on most pages, word for word ("Account Number: 0006950122"),
+    # or digits aside when it has no money amount ("Page 2 of 5"; a row's 1,250.00 makes it unlike any other page's).
+    def shape(line: Line) -> str:
+        return re.sub(r"\d+", "#", "|".join(key(line)))
+    where: defaultdict[str, list[tuple[int, float]]] = defaultdict(list)
+    for p, (lines, _) in enumerate(pages):
+        for line in lines:
+            where["|".join(key(line))].append((p, line[0].y))
+            where[shape(line)].append((p, line[0].y))
+    need = max(2, math.ceil(FURNITURE * len(pages)))
+
+    def furniture(p: int, line: Line) -> bool:
+        def repeats(k: str) -> bool:
+            return len({q for q, y in where[k] if abs(y - line[0].y) <= LINE_TOL * pages[p][1]}) >= need
+        return repeats("|".join(key(line))) or (not has_money(line) and repeats(shape(line)))
+
+    # Rows under the header (or a repeat of it), up to another text line (the header of another table), shape the
+    # columns; whatever follows the last of them under another header is not part of the table.
+    marked: list[tuple[int, Line, bool]] = []
+    under = True
     for p in range(hp, len(pages)):
         lines = pages[p][0]
         start = hi + 1 if p == hp else 0
         repeat = next((i for i, line in enumerate(lines) if key(line) == header_key), None) if p > hp else None
-        if repeat is not None:
-            start = repeat + 1  # a repeated header: the page title above it goes too
-        kept += [line for line in lines[start:] if key(line) != header_key]
+        if repeat is not None and not any(is_row(line) and has_money(line) for line in lines[:repeat]):
+            start, under = repeat + 1, True  # a repeated header: the page's title lines above it go too
+        page = []
+        for line in lines[start:]:
+            if key(line) == header_key:
+                under = True
+            elif key(line) not in head_keys and not furniture(p, line):
+                # a text line above a page's first row is a page heading (a logo read differently), not another table
+                under = under and not (is_text(line) and any(is_row(prior) for _, prior, _ in page))
+                page.append((p, line, under))
+        if any(is_row(line) and has_money(line) for _, line, _ in page) or not any(is_row(line) for _, line, _ in marked):
+            marked += page  # a page without a single row (terms, a fee summary) once the table has begun is not part of it
+    owned = [line for _, line, mine in marked if mine and is_row(line)]
+    last = max((k for k, (_, line, mine) in enumerate(marked) if mine and is_row(line)), default=len(marked))
+    end = next((k for k in range(last, len(marked)) if not marked[k][2]), len(marked))
+    kept = [(p, line) for p, line, _ in marked[:end]]
 
-    gap = CELL_GAP * statistics.median(h for _, h in pages)
-    bs = bands([line for line in kept if len(line) >= 2], gap)  # one-cell lines (titles, footers) must not bridge columns
+    median_height = statistics.median(h for _, h in pages)
+    gap = CELL_GAP * median_height
+    body = owned or [line for _, line in kept if is_row(line)] or [line for _, line in kept if len(line) >= 2]
+    bs = bands([(c.x0, c.x1) for line in body for c in line], gap, int(LOW * len(body)))
+    head_parts = [part for line in heads for c in line for part in c.parts]
+    lone = [(x0, x1) for x0, x1, _ in head_parts if not any(x0 < b1 and x1 > b0 for b0, b1 in bs)]
+    bs = sorted(bs + bands(lone, gap))
+    if not bs:
+        return [], []
 
-    def cells_of(line: list[Cell]) -> list[str]:
-        out = [""] * len(bs)
+    headers = [""] * len(bs)
+    for x0, x1, text in head_parts:
+        i = band_of(x0, x1, bs)
+        headers[i] = f"{headers[i]} {text}" if headers[i] else text
+
+    table = []
+    for _, line in kept:
+        cells = [""] * len(bs)
         for c in line:
-            i = band_of(c, bs)
-            out[i] = f"{out[i]} {c.text}" if out[i] else c.text
-        return out
-
-    headers = cells_of(header)
+            i = band_of(c.x0, c.x1, bs)
+            cells[i] = f"{cells[i]} {c.text}" if cells[i] else c.text
+        table.append(cells)
+    used = [i for i in range(len(bs)) if headers[i] or any(r[i] for r in table)]  # a band no cell went to is no column
+    headers, table = [headers[i] for i in used], [[r[i] for i in used] for r in table]
     fields = field_ids(headers)
     columns = [{"field": f, "header": h} for f, h in zip(fields, headers)]
-    rows = [dict(zip(fields, cells_of(line))) for line in kept[1:]]
-    return columns, rows
+    rows = join_wrapped(table, [(p, line[0].y) for p, line in kept], median_height)
+    return columns, [dict(zip(fields, cells)) for cells in rows]
+
+
+def join_wrapped(table: list[list[str]], where: list[tuple[int, float]], height: float) -> list[list[str]]:
+    """Gather the lines of each row. A line with text in the first column starts a row. A line with an amount joins a
+    row line within ROW x the text height whose amount cells it does not overwrite (an amount printed a little above
+    the date line), or a row line within WRAP whose amounts it repeats and whose cells it only continues (a text layer
+    repeating the balance on a wrapped line); otherwise it starts a row (a second entry on the same date). Between two
+    row lines on a page the boundary is the widest gap between consecutive lines, so a wrapped narration joins its row
+    whether cells are top, centre or bottom aligned; at equal widths it goes the way most lines clearly go, else up.
+    Lines before a page's first row line or after its last join it while each gap is within WRAP x the text height.
+    `where` is (page, y) per line; cells are joined top to bottom, a '-' gives way to a value."""
+    amounts = [i for i in range(1, len(table[0]) if table else 0) if (vals := [r[i] for r in table if r[i]])
+               and 2 * sum(map(is_amount, vals)) > len(vals)]
+
+    def filled(k: int) -> set[int]:  # amount cells holding a value ('-' marks an empty cell)
+        return {i for i in amounts if any(ch.isdigit() for ch in table[k][i])}
+
+    def distance(a: int, b: int) -> float:
+        return abs(where[a][1] - where[b][1]) if where[a][0] == where[b][0] else math.inf
+
+    def nearest(k: int, starts: list[int], reach: float, lean: int) -> int | None:
+        above = max((a for a in starts if a < k and distance(a, k) <= reach), default=None)
+        below = min((b for b in starts if b > k and distance(b, k) <= reach), default=None)
+        if above is None or below is None:
+            return above if below is None else below
+        gap = distance(above, k) - distance(below, k)
+        return below if gap > 0.15 * height or (gap >= -0.15 * height and lean > 0) else above
+
+    n = len(table)
+    dated = [k for k, r in enumerate(table) if r[0]]
+    loose = [k for k in range(n) if not table[k][0]]
+    lean = 0  # > 0: wrapped lines sit with the row below them
+    for k in loose:
+        above = max((a for a in dated if a < k and distance(a, k) <= WRAP * height), default=None)
+        below = min((b for b in dated if b > k and distance(b, k) <= WRAP * height), default=None)
+        if above is not None and below is not None and not filled(k):
+            gap = distance(above, k) - distance(below, k)
+            lean += (gap > 0.15 * height) - (gap < -0.15 * height)
+    owner: dict[int, int] = {}
+    starts = set(dated)
+    for k in loose:
+        if filled(k):
+            t = nearest(k, dated, ROW * height, lean)
+            # a wrapped line that repeats its row's amounts (a hidden balance in the text layer) and only continues
+            # cells the row has is not a row
+            same = [r for r in (max((a for a in starts if a < k), default=None), min((b for b in dated if b > k), default=None))
+                    if r is not None and distance(r, k) <= WRAP * height
+                    and all(table[k][i] == table[r][i] for i in filled(k))
+                    and all(table[r][i] for i, cell in enumerate(table[k]) if cell and i not in amounts)]
+            if t is not None and not filled(k) & filled(t):
+                owner[k] = t
+            elif same:
+                owner[k] = min(same, key=lambda r: distance(r, k))
+            else:
+                starts.add(k)
+    # Between two row lines on a page the row boundary is the widest gap between consecutive lines (at about equal
+    # widths: the first if lines go with the row below, else the last); lines above it belong to the upper row.
+    ordered = sorted(starts)
+    for a, b in zip(ordered, ordered[1:]):
+        if distance(a, b) == math.inf or b == a + 1:
+            continue
+        gaps = [distance(j, j + 1) for j in range(a, b)]
+        wide = [j for j, g in zip(range(a, b), gaps) if g >= max(gaps) - 0.05 * height]
+        cut = wide[0] if lean > 0 else wide[-1]
+        for k in range(a + 1, b):
+            if k not in owner:
+                owner[k] = a if k <= cut else b
+    # Lines before a page's first row line or after its last one join it while the gaps stay within WRAP x the height.
+    for k in reversed(range(n)):
+        if (k not in starts and k not in owner and k + 1 < n and (k + 1 in starts or k + 1 in owner)
+                and distance(k, k + 1) <= WRAP * height):
+            owner[k] = owner.get(k + 1, k + 1)
+    for k in range(n):
+        if k not in starts and k not in owner:
+            if k and distance(k - 1, k) <= WRAP * height:
+                owner[k] = owner.get(k - 1, k - 1)
+            else:
+                starts.add(k)
+
+    def join(a: str, b: str) -> str:
+        if not any(ch.isalnum() for ch in a):
+            return b or a
+        if not any(ch.isalnum() for ch in b) or b == a and is_amount(a):
+            return a
+        return f"{a} {b}"
+    out: dict[int, list[str]] = {}
+    for k in range(len(table)):
+        t = owner.get(k, k)
+        out[t] = [join(x, y) for x, y in zip(out[t], table[k])] if t in out else list(table[k])
+    return [out[k] for k in sorted(out)]
