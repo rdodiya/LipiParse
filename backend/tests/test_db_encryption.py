@@ -1,6 +1,7 @@
 """core.db and its WAL are encrypted (SQLCipher) under a key derived from FILE_KEY."""
 import base64
 import re
+import shutil
 import sqlite3
 from contextlib import closing
 from pathlib import Path
@@ -8,10 +9,11 @@ from pathlib import Path
 import pytest
 
 from core.app import create_app
+from core import store as store_module
 from core.config import Config
 from core.results import JobResult
 from core.search import fts_query
-from core.store import DatabaseKeyError, Store, db_keys
+from core.store import DatabaseKeyError, Store, connect, db_keys
 from tests.keys import FILE_KEY, OTHER_KEY
 
 NEEDLES = ("SECRET-NAME.pdf", "SECRET-PARTY", "SECRET-CELL")
@@ -89,3 +91,33 @@ def test_any_listed_key_opens(tmp_path):
     db, files = str(tmp_path / "core.db"), str(tmp_path / "files")
     job = Store(db, files, file_key=OTHER_KEY).create_job("t", "u", "a.pdf", b"x")  # files also need OTHER_KEY to stay readable
     assert Store(db, files, file_key=f"{FILE_KEY},{OTHER_KEY}").get_job("t", job.id)
+
+
+def test_refusal_leaves_a_crashed_writers_wal_alone(tmp_path):
+    src, dst = tmp_path / "src", tmp_path / "dst with space #1 %"
+    src.mkdir(), dst.mkdir()
+    store = Store(str(src / "core.db"), str(src / "files"), file_key=FILE_KEY)
+    with closing(connect(str(src / "core.db"), db_keys(FILE_KEY)[0])) as held:  # keeps core.db-wal from being checkpointed
+        held.execute("PRAGMA wal_autocheckpoint = 0")
+        held.execute("SELECT count(*) FROM jobs").fetchone()  # joins the WAL, so closing the writer's connection does not checkpoint
+        job = store.create_job("t", "u", "a.pdf", b"x")
+        for name in ("core.db", "core.db-wal", "core.db-shm"):  # what a killed writer leaves behind
+            shutil.copy2(src / name, dst / name)
+    assert (dst / "core.db-wal").stat().st_size > 0
+    before = {n: b for n, b in snapshot(dst).items() if n != "core.db-shm"}  # -shm is a lock index SQLite rebuilds on any read
+    with pytest.raises(DatabaseKeyError, match="wrong or replaced key"):
+        Store(str(dst / "core.db"), str(dst / "files"), file_key=OTHER_KEY)
+    assert {n: b for n, b in snapshot(dst).items() if n != "core.db-shm"} == before and not (dst / "files").exists()
+    assert Store(str(dst / "core.db"), str(dst / "files"), file_key=FILE_KEY).get_job("t", job.id)
+
+
+def test_a_locked_database_is_not_reported_as_a_wrong_key(tmp_path, monkeypatch):
+    path = str(tmp_path / "core.db")
+    with closing(connect(path, db_keys(FILE_KEY)[0])) as locker:  # rollback-journal mode: an exclusive lock blocks readers
+        locker.execute("CREATE TABLE t (x)")
+        locker.execute("BEGIN EXCLUSIVE")
+        monkeypatch.setattr(store_module, "connect", lambda p, k, **kw: connect(p, k, timeout=0.2, **kw))
+        with pytest.raises(Exception) as e:
+            Store(path, str(tmp_path / "files"), file_key=FILE_KEY)
+    assert not isinstance(e.value, DatabaseKeyError) and "wrong or replaced key" not in str(e.value)
+    assert "locked" in str(e.value)
