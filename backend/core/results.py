@@ -19,10 +19,15 @@ class JobResult:
     revision: int = 1
     edited_by_user: bool = False  # true from revision 2 (an edit)
     pages: int | None = field(default=None, compare=False)  # OCR page count, for policy usage; not stored or served
+    details: list[dict] = field(default_factory=list)  # [{label, value, place}]: lines outside the table; stored in the body
+    # [{page, format, data: bytes}] kept per document (the `images` table), never in the body or served here;
+    # None means "leave the stored images alone".
+    images: list[dict] | None = field(default=None, compare=False)
 
     def to_dict(self) -> dict:
         out = asdict(self)
         out.pop("pages")
+        out.pop("images")
         return out
 
 

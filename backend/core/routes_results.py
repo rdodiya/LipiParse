@@ -5,9 +5,9 @@ revisions are never touched. Order of checks: tenant (404), job state (409), bod
 module's `/validate` over HTTP (503 `module_unavailable` when it cannot be reached: nothing is saved), then one
 transaction saves the revision and replaces the search rows. Two saves on the same base: the primary key lets one win.
 """
-import sqlite3
 import time
 
+import sqlcipher3
 from fastapi import APIRouter, Depends, Request
 from fastapi.concurrency import run_in_threadpool
 
@@ -85,11 +85,11 @@ def save_edit(request: Request, job_id: str, who: Caller, store: Store, raw: byt
         raise ApiError(422, "invalid_request", str(e))
     if base != latest.revision:
         raise ApiError(409, "stale_revision", STALE)
-    new = JobResult(latest.columns, rows, [], revision=latest.revision + 1, edited_by_user=True)
+    new = JobResult(latest.columns, rows, [], revision=latest.revision + 1, edited_by_user=True, details=latest.details)  # images stay as stored
     new.checks = recheck(request.app.state.registry, new)
     try:
         store.save_result(who.client_id, job_id, new, search_rows=index_rows(job.name, new))
-    except sqlite3.IntegrityError:  # another save took this revision number between our check and our insert
+    except sqlcipher3.IntegrityError:  # another save took this revision number between our check and our insert
         raise ApiError(409, "stale_revision", STALE)
     except LookupError:  # the job was deleted meanwhile
         raise ApiError(404, "not_found", "No such job.")

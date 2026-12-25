@@ -1,14 +1,29 @@
 // Stand-in for the LipiParse core API, for frontend development, tests and Playwright. Node `http` only, in-memory.
-// Usage: node mock-core/server.mjs --port 8000 --origin http://localhost:3000 [--screens upload,history,templates] [--plans none] [--drive]
+// Usage: node mock-core/server.mjs --port 8000 --origin http://localhost:3000 [--screens upload,history,templates] [--plans none] [--drive] [--sample-intl]
 // Dev conventions: token `dev-token`; a file whose name contains "locked" needs password `secret`;
 // a file whose name contains "fail" ends in a failed job.
 import { createServer } from 'node:http';
 import { pathToFileURL } from 'node:url';
 
 const TOKEN = 'dev-token';
-const OPENING = 124500;
+// --sample-intl: a neutral sample for the public site's screenshots. Every amount stays under 100,000, so it groups
+// the same way in every locale. Row 7's balance is misread: 33,630, should be 33,530. Tests use the default sample.
+const INTL = process.argv.includes('--sample-intl');
+const OPENING = INTL ? 24500 : 124500;
+const SAMPLE_INTL = [
+  ['02 Apr', 'Card / Northwind Supplies', 1200, 0, 23300],
+  ['03 Apr', 'Transfer / ગ્રાહક ચુકવણી, Riverside Co', 0, 4500, 27800],
+  ['05 Apr', 'ભાડું, દુકાન નં. 4', 1800, 0, 26000],
+  ['08 Apr', 'Tax payment, Q1', 945, 0, 25055],
+  ['09 Apr', 'Transfer / ग्राहक भुगतान', 0, 2730, 27785],
+  ['12 Apr', 'વીજળી બિલ', 255, 0, 27530],
+  ['15 Apr', 'Transfer / Oakwood Traders', 0, 6000, 33630],
+  ['18 Apr', 'ચેક ક્લિયરિંગ 004512', 1500, 0, 32030],
+  ['21 Apr', 'Card / Corner Café', 24, 0, 32006],
+  ['25 Apr', 'કર્મચારી પગાર', 4200, 0, 27806],
+];
 // Same sample as prototype/app.js. Row index 6 (the 7th row) has its balance misread: 213,630, should be 213,530.
-const SAMPLE = [
+const SAMPLE = INTL ? SAMPLE_INTL : [
   ['02 Apr', 'UPI / Sharma Traders', 12000, 0, 112500],
   ['03 Apr', 'NEFT / ગ્રાહક ચુકવણી, Patel & Co', 0, 45000, 157500],
   ['05 Apr', 'ભાડું, દુકાન નં. 4', 18000, 0, 139500],
@@ -26,6 +41,13 @@ const COLUMNS = [
   { field: 'debit', header: 'Debit' },
   { field: 'credit', header: 'Credit' },
   { field: 'balance', header: 'Balance' },
+];
+// Made-up details around the table, as the backend returns them.
+const DETAILS = [
+  { label: 'Account Name', value: 'Mr. A B Example', place: 'before' },
+  { label: 'Address', value: '12 Some Road', place: 'before' },
+  { label: 'IFSC', value: 'ABCD0000000', place: 'before' },
+  { label: 'This is a computer generated statement.', value: '', place: 'after' },
 ];
 const sampleRows = () =>
   SAMPLE.map(([date, narration, dr, cr, balance]) => ({ date, narration, debit: dr || null, credit: cr || null, balance }));
@@ -145,7 +167,7 @@ export function createMockCore({ origin, screens = ALL_SCREENS, plans = SAMPLE_P
 
   const resultOf = (job, rev) => {
     const r = job.revisions[rev - 1];
-    return { revision: rev, edited_by_user: rev > 1, columns: COLUMNS, rows: r.rows, checks: runChecks(r.rows) };
+    return { revision: rev, edited_by_user: rev > 1, columns: COLUMNS, rows: r.rows, checks: runChecks(r.rows), details: DETAILS };
   };
 
   async function readBody(req) {

@@ -1,7 +1,9 @@
 """Route tests of the ocr module, with a fake engine (no OCR needed), plus the contract suite against the real app."""
+import base64
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -16,15 +18,18 @@ TINY_PDF = _tiny_pdf.__wrapped__()
 
 
 class FakeEngine:
-    def __init__(self, pages=1):
-        self.pages, self.calls = pages, []
+    def __init__(self, pages=1, images=None):
+        self.pages, self.images, self.calls = pages, images, []
 
     def page_count(self, data: bytes) -> int:
         return self.pages
 
-    def extract(self, data: bytes, langs: list[str]) -> list[dict]:
+    def extract(self, data: bytes, langs: list[str]) -> dict:
         self.calls.append(langs)
-        return [{"page": 1, "width": 200, "height": 200, "blocks": [{"text": "Hello", "bbox": [20, 88, 60, 100], "confidence": 0.9}]}]
+        out = {"pages": [{"page": 1, "width": 200, "height": 200, "blocks": [{"text": "Hello", "bbox": [20, 88, 60, 100], "confidence": 0.9}]}]}
+        if self.images is not None:
+            out["images"] = self.images
+        return out
 
 
 def client(engine=None) -> TestClient:
@@ -88,13 +93,164 @@ def test_file_over_size_ceiling_is_file_too_large(monkeypatch):
 
 
 def test_real_engine_reads_text_layer_with_top_left_boxes():
-    pages = service.LiteParseEngine().extract(TINY_PDF, ["en"])
+    pages = service.LiteParseEngine().extract(TINY_PDF, ["en"])["pages"]
     assert [p["page"] for p in pages] == [1]
     assert (pages[0]["width"], pages[0]["height"]) == (200, 200)
     (block,) = pages[0]["blocks"]
     assert block["text"] == "Hello"
     x0, y0, x1, y1 = block["bbox"]
     assert x0 == pytest.approx(20) and 80 < y0 < y1 < 110 and x1 > x0
+
+
+def item(text: str, words: list[tuple[str, float, float]], height: float = 19.4):
+    """A LiteParse text item as the engine returns it: one run of text, with word boxes (text, x0, x1)."""
+    w = [SimpleNamespace(text=t, x=x0, width=x1 - x0) for t, x0, x1 in words]
+    return SimpleNamespace(text=text, x=w[0].x, y=447.2, width=words[-1][2] - w[0].x, height=height, confidence=None, words=w)
+
+
+def test_a_text_item_spanning_two_columns_is_split_at_the_wide_gap_with_verbatim_text():
+    """PDFium joins 'Amount (Rs.)' and 'Balance (Rs.)' of two header cells into one run (10.7 pt gap, 3.5 pt spaces)."""
+    run = item("Amount (Rs.) Balance (Rs.)", [("Amount", 393.3, 442.3), ("(Rs.)", 445.8, 474.2), ("Balance", 484.9, 532.4), ("(Rs.)", 535.9, 564.2)])
+    out = service.blocks(run)
+    assert [b["text"] for b in out] == ["Amount (Rs.)", "Balance (Rs.)"]
+    assert out[0]["bbox"] == pytest.approx([393.3, 447.2, 474.2, 466.6])
+    assert out[1]["bbox"] == pytest.approx([484.9, 447.2, 564.2, 466.6])
+
+
+def test_ordinary_word_spaces_keep_one_block_and_its_exact_text():
+    run = item("MH  IN - BNAK", [("MH", 10, 30), ("IN", 34, 44), ("-", 47, 50), ("BNAK", 53, 80)], height=12)
+    assert [b["text"] for b in service.blocks(run)] == ["MH  IN - BNAK"]
+    no_words = SimpleNamespace(text="Hello", x=20, y=88, width=40, height=12, confidence=0.5, words=None)
+    assert service.blocks(no_words) == [{"text": "Hello", "bbox": [20, 88, 60, 100], "confidence": 0.5}]
+
+
+def coded(text, codes, y=447.2):
+    """A text run as the metadata pass returns it: its font codes beside LiteParse's text."""
+    return SimpleNamespace(text=text, y=y, char_codes=[ord(c) for c in codes] + [0])
+
+
+def test_a_word_liteparse_rewrote_as_a_ligature_is_found_from_the_font_codes():
+    """LiteParse reads the '9' of 'paytmqr9ym' as a broken 'ti' ligature; the PDF really says 9."""
+    assert service.misreads(coded("Kri paytmqrtiym/Pay", "Kri paytmqr9ym/Pay")) == {(447, "paytmqrtiym/Pay"): "paytmqr9ym/Pay"}
+
+
+def test_font_codes_that_do_not_spell_the_text_change_nothing():
+    """Glyph-number codes belong to fonts that need the repair; LiteParse also truncates codes on merged runs."""
+    for text, codes in [("action", "\x05\x06\x07"), ("action", "aXion"), ("Balance", "Balance"), ("SHIVAM GOND", "SHIVAM")]:
+        assert service.misreads(coded(text, codes)) == {}
+
+
+def test_the_engine_restores_misread_words_without_taking_runs_from_the_metadata_pass():
+    """The metadata pass cuts lines into different runs, so only its word corrections are used."""
+    run = item("qrtiym 20.00", [("qrtiym", 10, 50), ("20.00", 100, 130)], height=10)
+
+    class Engine(service.LiteParseEngine):
+        def _parse(self, data, **options):
+            runs = [coded("qrtiym", "qr9ym")] if options.get("extract_text_metadata") else [run]
+            return SimpleNamespace(pages=[SimpleNamespace(width=595, height=842, text_items=runs)], images=[])
+
+    assert [b["text"] for b in Engine().extract(TINY_PDF, ["en"])["pages"][0]["blocks"]] == ["qr9ym", "20.00"]
+
+
+PAGE = {"page": 1, "width": 600, "height": 800, "blocks": []}
+
+
+def raw(page=1, bbox=(40, 20, 140, 60), data=b"logo", dup=None):
+    return {"page": page, "bbox": list(bbox), "format": "png", "bytes": data, "duplicate_of": dup}
+
+
+def test_full_page_picture_is_left_out():
+    assert service.pick_images([raw(bbox=(0, 0, 600, 800))], [PAGE]) == ([], 0)
+
+
+def test_identical_pictures_are_returned_once():
+    imgs, _ = service.pick_images([raw(), raw(page=2), raw(page=3, dup="p1_1")], [PAGE, {**PAGE, "page": 2}, {**PAGE, "page": 3}])
+    assert len(imgs) == 1 and imgs[0]["page"] == 1 and base64.b64decode(imgs[0]["data"]) == b"logo"
+
+
+def test_pictures_come_in_reading_order():
+    low, high, right = raw(bbox=(40, 400, 140, 440), data=b"a"), raw(bbox=(40, 20, 140, 60), data=b"b"), raw(bbox=(300, 20, 400, 60), data=b"c")
+    imgs, _ = service.pick_images([low, right, high], [PAGE])
+    assert [base64.b64decode(i["data"]) for i in imgs] == [b"b", b"c", b"a"]
+
+
+def test_caps_skip_with_a_count():
+    imgs, skipped = service.pick_images([raw(data=bytes([i])) for i in range(25)], [PAGE])
+    assert (len(imgs), skipped) == (20, 5)
+    imgs, skipped = service.pick_images([raw(data=bytes([i]) * 3_000_000) for i in range(3)], [PAGE])
+    assert (len(imgs), skipped) == (1, 2)
+
+
+def test_route_returns_images_and_omits_empty_fields():
+    image = {"page": 1, "bbox": [40, 20, 140, 60], "format": "png", "bytes": b"logo", "duplicate_of": None}
+    body = client(FakeEngine(images=[image])).post("/extract", content=TINY_PDF).json()
+    assert body["images"] == [{"page": 1, "bbox": [40, 20, 140, 60], "format": "png", "data": base64.b64encode(b"logo").decode()}]
+    assert "images_skipped" not in body
+    for engine in (FakeEngine(), FakeEngine(images=[])):
+        body = client(engine).post("/extract", content=TINY_PDF).json()
+        assert "images" not in body and "images_skipped" not in body
+    many = [{**image, "bytes": bytes([i])} for i in range(25)]
+    body = client(FakeEngine(images=many)).post("/extract", content=TINY_PDF).json()
+    assert (len(body["images"]), body["images_skipped"]) == (20, 5)
+
+
+def test_a_picture_failure_never_fails_the_text():
+    class Broken(FakeEngine):
+        def extract(self, data, langs):
+            return {**super().extract(data, langs), "images": [{"page": 1}]}  # malformed raw picture
+
+    body = client(Broken()).post("/extract", content=TINY_PDF).json()
+    assert body["pages"][0]["blocks"][0]["text"] == "Hello" and "images" not in body
+
+
+def pdf_with_image(pages: int, full_page: bool = False) -> bytes:
+    """A PDF whose every page draws one shared 2x2 RGB image XObject, 60x30 pt (LiteParse ignores pictures smaller than about 25 pt; or the whole 200x200 page)."""
+    w, h = (200, 200) if full_page else (60, 30)
+    kids = " ".join(f"{6 + 2 * i} 0 R" for i in range(pages))
+    objs = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [%s] /Count %d >>" % (kids.encode(), pages),
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        b"<< /Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Length 12 >>\nstream\n"
+        + bytes([255, 0, 0, 0, 255, 0, 0, 0, 255, 200, 200, 0]) + b"\nendstream",
+        b"<< >>",  # 5: spare so page objects start at 6
+    ]
+    content = b"BT /F1 12 Tf 20 150 Td (Hello) Tj ET q %d 0 0 %d 20 20 cm /Im1 Do Q" % (w, h)
+    for i in range(pages):
+        objs.append(b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents %d 0 R /Resources << /Font << /F1 3 0 R >> /XObject << /Im1 4 0 R >> >> >>" % (7 + 2 * i))
+        objs.append(b"<< /Length %d >>\nstream\n" % len(content) + content + b"\nendstream")
+    out, offsets = b"%PDF-1.4\n", []
+    for i, body in enumerate(objs, 1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n" % i + body + b"\nendobj\n"
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1)
+    out += b"".join(b"%010d 00000 n \n" % o for o in offsets)
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, xref)
+    return out
+
+
+def test_real_engine_returns_an_embedded_picture_once():
+    body = client(service.LiteParseEngine()).post("/extract", content=pdf_with_image(2)).json()
+    assert len(body["images"]) == 1 and body["images"][0]["page"] == 1
+    x0, y0, x1, y1 = body["images"][0]["bbox"]
+    assert (x1 - x0, y1 - y0) == (pytest.approx(60), pytest.approx(30)) and 130 < y0 < 180
+    assert base64.b64decode(body["images"][0]["data"]) and "images_skipped" not in body
+
+
+def test_real_engine_leaves_out_a_full_page_picture():
+    body = client(service.LiteParseEngine()).post("/extract", content=pdf_with_image(1, full_page=True)).json()
+    assert "images" not in body
+
+
+def test_real_engine_blocks_are_unchanged_by_picture_extraction():
+    class NoImages(service.LiteParseEngine):
+        def _parse(self, data, **options):
+            options.pop("extract_images", None)
+            return super()._parse(data, **options)
+
+    pdf = pdf_with_image(2)
+    assert service.LiteParseEngine().extract(pdf, ["en"])["pages"] == NoImages().extract(pdf, ["en"])["pages"]
 
 
 def test_real_engine_counts_pages():

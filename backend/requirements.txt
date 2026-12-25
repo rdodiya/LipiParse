@@ -7,3 +7,4 @@ python-multipart==0.0.37
 google-auth==2.63.7
 pypdf==7.4.2
 cryptography==51.0.1
+sqlcipher3==0.7.0

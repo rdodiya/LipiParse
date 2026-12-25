@@ -5,12 +5,13 @@ latest revision), so the pipeline passes over it. Only errors whose body says `r
 times with a short growing pause. A module that is down, slow or answering nonsense fails the job with a message;
 nothing here ever touches the stored file. Messages carry codes and module names, never document content.
 """
+import base64
 import time
 from dataclasses import dataclass
 
 import httpx
 
-from .results import JobResult
+from .results import MAX_ROWS, JobResult
 from .store import Job
 from .templates import use_template
 
@@ -58,6 +59,44 @@ def call(step: Step, path: str, *, attempts: int, backoff: float, sleep, timeout
     raise AssertionError("unreachable")  # attempts >= 1
 
 
+MAX_IMAGES, MAX_IMAGE_BYTES = 20, 5 * 1024 * 1024  # pictures kept per document: how many, and their raw bytes together
+
+
+def clean_images(raw) -> tuple[list[dict], int]:
+    """The OCR module's `images` as `[{page, format, data: bytes}]`: the readable entries, in order, up to MAX_IMAGES and
+    MAX_IMAGE_BYTES (the first one that does not fit and everything after it is left out); with how many readable pictures
+    the caps left out. A malformed entry is dropped without a word: a picture is never worth failing the job."""
+    if not isinstance(raw, list):
+        return [], 0
+    valid = []
+    for entry in raw:
+        if not isinstance(entry, dict):
+            continue
+        page, fmt, data = entry.get("page"), entry.get("format"), entry.get("data")
+        if type(page) is not int or page < 1 or not isinstance(fmt, str) or not isinstance(data, str):
+            continue
+        try:
+            valid.append({"page": page, "format": fmt, "data": base64.b64decode(data, validate=True)})
+        except ValueError:
+            continue
+    kept, size = [], 0
+    for image in valid[:MAX_IMAGES]:
+        size += len(image["data"])
+        if size > MAX_IMAGE_BYTES:
+            break
+        kept.append(image)
+    return kept, len(valid) - len(kept)
+
+
+def clean_details(raw) -> list[dict]:
+    """The document module's `details` as `[{label, value, place}]`: well-formed entries only, at most MAX_ROWS."""
+    if not isinstance(raw, list):
+        return []
+    good = [{k: d[k] for k in ("label", "value", "place")} for d in raw
+            if isinstance(d, dict) and isinstance(d.get("label"), str) and isinstance(d.get("value"), str) and d.get("place") in ("before", "after")]
+    return good[:MAX_ROWS]
+
+
 def run_pipeline(job: Job, steps: list[Step], data: bytes, *, document_type: str = "table", attempts: int = 3,
                  backoff: float = 0.5, sleep=time.sleep, timeout: float = 120.0, template: dict | None = None) -> JobResult:
     """The result (revision 1) of running `steps` over the job's file bytes, with `pages` set to the OCR page count.
@@ -67,13 +106,17 @@ def run_pipeline(job: Job, steps: list[Step], data: bytes, *, document_type: str
     Raises PipelineError."""
     http = dict(attempts=attempts, backoff=backoff, sleep=sleep, timeout=timeout)
     ocr = table = None
-    pages = 0
+    pages, images, skipped = 0, [], 0
     for step in steps:
         if step.kind == "ocr":
             ocr = call(step, "/extract", content=data, headers={"Content-Type": "application/octet-stream"}, **http)
             pages = len(ocr["pages"]) if isinstance(ocr.get("pages"), list) else 0
             if job.max_pages is not None and pages > job.max_pages:
                 raise PipelineError("page_limit", f"The file has {pages} pages; the limit is {job.max_pages}.")
+            # Pictures are kept by the core and never go to the document module (it would only have to read past them).
+            images, dropped = clean_images(ocr.pop("images", None))
+            module_skipped = ocr.pop("images_skipped", None)
+            skipped = dropped + (module_skipped if type(module_skipped) is int and module_skipped > 0 else 0)
         elif step.kind == "document":
             if ocr is None:
                 raise PipelineError("pipeline_misconfigured", f"Step {step.name} needs an ocr step before it.")
@@ -82,7 +125,11 @@ def run_pipeline(job: Job, steps: list[Step], data: bytes, *, document_type: str
             if job.template_id:
                 columns, rows, notes = use_template(template, columns or [], rows or [])
             checks = call(step, "/validate", json={"columns": columns, "rows": rows, "document_type": document_type}, **http)
-            table = JobResult(columns or [], rows or [], notes + (checks.get("checks") or []), pages=pages)
+            checks = notes + (checks.get("checks") or [])
+            if skipped:
+                checks.append({"id": "images_skipped", "ok": False, "message": f"{skipped} more pictures in the document were not kept: "
+                                                                               f"at most {MAX_IMAGES} pictures and {MAX_IMAGE_BYTES // (1024 * 1024)} MB are kept."})
+            table = JobResult(columns or [], rows or [], checks, pages=pages, details=clean_details(parsed.get("details")), images=images)
         # ponytail: export is rendered on demand (B6), so a pipeline `export` step has nothing to do here.
     if table is None:
         raise PipelineError("pipeline_misconfigured", "The pipeline has no document step, so there is no result.")

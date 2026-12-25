@@ -43,7 +43,7 @@ export function useResultEditor(jobId: string | null) {
   useEffect(() => { void reload(); }, [reload]);
 
   const dirty = useMemo(() => !!saved && JSON.stringify(rows) !== JSON.stringify(saved.rows), [rows, saved]);
-  const checks = useMemo(() => (saved && hasBalance(saved.columns) ? runChecks(rows) : saved?.checks ?? []), [rows, saved]);
+  const checks = useMemo(() => (saved && hasBalance(saved.columns) ? runChecks(rows, saved.columns) : saved?.checks ?? []), [rows, saved]);
 
   const edit = useCallback((row: number, field: string, value: Cell) => {
     setRows((cur) => (cur[row]?.[field] === value ? cur : cur.map((r, i) => (i === row ? { ...r, [field]: value } : r))));

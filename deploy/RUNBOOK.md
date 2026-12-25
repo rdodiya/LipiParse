@@ -67,7 +67,9 @@ module's environment).
 ### File encryption key (required: `FILE_KEY`)
 
 Every stored file (the original upload and its converted copies) is gzipped, then encrypted with AES-256-GCM under
-`FILE_KEY`. The installer refuses a bundle without a valid key, and the core and the worker refuse to start without one.
+`FILE_KEY`. The same key also encrypts the database `core.db` and its WAL (SQLCipher, under a key derived from
+`FILE_KEY`). The installer refuses a bundle without a valid key, and the core, the worker and the retention job refuse to
+start without one.
 The key is a secret: it lives in `core.env` only (never in the repository), and the installer never prints it, even when
 it is wrong (the message names only the variable).
 
@@ -79,8 +81,8 @@ python3 -c "import base64,os;print(base64.urlsafe_b64encode(os.urandom(32)).deco
 
 Paste it as `FILE_KEY=<key>` in the bundle's `core.env` (44 characters, ending in `=`).
 
-**Back it up, apart from the file backups.** Lost key means lost files: there is no recovery, because the key is not
-derived from anything. Keep a copy in a password manager or vault that is not part of the backups of
+**Back it up, apart from the file backups.** **Lost key = lost everything:** accounts, history, parsed data and files.
+There is no recovery, because the key is not derived from anything. Keep a copy in a password manager or vault that is not part of the backups of
 `/var/lib/lipiparse` and `/etc/lipiparse`; a backup that holds both the files and the key protects nothing. Do not
 paste it into tickets or chat.
 
@@ -91,8 +93,10 @@ user `lipiparse-<id>` in a clean environment (`env -i`: a `FILE_KEY` exported in
 every file stays owned by that user, which reads `core.env` through its group, mode 640 `root:lipiparse-<id>`, and the
 code, which is world-readable), and only then starts the services again. It converts files written before encryption
 (`.gz` or raw) to `.enc`, and removes a source only after the encrypted copy reads back equal to it. The client is down
-for the whole run (seconds on a small data folder; longer with many files or a slow pip install). On a first install
-there is nothing to stop and no files to convert. The retention job needs no `FILE_KEY`: it only deletes.
+for the whole run (seconds on a small data folder; longer with many files or a slow pip install). After the files it runs
+`python -m core.rekey_db` the same way, which moves `core.db` to the first key in `FILE_KEY` (a no-op when there is no
+database yet or it already uses that key). An unencrypted `core.db` is not converted: the install stops with a message.
+On a first install there is nothing to stop, no files to convert and no database to re-key.
 
 **If the install fails after the stop** (the conversion, but also pip, a full disk, or a problem the validation could
 not see), what is left behind is: this client's retention timer, core and worker **stopped**; the new code possibly
@@ -120,20 +124,34 @@ where they were: nothing is deleted unless its encrypted copy was verified. Reso
 Then run the same installer command again: it is safe to repeat, finished files are skipped, and when every file
 converts it starts the services. To run only the conversion:
 `sudo runuser -u lipiparse-<id> -- env -i PATH=/usr/bin:/bin CORE_ENV=/etc/lipiparse/<id>/core.env DATA_DIR=/var/lib/lipiparse/<id> sh -c 'umask 077 && cd /opt/lipiparse/backend && /opt/lipiparse/venv/bin/python -m core.encrypt_files'`
-(as the service user, never as root, or the files it writes belong to root and the core cannot read them).
+and, the same way, the database re-key (it prints `no core.db yet`, `core.db already uses the first FILE_KEY key` or
+`core.db re-keyed to the first FILE_KEY key`; it exits 1 with a message if no key in `FILE_KEY` opens `core.db`):
+`sudo runuser -u lipiparse-<id> -- env -i PATH=/usr/bin:/bin CORE_ENV=/etc/lipiparse/<id>/core.env DATA_DIR=/var/lib/lipiparse/<id> sh -c 'umask 077 && cd /opt/lipiparse/backend && /opt/lipiparse/venv/bin/python -m core.rekey_db'`
+(as the service user, never as root, or the files it writes belong to root and the core cannot read them; run both with
+the services stopped, because a running core keeps the key it started with).
 
 **The code is shared by every client on the VM** (`/opt/lipiparse/backend` is replaced by any client's installer run),
 so every client needs its own `FILE_KEY`, and **every client's installer must be run again**. Add `FILE_KEY` to all
 bundles first, dry-run each, then install each one straight away: after the first run, another client's running core
 still works from memory, but its next restart (a crash, a reboot) fails without a key, and its old files are not
-readable until its own installer has converted them. Its retention timer keeps working (it needs no key).
+readable until its own installer has converted them. Its retention timer fails without a key too: it opens the
+encrypted database.
 
-**Rotation.** Put the new key first: `FILE_KEY=<new>,<old>` (comma, no spaces) and re-run that client's installer. New
-files use the new key; old files still decrypt with the old one. Existing files are not re-encrypted: remove `<old>`
+**Rotation.** Put the new key first: `FILE_KEY=<new>,<old>` (comma, no spaces) and re-run that client's installer. The
+database moves to the new key at once (the installer re-keys it). New files use the new key; old files still decrypt
+with the old one. Existing files are not re-encrypted, so `<old>` must stay in the list while they exist: remove `<old>`
 only after retention has deleted every file written under it (`RETENTION_DAYS` after the rotation, longer if some
 tenant keeps files past that; if unsure, keep it). A key that may have leaked cannot be retired this way until those
 files are gone or re-encrypted (a re-encrypt pass is not built). Keep the backup copy of the key list in step with
 `core.env`.
+
+**The `sqlite3` command-line tool cannot read `core.db`.** It is encrypted: `sqlite3 core.db` reports "file is not a
+database". Do not try to open it with a key you type on the command line.
+
+**Backups.** The rule is unchanged: back up the database only, not the documents. The
+backed-up `core.db` is now encrypted, so a copy is useless without `FILE_KEY`; keep that key backup separate as above.
+To back it up, stop the core and the worker, then copy `core.db` and, if it exists, `core.db-wal` (a copy of `core.db`
+alone can miss the latest writes). Start them again afterwards.
 
 **No rollback below this release.** Older code cannot read `.enc` files, and its retention would never delete them
 (it only knows `.gz` and raw names). A decrypt pass is not built, so do not install an older release over converted

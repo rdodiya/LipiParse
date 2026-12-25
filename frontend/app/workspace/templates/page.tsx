@@ -2,6 +2,7 @@
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
+import ConfirmDelete from '@/components/ConfirmDelete';
 import Icon from '@/components/Icon';
 import Mark from '@/components/Mark';
 import PartyPicker from '@/components/PartyPicker';
@@ -40,12 +41,14 @@ function Templates() {
   // The service filters by party; this keeps another party's template off the screen even if one slips through.
   const list = templates.data?.filter((t) => (t.party_id ?? '') === partyId);
 
+  const confirmingTemplate = list?.find((t) => t.id === confirming);
+
   async function remove(t: Template) {
     setActionError(null);
     try {
       await api.del(`/templates/${encodeURIComponent(t.id)}`);
+      await queryClient.invalidateQueries({ queryKey: ['templates'] }); // the row goes first, so focus moves to the heading
       setConfirming(null);
-      await queryClient.invalidateQueries({ queryKey: ['templates'] });
     } catch (e) {
       setActionError(`${t.name} could not be deleted. ${e instanceof ApiError ? e.message : ''} Try again.`.replace('  ', ' '));
     }
@@ -64,7 +67,15 @@ function Templates() {
         <PartyPicker value={partyId} onChange={setPartyId} canCreate={false} />
       </div>
 
-      {actionError && <p className="msg-fail mb" role="alert"><Mark kind="fail" />{actionError}</p>}
+      {actionError && !confirmingTemplate && <p className="msg-fail mb" role="alert"><Mark kind="fail" />{actionError}</p>}
+      {confirmingTemplate && (
+        <ConfirmDelete
+          name={confirmingTemplate.name}
+          error={actionError}
+          onConfirm={() => remove(confirmingTemplate)}
+          onCancel={() => { setActionError(null); setConfirming(null); }}
+        />
+      )}
 
       {templates.error ? (
         <div className="card empty" role="alert">
@@ -95,15 +106,7 @@ function Templates() {
                     </span>
                   </td>
                   <td className="row-acts">
-                    {confirming === t.id ? (
-                      <span className="confirm-cell">
-                        <span className="small">Delete {t.name}? This cannot be undone.</span>
-                        <button type="button" className="btn btn-destructive btn-sm" onClick={() => void remove(t)}>Yes, delete {t.name}</button>
-                        <button type="button" className="btn btn-ghost btn-sm" autoFocus onClick={() => setConfirming(null)}>Keep it</button>
-                      </span>
-                    ) : (
-                      <button type="button" className="btn btn-ghost btn-sm" aria-label={`Delete ${t.name}`} onClick={() => setConfirming(t.id)}><Icon name="trash" />Delete</button>
-                    )}
+                    <button type="button" className="btn btn-ghost btn-sm" aria-label={`Delete ${t.name}`} onClick={() => { setActionError(null); setConfirming(t.id); }}><Icon name="trash" />Delete</button>
                   </td>
                 </tr>
               ))}

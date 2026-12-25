@@ -25,7 +25,7 @@ const rows = () => [
   { date: '03 Apr', narration: 'NEFT / Patel & Co', debit: null, credit: 45000, balance: 157500 },
   { date: '05 Apr', narration: 'Not in the original', debit: 18000, credit: null, balance: 139500 },
 ];
-const result = (revision: number, r = rows()): JobResult => ({ revision, edited_by_user: revision > 1, columns: COLUMNS, rows: r, checks: runChecks(r) });
+const result = (revision: number, r = rows()): JobResult => ({ revision, edited_by_user: revision > 1, columns: COLUMNS, rows: r, checks: runChecks(r, COLUMNS) });
 const job = (status: string, extra = {}) => ({ id: '7', status, name: 'April statement.pdf', ...extra });
 
 /** Serves the endpoints the page uses. */

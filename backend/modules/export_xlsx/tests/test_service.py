@@ -4,6 +4,7 @@ import io
 
 import pytest
 from openpyxl import load_workbook
+from PIL import Image
 
 from modules.export_xlsx import service
 from modules.export_xlsx.service import RenderError
@@ -11,7 +12,9 @@ from modules.export_xlsx.service import RenderError
 COLUMNS = [{"field": "date", "header": "Date"}, {"field": "narration", "header": "Narration"}, {"field": "amount", "header": "Amount"}]
 ROWS = [{"date": f"{d:02d}/04/2026", "narration": f"Row {d}", "amount": f"{d},000.50"} for d in range(1, 9)]
 HOSTILE = ["=1+1", "+cmd|' /C calc'!A0", "@SUM(A1)", "\t=1", "\r=1", "-cmd|' /C calc'!A0", "=HYPERLINK(\"http://x\")"]
-SAFE = ["-980.50", "(980.50)", "2,13,530.00", "-2,13,530.00", "980.50-", "12/04/2026", "Cr 5", "a=b", "x@y.in"]
+SAFE = ["-980.50", "(980.50)", "2,13,530.00", "-2,13,530.00", "980.50-", "12/04/2026", "Cr 5", "a=b", "x@y.in",
+        "-", "-$4,465.35", "-£7.55", "-€12.00", "-₹1,200.00",
+        "-R200.00", "-R2 000.00"]  # an empty-cell dash; negative amounts with a currency sign
 
 
 def sheet(data: bytes):
@@ -106,6 +109,13 @@ def test_illegal_xml_control_characters_do_not_break_xlsx():
     assert sheet(render("xlsx", [{"date": "a\x00b\x07c", "narration": "n", "amount": "1"}])[0])["A2"].value == "abc"
 
 
+def test_noncharacters_fffe_ffff_do_not_make_an_invalid_workbook():
+    row = {"date": "a\ufffeb\uffffc", "narration": "n", "amount": "1"}
+    data = render("xlsx", [row], details=[{"label": "L\uffff", "value": "\ufffeV", "place": "before"}])[0]
+    cells = [c.value for r in sheet(data).iter_rows() for c in r]
+    assert "abc" in cells and "L" in cells and "V" in cells
+
+
 def test_watermark_xlsx_note_row_csv_last_row_md_footer():
     mark = "Trial: first rows only"
     ws = sheet(render("xlsx", watermark=mark)[0])
@@ -139,3 +149,119 @@ def test_no_columns_gives_an_empty_but_valid_file():
     assert render("md", [], [])[0] == b""
     assert sheet(render("xlsx", [], [])[0]).max_row == 1
     assert render("csv", [{"a": "1"}], [])[0] == b"\xef\xbb\xbf\r\n\r\n"
+
+
+def picture(size=(400, 100), fmt="PNG") -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGB", size).save(buf, fmt)
+    return buf.getvalue()
+
+
+PNG = picture()
+BEFORE = [{"label": "Account Name", "value": "Mr. A B Example", "place": "before"},
+          {"label": "Branch", "value": "", "place": "before"}]
+AFTER = [{"label": "This is a computer generated statement.", "value": "", "place": "after"}]
+
+
+def shown(img) -> tuple[int, int]:  # the size on the sheet in px (the anchor's extent, in EMU: 9525 per px)
+    return img.anchor.ext.width // 9525, img.anchor.ext.height // 9525
+
+
+def header_row_index(ws) -> int:  # 0-based row of the bold header
+    return next(i for i, r in enumerate(ws.iter_rows()) if r[0].font.b and r[0].value == "Date")
+
+
+def test_xlsx_without_details_or_images_is_laid_out_as_today():
+    data = render("xlsx")[0]
+    assert sheet(data).freeze_panes == "A2" and grid_of("xlsx", data)[0] == ["Date", "Narration", "Amount"]
+
+
+def test_details_wrap_the_table_in_reading_order():
+    data = render("xlsx", details=BEFORE + AFTER)[0]
+    g, ws = grid_of("xlsx", data), sheet(data)
+    assert g[0][:2] == ["Account Name", "Mr. A B Example"] and g[1][0] == "Branch" and g[1][1] is None
+    assert g[2] == [None] * 3 and g[3] == ["Date", "Narration", "Amount"]
+    assert g[3 + 8 + 1] == [None] * 3 and g[-1][0] == AFTER[0]["label"]
+    assert ws.freeze_panes is None and ws["A4"].font.b and not ws["A1"].font.b
+
+
+def test_only_after_details_keep_the_freeze_pane():
+    assert sheet(render("xlsx", details=AFTER)[0]).freeze_panes == "A2"
+
+
+def test_image_is_at_the_top_once_and_scaled():
+    ws = sheet(render("xlsx", images=[PNG], details=BEFORE)[0])
+    assert len(ws._images) == 1 and ws._images[0].anchor._from.row == 0
+    assert shown(ws._images[0]) == (240, 60)
+    assert header_row_index(ws) > 60 // 20  # the table starts below the picture
+    assert ws.freeze_panes is None
+
+
+def test_small_picture_is_not_enlarged_and_images_stack():
+    ws = sheet(render("xlsx", images=[picture((100, 40), "JPEG"), picture((30, 30), "GIF")])[0])
+    assert [shown(i) for i in ws._images] == [(100, 40), (30, 30)]
+    assert [i.anchor._from.row for i in ws._images] == [0, 2]  # 40px is 2 empty rows
+
+
+def test_trial_note_stays_in_row_1_above_the_image():
+    ws = sheet(render("xlsx", images=[PNG], watermark="DEMO")[0])
+    assert ws["A1"].value == "DEMO" and ws._images[0].anchor._from.row == 1
+
+
+def test_detail_formula_is_text():
+    data = render("xlsx", details=[{"label": "=1+1", "value": "+2", "place": "before"}])[0]
+    ws = sheet(data)
+    assert grid_of("xlsx", data)[0][:2] == ["'=1+1", "'+2"]
+    assert ws["A1"].data_type == "s" and ws["A1"].number_format == "@" and ws["B1"].number_format == "@"
+
+
+def test_trial_limit_cuts_table_rows_only():
+    g = grid_of("xlsx", render("xlsx", max_rows=2, details=BEFORE + AFTER)[0])
+    assert len([r for r in g if r[0] and r[0].endswith("/04/2026")]) == 2
+    assert [r[0] for r in g if r[0] in ("Account Name", "Branch", AFTER[0]["label"])] == ["Account Name", "Branch", AFTER[0]["label"]]
+
+
+def test_details_without_a_table():
+    g = grid_of("xlsx", render("xlsx", columns=[], rows=[], details=BEFORE + AFTER)[0])
+    assert g[0][:2] == ["Account Name", "Mr. A B Example"] and g[-1][0] == AFTER[0]["label"]
+    assert not any(c == "Date" for r in g for c in r)
+
+
+def test_detail_labels_and_values_widen_columns_a_and_b():
+    ws = sheet(render("xlsx", rows=[], details=[{"label": "L" * 30, "value": "V" * 45, "place": "before"}])[0])
+    assert ws.column_dimensions["A"].width == 32 and ws.column_dimensions["B"].width == 47
+
+
+def test_unreadable_image_is_skipped():
+    assert sheet(render("xlsx", images=[b"not an image"])[0])._images == []
+
+
+def test_truncated_huge_and_unsupported_pictures_are_skipped_the_rest_renders():
+    huge = picture((service.MAX_IMAGE_PIXELS // 100 + 1, 100))  # one pixel over the bound, a few KB on disk
+    data = render("xlsx", images=[b"", PNG[:60], huge, picture((50, 50), "BMP"), PNG])[0]
+    ws = sheet(data)
+    assert len(ws._images) == 1 and shown(ws._images[0]) == (240, 60)
+    assert grid_of("xlsx", data)[-1] == ["08/04/2026", "Row 8", "8,000.50"]  # the table is still there
+
+
+def test_more_than_20_images_is_refused():
+    with pytest.raises(RenderError) as e:
+        render("xlsx", images=[PNG] * 21)
+    assert e.value.code == "too_many_images"
+    with pytest.raises(RenderError) as e:
+        render("xlsx", images=[b"x" * (service.MAX_IMAGE_BYTES // 2 + 1)] * 2)
+    assert e.value.code == "too_many_images"
+
+
+def test_too_many_or_too_long_details_are_refused():
+    with pytest.raises(RenderError) as e:
+        render("xlsx", details=[{"label": "a", "value": "", "place": "after"}] * (service.MAX_ROWS + 1))
+    assert e.value.code == "too_many_rows"
+    with pytest.raises(RenderError) as e:
+        render("xlsx", details=[{"label": "a", "value": "x" * 32768, "place": "after"}])
+    assert e.value.code == "cell_too_long"
+
+
+@pytest.mark.parametrize("fmt", ["csv", "md"])
+def test_csv_and_md_ignore_details_and_images(fmt):
+    assert render(fmt, details=BEFORE, images=[PNG])[0] == render(fmt)[0]
