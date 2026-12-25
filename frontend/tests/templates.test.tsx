@@ -55,9 +55,12 @@ describe('templates screen', () => {
     fireEvent.change(screen.getByRole('combobox', { name: 'Party' }), { target: { value: 'p1' } });
     const row = (await screen.findByRole('row', { name: /Patel bank layout/ })) as HTMLElement;
     fireEvent.click(within(row).getByRole('button', { name: /Delete Patel bank layout/ }));
+    const dialog = await screen.findByRole('dialog');
     expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
-    expect(row.textContent).toMatch(/cannot be undone/);
-    fireEvent.click(within(row).getByRole('button', { name: /Yes, delete/ }));
+    expect(row.textContent).not.toMatch(/cannot be undone/); // not in the grid
+    expect(dialog.textContent).toMatch(/Delete Patel bank layout\?/);
+    expect(dialog.textContent).toMatch(/cannot be undone/);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(calls.some((c) => c.method === 'DELETE' && c.path === '/templates/t1')).toBe(true));
   });
 

@@ -27,7 +27,7 @@ const JOBS = [
 type Calls = { method: string; path: string; body?: unknown }[];
 
 /** Fake core: records every request after the config calls; answers the history, search, parties and settings routes. */
-function stubCore(opts: { config?: Record<string, unknown>; settings?: Record<string, unknown>; searchStatus?: number; jobs?: unknown[] } = {}) {
+function stubCore(opts: { config?: Record<string, unknown>; settings?: Record<string, unknown>; searchStatus?: number; jobs?: unknown[]; onDelete?: () => Promise<Response> } = {}) {
   const calls: Calls = [];
   const parties = [...PARTIES];
   const settings = { keep_history: true, ...opts.settings };
@@ -60,7 +60,7 @@ function stubCore(opts: { config?: Record<string, unknown>; settings?: Record<st
       if (p === '/me/settings' && method === 'GET') return json(settings);
       if (p === '/me/settings' && method === 'PUT') return json(Object.assign(settings, body));
       if (p === '/jobs/1/drive/retry' && method === 'POST') return json({ ...JOBS[0], drive_status: 'pending' });
-      if (/^\/jobs\/\d+$/.test(p) && method === 'DELETE') return json({}, 200);
+      if (/^\/jobs\/\d+$/.test(p) && method === 'DELETE') return opts.onDelete ? opts.onDelete() : json({}, 200);
       if (p === '/jobs' && method === 'POST') return json({ id: '200', status: 'queued', name: 'april.pdf' });
       return json({ code: 'not_found', message: 'No such endpoint.' }, 404);
     }),
@@ -162,15 +162,54 @@ describe('history and search', () => {
     expect((await screen.findByText(/No jobs here yet/)).textContent).toMatch(/Upload/);
   });
 
-  it('deleting a job asks first, then sends DELETE', async () => {
+  it('deleting a job asks in a dialog first, then sends DELETE', async () => {
     const calls = stubCore();
     renderPage(<History />);
     const row = (await screen.findByRole('row', { name: /march\.pdf/ })) as HTMLElement;
-    fireEvent.click(within(row).getByRole('button', { name: /Delete march\.pdf/ }));
+    const opener = within(row).getByRole('button', { name: /Delete march\.pdf/ });
+    opener.focus();
+    fireEvent.click(opener);
+    const dialog = await screen.findByRole('dialog');
     expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
-    expect(row.textContent).toMatch(/cannot be undone/);
-    fireEvent.click(within(row).getByRole('button', { name: /Yes, delete/ }));
+    expect(row.textContent).not.toMatch(/cannot be undone/); // not in the grid
+    expect(dialog.textContent).toMatch(/Delete march\.pdf\?/);
+    expect(dialog.textContent).toMatch(/cannot be undone/);
+    expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(calls.some((c) => c.method === 'DELETE' && c.path === '/jobs/2')).toBe(true));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('Cancel and Escape close the delete dialog without deleting, and focus goes back to the button', async () => {
+    const calls = stubCore();
+    renderPage(<History />);
+    const row = (await screen.findByRole('row', { name: /march\.pdf/ })) as HTMLElement;
+    const opener = within(row).getByRole('button', { name: /Delete march\.pdf/ });
+    opener.focus();
+    fireEvent.click(opener);
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(opener);
+
+    fireEvent.click(opener);
+    fireEvent(await screen.findByRole('dialog'), new Event('cancel', { cancelable: true })); // what Escape sends
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(opener);
+    expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
+  });
+
+  it('a failed delete keeps the dialog open with the error, and the buttons are off while it runs', async () => {
+    let fail!: (r: Response) => void;
+    stubCore({ onDelete: () => new Promise<Response>((r) => { fail = r; }) });
+    renderPage(<History />);
+    fireEvent.click(within((await screen.findByRole('row', { name: /march\.pdf/ })) as HTMLElement).getByRole('button', { name: /Delete march\.pdf/ }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect((within(dialog).getByRole('button', { name: 'Delete' }) as HTMLButtonElement).disabled).toBe(true));
+    expect((within(dialog).getByRole('button', { name: 'Cancel' }) as HTMLButtonElement).disabled).toBe(true);
+    fail(json({ code: 'boom', message: 'Server said no.' }, 500));
+    expect((await within(dialog).findByRole('alert')).textContent).toMatch(/march\.pdf could not be deleted\. Server said no\./);
+    expect((within(dialog).getByRole('button', { name: 'Cancel' }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('a job with drive_status failed shows Retry', async () => {
