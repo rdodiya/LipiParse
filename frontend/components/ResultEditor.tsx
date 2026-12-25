@@ -14,7 +14,7 @@ function DocDetails({ title, items }: { title: string; items: Detail[] }) {
   return (
     <details className="doc-details" open>
       <summary>{title}</summary>
-      <dl>
+      <dl tabIndex={0} aria-label={title}>
         {items.map((d, i) => (
           <div key={i}><dt>{d.label}</dt><dd>{d.value}</dd></div>
         ))}
@@ -124,7 +124,7 @@ export default function ResultEditor({ editor, readOnly, onSelectRow, footer }: 
           />
         </div>
         <DocDetails title="Text after the table" items={(result.details ?? []).filter((d) => d.place === 'after')} />
-        {footer &&<div className="data-foot">{footer}</div>}
+        {footer && <div className="data-foot">{footer}</div>}
       </section>
 
       <div className="side-panels">
