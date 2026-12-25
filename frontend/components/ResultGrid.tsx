@@ -1,7 +1,8 @@
 'use client';
 
-import { useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { StateMark } from '@/components/Mark';
+import { numericFields, rowsShown } from '@/lib/findReplace';
 import { formatMoney, parseMoney, type Cell, type Check, type JobResult } from '@/lib/results';
 
 export interface ResultGridProps {
@@ -19,21 +20,37 @@ export interface ResultGridProps {
   onInvalid?: (message: string) => void;
   /** Quick filter: rows whose cells contain this text (case-insensitive). */
   filter?: string;
+  /** Cells with a find match, as `${row}:${field}`, tinted and ringed. */
+  hits?: Set<string>;
+  /** The match Next stopped at: scrolled into view and selected whenever `tick` changes. */
+  current?: { row: number; field: string; tick: number } | null;
 }
 
 const script = (s: string) => (/[\u0A80-\u0AFF]/.test(s) ? 'gu' : /[\u0900-\u097F]/.test(s) ? 'hi' : undefined);
 
 /** The extracted rows as a ruled table (DESIGN.md "The data grid"). Plain inputs, so every cell is keyboard operable:
  * Tab moves, Enter commits, Escape abandons the typing, an invalid number reverts with a message. */
-export default function ResultGrid({ columns, rows, checks = [], baseline, readOnly, selectedRow, onSelectRow, onEdit, onInvalid, filter = '' }: ResultGridProps) {
-  const numeric = new Set(columns.filter((c) => rows.some((r) => typeof r[c.field] === 'number')).map((c) => c.field));
+export default function ResultGrid({ columns, rows, checks = [], baseline, readOnly, selectedRow, onSelectRow, onEdit, onInvalid, filter = '', hits, current }: ResultGridProps) {
+  const numeric = numericFields(columns, rows);
   const failing = new Map(checks.filter((c) => !c.ok && c.row !== undefined).map((c) => [c.row!, c.field ?? 'balance']));
   const marks = checks.length > 0;
-  const q = filter.trim().toLowerCase();
-  const shown = rows.map((r, i) => i).filter((i) => !q || columns.some((c) => formatMoney(rows[i][c.field]).toLowerCase().includes(q)));
+  const shown = rowsShown(rows, columns, filter);
+  const root = useRef<HTMLDivElement>(null);
+
+  // Next/Previous: bring the matched cell into view (the grid scrolls, so does the page if it must) and select its row.
+  useEffect(() => {
+    if (!current) return;
+    const tds = root.current?.querySelectorAll<HTMLElement>(`tr[data-row="${current.row}"] td`);
+    const td = tds && Array.from(tds).find((t) => t.dataset.field === current.field);
+    if (!td) return;
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    td.scrollIntoView?.({ behavior: reduce ? 'auto' : 'smooth', block: 'center', inline: 'nearest' });
+    onSelectRow?.(current.row);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new move scrolls, not a re-render
+  }, [current?.row, current?.field, current?.tick]);
 
   return (
-    <div>
+    <div ref={root}>
       <table className="grid">
         <thead>
           <tr>
@@ -53,10 +70,12 @@ export default function ResultGrid({ columns, rows, checks = [], baseline, readO
                 <td className="c-n">{i + 1}</td>
                 {columns.map((c) => {
                   const changed = !!baseline && baseline[i]?.[c.field] !== r[c.field];
-                  const tdCls = [numeric.has(c.field) && 'num', failField === c.field && 'cell-fail', changed && 'is-changed'].filter(Boolean).join(' ');
+                  const key = `${i}:${c.field}`;
+                  const isCur = current?.row === i && current.field === c.field;
+                  const tdCls = [numeric.has(c.field) && 'num', failField === c.field && 'cell-fail', changed && 'is-changed', hits?.has(key) && 'find-hit', isCur && 'find-cur'].filter(Boolean).join(' ');
                   const text = numeric.has(c.field) ? formatMoney(r[c.field]) : String(r[c.field] ?? '');
                   return (
-                    <td key={c.field} data-field={c.field} className={tdCls || undefined} lang={script(text)}>
+                    <td key={c.field} data-field={c.field} className={tdCls || undefined} lang={script(text)} aria-current={isCur ? 'true' : undefined}>
                       {readOnly ? text : (
                         <CellInput
                           label={`${c.header}, row ${i + 1}`}
