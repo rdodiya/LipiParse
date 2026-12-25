@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
-import { Who } from '@/components/Avatar';
+import Avatar, { Who } from '@/components/Avatar';
 import Icon, { Logo } from '@/components/Icon';
 import SlideNav from '@/components/SlideNav';
 import WorkspaceNav from '@/components/WorkspaceNav';
@@ -68,7 +68,13 @@ export default function SiteHeader() {
           user && <Who user={user} className="user-chip" />
         ) : (
           <>
-            <Link className="btn btn-ghost hide-sm" href="/login/">Sign in</Link>
+            {/* `user` is null until storage is read, so server HTML and first render agree (Sign in); a signed-in visitor sees it swap after hydration. */}
+            {user ? (
+              // The name stays on a phone, where the email is hidden by CSS.
+              <Link href="/workspace/" className="user-chip" aria-label={`Open workspace, signed in as ${user.email}`}><Avatar user={user} /><span>{user.email}</span></Link>
+            ) : (
+              <Link className="btn btn-ghost hide-sm" href="/login/">Sign in</Link>
+            )}
             <Link className="btn btn-primary" href="/workspace/"><Icon name="upload" />Upload a file</Link>
           </>
         )}
@@ -88,19 +94,19 @@ export default function SiteHeader() {
         {/* Rendered only while open, so a closed menu never duplicates the page's own links. */}
         {open && (
           <div className="sheet-body">
-            {inApp && user ? (
+            {inApp && user ? <WorkspaceNav label="Menu" onNavigate={close} /> : (
+              <SlideNav className="side-nav" aria-label="Menu" watch={path}>
+                {publicLinks}
+                {!user && <Link href="/login/" onClick={close}>Sign in</Link>}
+                <Link className="btn btn-primary" href="/workspace/" onClick={close}><Icon name="upload" />Upload a file</Link>
+              </SlideNav>
+            )}
+            {user && (
               <>
-                <WorkspaceNav label="Menu" onNavigate={close} />
                 <p className="side-label">Signed in as</p>
                 <Who user={user} />
                 <button type="button" className="sign-out" onClick={() => { close(); signOut(); }}><Icon name="out" />Sign out</button>
               </>
-            ) : (
-              <SlideNav className="side-nav" aria-label="Menu" watch={path}>
-                {publicLinks}
-                <Link href="/login/" onClick={close}>Sign in</Link>
-                <Link className="btn btn-primary" href="/workspace/" onClick={close}><Icon name="upload" />Upload a file</Link>
-              </SlideNav>
             )}
           </div>
         )}
