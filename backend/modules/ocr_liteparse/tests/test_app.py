@@ -2,6 +2,7 @@
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -95,6 +96,56 @@ def test_real_engine_reads_text_layer_with_top_left_boxes():
     assert block["text"] == "Hello"
     x0, y0, x1, y1 = block["bbox"]
     assert x0 == pytest.approx(20) and 80 < y0 < y1 < 110 and x1 > x0
+
+
+def item(text: str, words: list[tuple[str, float, float]], height: float = 19.4):
+    """A LiteParse text item as the engine returns it: one run of text, with word boxes (text, x0, x1)."""
+    w = [SimpleNamespace(text=t, x=x0, width=x1 - x0) for t, x0, x1 in words]
+    return SimpleNamespace(text=text, x=w[0].x, y=447.2, width=words[-1][2] - w[0].x, height=height, confidence=None, words=w)
+
+
+def test_a_text_item_spanning_two_columns_is_split_at_the_wide_gap_with_verbatim_text():
+    """PDFium joins 'Amount (Rs.)' and 'Balance (Rs.)' of two header cells into one run (10.7 pt gap, 3.5 pt spaces)."""
+    run = item("Amount (Rs.) Balance (Rs.)", [("Amount", 393.3, 442.3), ("(Rs.)", 445.8, 474.2), ("Balance", 484.9, 532.4), ("(Rs.)", 535.9, 564.2)])
+    out = service.blocks(run)
+    assert [b["text"] for b in out] == ["Amount (Rs.)", "Balance (Rs.)"]
+    assert out[0]["bbox"] == pytest.approx([393.3, 447.2, 474.2, 466.6])
+    assert out[1]["bbox"] == pytest.approx([484.9, 447.2, 564.2, 466.6])
+
+
+def test_ordinary_word_spaces_keep_one_block_and_its_exact_text():
+    run = item("MH  IN - BNAK", [("MH", 10, 30), ("IN", 34, 44), ("-", 47, 50), ("BNAK", 53, 80)], height=12)
+    assert [b["text"] for b in service.blocks(run)] == ["MH  IN - BNAK"]
+    no_words = SimpleNamespace(text="Hello", x=20, y=88, width=40, height=12, confidence=0.5, words=None)
+    assert service.blocks(no_words) == [{"text": "Hello", "bbox": [20, 88, 60, 100], "confidence": 0.5}]
+
+
+def coded(text, codes, y=447.2):
+    """A text run as the metadata pass returns it: its font codes beside LiteParse's text."""
+    return SimpleNamespace(text=text, y=y, char_codes=[ord(c) for c in codes] + [0])
+
+
+def test_a_word_liteparse_rewrote_as_a_ligature_is_found_from_the_font_codes():
+    """LiteParse reads the '9' of 'paytmqr9ym' as a broken 'ti' ligature; the PDF really says 9."""
+    assert service.misreads(coded("Kri paytmqrtiym/Pay", "Kri paytmqr9ym/Pay")) == {(447, "paytmqrtiym/Pay"): "paytmqr9ym/Pay"}
+
+
+def test_font_codes_that_do_not_spell_the_text_change_nothing():
+    """Glyph-number codes belong to fonts that need the repair; LiteParse also truncates codes on merged runs."""
+    for text, codes in [("action", "\x05\x06\x07"), ("action", "aXion"), ("Balance", "Balance"), ("SHIVAM GOND", "SHIVAM")]:
+        assert service.misreads(coded(text, codes)) == {}
+
+
+def test_the_engine_restores_misread_words_without_taking_runs_from_the_metadata_pass():
+    """The metadata pass cuts lines into different runs, so only its word corrections are used."""
+    run = item("qrtiym 20.00", [("qrtiym", 10, 50), ("20.00", 100, 130)], height=10)
+
+    class Engine(service.LiteParseEngine):
+        def _parse(self, data, **options):
+            runs = [coded("qrtiym", "qr9ym")] if options.get("extract_text_metadata") else [run]
+            return SimpleNamespace(pages=[SimpleNamespace(width=595, height=842, text_items=runs)])
+
+    assert [b["text"] for b in Engine().extract(TINY_PDF, ["en"])[0]["blocks"]] == ["qr9ym", "20.00"]
 
 
 def test_real_engine_counts_pages():

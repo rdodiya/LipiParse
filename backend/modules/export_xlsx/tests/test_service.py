@@ -11,7 +11,9 @@ from modules.export_xlsx.service import RenderError
 COLUMNS = [{"field": "date", "header": "Date"}, {"field": "narration", "header": "Narration"}, {"field": "amount", "header": "Amount"}]
 ROWS = [{"date": f"{d:02d}/04/2026", "narration": f"Row {d}", "amount": f"{d},000.50"} for d in range(1, 9)]
 HOSTILE = ["=1+1", "+cmd|' /C calc'!A0", "@SUM(A1)", "\t=1", "\r=1", "-cmd|' /C calc'!A0", "=HYPERLINK(\"http://x\")"]
-SAFE = ["-980.50", "(980.50)", "2,13,530.00", "-2,13,530.00", "980.50-", "12/04/2026", "Cr 5", "a=b", "x@y.in"]
+SAFE = ["-980.50", "(980.50)", "2,13,530.00", "-2,13,530.00", "980.50-", "12/04/2026", "Cr 5", "a=b", "x@y.in",
+        "-", "-$4,465.35", "-£7.55", "-€12.00", "-₹1,200.00",
+        "-R200.00", "-R2 000.00"]  # an empty-cell dash; negative amounts with a currency sign
 
 
 def sheet(data: bytes):

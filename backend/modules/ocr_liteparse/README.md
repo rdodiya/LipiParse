@@ -1,7 +1,10 @@
 # ocr_liteparse
 
 Kind `ocr` (`contracts/ocr.yaml`). `POST /extract` takes the raw file bytes (optional `?lang=en|hi|gu`, combine with `+`)
-and returns pages with text blocks and their boxes (`[x0, y0, x1, y1]` in PDF points, origin top left).
+and returns pages with text blocks and their boxes (`[x0, y0, x1, y1]` in PDF points, origin top left). A text run whose
+words are more than half its height apart is split there into separate blocks (PDFium joins neighbouring table cells such as
+`Amount (Rs.)   Balance (Rs.)` into one run); each block's text is the run's text verbatim. LiteParse's ligature repair can rewrite a real character
+(`qr9ym` read as `qrtiym`), so a second native-text pass reads the font codes and restores such words.
 
 ## Engine
 

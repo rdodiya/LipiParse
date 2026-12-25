@@ -5,6 +5,7 @@ The engine sits behind the small `Engine` protocol (PRD 9: OCRia-nano must be sw
 Tesseract by default, or OCRia-nano-1.5 when OCR_BACKEND=ocria-nano and the model package was pulled (licence gate, PRD 9).
 """
 import os
+import re
 from pathlib import Path
 from typing import Protocol
 
@@ -20,6 +21,7 @@ MAX_PAGES = 50
 TESSERACT_DPI = 150  # render DPI for OCR; OCRia-nano's own default is 250
 OCRIA_DPI = 250
 OCR_WORKERS = 1  # LiteParse defaults to 4 concurrent OCR workers; one keeps memory flat
+SPLIT_GAP = 0.5  # of a text run's height: a wider gap between two of its words is a column gap, not a space
 
 LANGUAGES = {"en": "eng", "hi": "hin", "gu": "guj"}  # contract hint -> Tesseract code
 
@@ -103,15 +105,62 @@ class LiteParseEngine:
         result = self._parse(
             data, ocr_enabled=True, ocr_backend=self.backend, tessdata_path=self.tessdata,
             ocr_language="+".join(LANGUAGES[l] for l in langs), dpi=OCRIA_DPI if ocria else TESSERACT_DPI,
+            emit_word_boxes=True,
         )
+        # A second native-text pass for the font codes only: asking for them changes how lines are cut into runs.
+        coded = self._parse(data, ocr_enabled=False, extract_text_metadata=True)
+        fixes = [{k: v for t in p.text_items for k, v in misreads(t).items()} for p in coded.pages]
         return [
-            {"page": i, "width": p.width, "height": p.height, "blocks": [block(t) for t in p.text_items if t.text.strip()]}
-            for i, p in enumerate(result.pages, 1)
+            {"page": i, "width": p.width, "height": p.height, "blocks": [b for t in p.text_items if t.text.strip() for b in blocks(t, f)]}
+            for i, (p, f) in enumerate(zip(result.pages, fixes), 1)
         ]
 
 
-def block(t) -> dict:
-    out = {"text": t.text, "bbox": [t.x, t.y, t.x + t.width, t.y + t.height]}
-    if t.confidence is not None:
-        out["confidence"] = min(1.0, max(0.0, float(t.confidence)))
+LIGATURES = "ffi|ffl|ff|fi|fl|ft|ti|tt"  # what LiteParse may write in place of one character
+
+
+def misreads(t) -> dict[tuple[int, str], str]:
+    """LiteParse 'repairs' broken ligature fonts, and also rewrites real characters: a '9' between letters becomes 'ti'.
+    For a run whose font codes spell its text except for that, map (line y, wrong word) -> the word in the PDF. Empty when
+    there are no codes, or they are glyph numbers (those fonts need the repair), or they are cut short."""
+    real = "".join(chr(c) for c in getattr(t, "char_codes", None) or [] if c)
+    if not real or real == t.text or not (real.isascii() and real.isprintable()):
+        return {}
+    pattern = "".join(re.escape(c) if c.isalpha() else f"(?:{re.escape(c)}|{LIGATURES})" for c in real)
+    if not re.fullmatch(pattern, t.text):
+        return {}
+    return {(round(t.y), w): r for w, r in zip(t.text.split(), real.split()) if w != r}
+
+
+def blocks(t, fixes: dict | None = None) -> list[dict]:
+    """One text run as blocks. PDFium can join two table cells into one run ('Amount (Rs.) Balance (Rs.)', or a date and
+    its narration), so a run is split where the gap between two words is over SPLIT_GAP x its height. Text stays verbatim
+    (see misreads)."""
+    spans, cursor = [], 0  # (start, end) in t.text and (x0, x1) of each word
+    for w in getattr(t, "words", None) or []:
+        start = t.text.find(w.text, cursor)
+        if start < 0 or not w.text:
+            spans = []  # the words do not map onto the text: keep the run whole
+            break
+        cursor = start + len(w.text)
+        spans.append((start, cursor, w.x, w.x + w.width))
+    parts = [(0, len(t.text), t.x, t.x + t.width)]
+    if spans:
+        groups = [[spans[0]]]
+        for span in spans[1:]:
+            if span[2] - groups[-1][-1][3] > SPLIT_GAP * t.height:
+                groups.append([span])
+            else:
+                groups[-1].append(span)
+        if len(groups) > 1:
+            parts = [(g[0][0], g[-1][1], g[0][2], g[-1][3]) for g in groups]
+    out = []
+    for start, end, x0, x1 in parts:
+        text = t.text[start:end]
+        if fixes:
+            text = re.sub(r"\S+", lambda m: fixes.get((round(t.y), m[0]), m[0]), text)
+        b = {"text": text, "bbox": [x0, t.y, x1, t.y + t.height]}
+        if t.confidence is not None:
+            b["confidence"] = min(1.0, max(0.0, float(t.confidence)))
+        out.append(b)
     return out

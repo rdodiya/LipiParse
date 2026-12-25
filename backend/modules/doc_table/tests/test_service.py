@@ -112,6 +112,189 @@ def test_five_columns_with_empty_debit_or_credit_cells_and_a_two_part_title_line
     assert rows[1] == {"date": "02/04/2026", "narration": "Salary credit", "debit": "", "credit": "2,13,530.00", "balance": "5,08,530.00"}
 
 
+# Real statement layouts (bank-statement samples, reproduced here with invented data): date at 40, narration at 120,
+# amount right aligned at 400, balance right aligned at 520.
+HEAD4 = ["Date", "Narration", "Amount", "Balance"]
+
+
+def head4(y: float) -> list[dict]:
+    return [s.block("Date", 40, y), s.block("Narration", 120, y), s.right("Amount", 400, y), s.right("Balance", 520, y)]
+
+
+def row4(y: float, date: str, narration: str, amount: str, balance: str = "") -> list[dict]:
+    out = ([s.block(date, 40, y)] if date else []) + s.words(narration, 120, y) + ([s.right(amount, 400, y)] if amount else [])
+    return out + ([s.right(balance, 520, y)] if balance else [])
+
+
+def rows4(n: int, y0: float = 125, page: int = 1) -> list[dict]:
+    return [b for i in range(n) for b in row4(y0 + 20 * i, f"{i + 1:02d}/0{page}/2026", f"Payment {page}-{i + 1}", f"{i + 1}.00", f"{100 + i}.00")]
+
+
+def test_a_line_bridging_the_column_gaps_does_not_merge_the_columns():
+    """A summary line below the table ('Requesting Branch Code: NET' over the amount and balance columns) used to join
+    every column into one, because columns were the gaps left by every cell after the header."""
+    blocks = head4(100) + rows4(12) + [s.block("Generated On: 22-Jan-2019", 40, 400), s.block("Branch Code: NET", 250, 400, x1=500)]
+    columns, rows = parse(s.ocr(s.page(1, blocks)))
+    assert [c["header"] for c in columns] == HEAD4
+    assert rows[0] == {"date": "01/01/2026", "narration": "Payment 1-1", "amount": "1.00", "balance": "100.00"}
+
+
+def test_a_fee_summary_after_the_table_does_not_shape_its_columns():
+    """A second small table under its own text header (label, amount) crosses the date and narration columns."""
+    blocks = head4(100) + rows4(10) + [s.block("Fee summary", 40, 340), s.block("This period", 300, 340)]
+    for i, label in enumerate(["Total Account Service Fees", "Total Overdraft Fees", "Total Returned Item Fees"]):
+        blocks += [s.block(label, 40, 360 + 15 * i), s.right("$0.00", 400, 360 + 15 * i)]
+    columns, rows = parse(s.ocr(s.page(1, blocks)))
+    assert [c["header"] for c in columns] == HEAD4
+    assert rows[9] == {"date": "10/01/2026", "narration": "Payment 1-10", "amount": "10.00", "balance": "109.00"}
+    assert len(rows) == 10, "the summary under its own header, after the table's last row, is not part of the table"
+
+
+def test_header_is_the_text_line_above_the_rows_even_with_fewer_cells_and_an_address_block_above():
+    """'Amount' and 'Balance' printed close together read as one cell, so the header has fewer cells than the rows; and
+    the address block above has as many cells as the rows."""
+    blocks = [s.block("Name", 40, 40), s.block(": A K", 120, 40), s.block("City", 300, 40), s.block(": KASARAGOD", 430, 40)]
+    blocks += [s.block("Date", 40, 100), s.block("Narration", 120, 100), s.right("Amount (Rs.)", 400, 100),
+               s.block("Balance (Rs.)", 405, 100, x1=500)]
+    blocks += rows4(6)
+    columns, rows = parse(s.ocr(s.page(1, blocks)))
+    assert [c["header"] for c in columns] == ["Date", "Narration", "Amount (Rs.)", "Balance (Rs.)"]
+    assert len(rows) == 6 and rows[5]["balance_rs"] == "105.00"
+
+
+def test_wrapped_narration_joins_its_row_but_a_dateless_row_with_an_amount_stays_a_row():
+    blocks = head4(100) + row4(125, "01/04/2026", "NEFT DR-UBIN0539686-RAJU", "5,000.00", "22,778.97")
+    blocks += row4(145, "", "MUM-N155180555427618-PERSONAL", "")  # the narration's second line
+    blocks += row4(165, "", "Card payment same day", "28.27", "22,750.70")  # same date as above, printed once
+    blocks += row4(185, "02/04/2026", "Interest", "7.00", "22,757.70")
+    _, rows = parse(s.ocr(s.page(1, blocks)))
+    assert [r["narration"] for r in rows] == ["NEFT DR-UBIN0539686-RAJU MUM-N155180555427618-PERSONAL", "Card payment same day", "Interest"]
+    assert rows[0]["amount"] == "5,000.00" and rows[1] == {"date": "", "narration": "Card payment same day", "amount": "28.27", "balance": "22,750.70"}
+
+
+def test_a_row_centred_on_its_date_line_collects_the_lines_above_and_below_it():
+    """Cells centred vertically: the narration's first line (and the amount) print above the date line, the rest below;
+    an empty cell is printed '-'; a wrapped amount '150000.00 / DR' straddles the date line."""
+    blocks = head4(100)
+    blocks += s.words("NEFT*ICIC0000393*CMS346176", 120, 125) + [s.right("164211.00 CR", 400, 125)]
+    blocks += [s.block("01-08-23", 40, 131), s.block("-", 395, 131), s.right("171191.04 CR", 520, 131)]
+    blocks += s.words("8763*PHYSICSWALLAH", 120, 137)
+    blocks += s.words("COMM - OTHER MISC.", 120, 155)
+    blocks += [s.block("01-08-23", 40, 161), s.right("118.00 DR", 400, 161), s.right("171073.04 CR", 520, 161)]
+    blocks += s.words("SERVICES", 120, 167)
+    blocks += [s.right("150000.00", 400, 185)]
+    blocks += [s.block("04-08-23", 40, 191), *s.words("CHEQUE TRANSFER TO", 120, 191), s.right("32746.04 CR", 520, 191)]
+    blocks += [s.block("DR", 380, 197)]
+    _, rows = parse(s.ocr(s.page(1, blocks)))
+    assert rows == [
+        {"date": "01-08-23", "narration": "NEFT*ICIC0000393*CMS346176 8763*PHYSICSWALLAH", "amount": "164211.00 CR", "balance": "171191.04 CR"},
+        {"date": "01-08-23", "narration": "COMM - OTHER MISC. SERVICES", "amount": "118.00 DR", "balance": "171073.04 CR"},
+        {"date": "04-08-23", "narration": "CHEQUE TRANSFER TO", "amount": "150000.00 DR", "balance": "32746.04 CR"},
+    ]
+
+
+def test_a_wrapped_line_repeating_its_rows_balance_joins_the_row_once():
+    """Some text layers repeat the (hidden) balance on the narration's second line."""
+    blocks = head4(100) + row4(125, "02 Sep", "Card Payment to Apple.Com/Bill", "9.32", "894,665.90")
+    blocks += row4(139, "", "Ireland On 01 Sep", "", "894,665.90") + row4(153, "05 Sep", "Card Payment to Uber", "36.92", "894,628.98")
+    _, rows = parse(s.ocr(s.page(1, blocks)))
+    assert rows[0] == {"date": "02 Sep", "narration": "Card Payment to Apple.Com/Bill Ireland On 01 Sep", "amount": "9.32", "balance": "894,665.90"}
+    assert len(rows) == 2
+
+
+def test_a_closing_line_repeating_the_balance_in_an_empty_column_stays_a_row():
+    blocks = head4(100) + rows4(2) + row4(165, "09/01", "", "10.00", "-9.95")  # this row's narration cell is empty
+    blocks += row4(179, "", "Ending balance on 1/9", "", "-9.95")
+    _, rows = parse(s.ocr(s.page(1, blocks)))
+    assert rows[-2:] == [{"date": "09/01", "narration": "", "amount": "10.00", "balance": "-9.95"},
+                         {"date": "", "narration": "Ending balance on 1/9", "amount": "", "balance": "-9.95"}]
+
+
+def test_vertical_margin_text_is_not_a_cell():
+    margin = [{"text": "1 of 2", "bbox": [10, 140, 19, 158]}, {"text": "009213 38385 F5VI506A", "bbox": [10, 170, 19, 290]}]
+    columns, rows = parse(s.ocr(s.page(1, head4(100) + rows4(8) + margin)))
+    assert [c["header"] for c in columns] == HEAD4
+    assert [r["date"] for r in rows] == [f"{i:02d}/01/2026" for i in range(1, 9)]
+
+
+def test_a_text_line_well_below_the_last_row_is_not_glued_to_it():
+    blocks = head4(100) + rows4(3) + s.words("Reverted from 1 April to 30 April", 120, 220)  # 55 pt under the last row
+    _, rows = parse(s.ocr(s.page(1, blocks)))
+    assert rows[2]["narration"] == "Payment 1-3"
+
+
+def test_page_furniture_repeated_on_every_page_is_not_a_row():
+    """No repeated header on page 2; the bank's address block and the 'Page n of 2' footer repeat on both pages."""
+    def furniture(n: int) -> list[dict]:
+        return [s.block("City", 300, 30), s.block(": THANE 401105", 400, 30),
+                s.block("Page", 250, 800), s.block(str(n), 280, 800), s.block("of 2", 300, 800)]  # the number apart
+    first = s.page(1, furniture(1) + head4(100) + rows4(5))
+    second = s.page(2, furniture(2) + rows4(5, y0=100, page=2))
+    _, rows = parse(s.ocr(first, second))
+    assert len(rows) == 10
+    assert not [r for r in rows if "THANE" in str(r) or "Page" in str(r)]
+
+
+def test_a_page_footer_whose_number_grows_a_digit_is_still_furniture():
+    pages = [s.page(1, head4(100) + rows4(5) + [s.block("Page 1 of 10", 500, 800)])]
+    pages += [s.page(n, rows4(5, y0=100, page=n) + [s.block(f"Page {n} of 10", 500, 800)]) for n in range(2, 11)]
+    _, rows = parse(s.ocr(*pages))
+    assert len(rows) == 50 and not any("Page" in r["balance"] + r["narration"] for r in rows)
+
+
+def test_a_two_line_header_is_read_as_one():
+    blocks = [s.right("Check", 160, 88), s.right("Ending daily", 520, 88)]
+    blocks += [s.block("Date", 40, 100), s.right("Number", 160, 100), s.block("Description", 180, 100), s.right("balance", 520, 100)]
+    for i in range(4):
+        y = 125 + 20 * i
+        blocks += [s.block(f"12/{i + 8}", 40, y), *s.words(f"Purchase {i}", 180, y), s.right(f"{i}.07", 520, y)]
+    columns, rows = parse(s.ocr(s.page(1, blocks)))
+    assert [c["header"] for c in columns] == ["Date", "Check Number", "Description", "Ending daily balance"]
+    assert rows[0] == {"date": "12/8", "check_number": "", "description": "Purchase 0", "ending_daily_balance": "0.07"}
+
+
+def test_the_header_over_the_most_rows_wins_over_a_summary_box_above_the_table():
+    blocks = [s.block("Activity summary", 40, 40), s.block("Account options", 300, 40)]
+    blocks += [s.block("Beginning balance", 40, 55), s.right("$179.24", 250, 55), s.block("Account number:", 300, 55), s.right("7463655352", 520, 55)]
+    blocks += [s.block("Ending balance", 40, 70), s.right("-$9.95", 250, 70), s.block("Routing number:", 300, 70), s.right("111900659", 520, 70)]
+    blocks += head4(100) + rows4(5)
+    columns, rows = parse(s.ocr(s.page(1, blocks)))
+    assert [c["header"] for c in columns] == HEAD4 and len(rows) == 5
+
+
+def test_a_narration_printed_above_its_date_line_joins_the_row_below():
+    """Rows aligned to the bottom: the narration's first line sits above the line with the date and amounts."""
+    blocks = head4(100)
+    for i, (first, second, amount) in enumerate([("UPI/P2A/3608724/MAMTA", "Pay/Payment", "800.00"),
+                                                  ("UPI/P2M/3609948/ARUN", "/Payment", "70.00"),
+                                                  ("NEFT/HSBCN232408/INNOV", "BANK//ACC/NEF", "1396.00")]):
+        y = 120 + 23 * i
+        blocks += s.words(first, 120, y) + row4(y + 9, f"3{i}-08-2023", second, amount, f"{690 - i}.11")
+    _, rows = parse(s.ocr(s.page(1, blocks)))
+    assert [r["narration"] for r in rows] == ["UPI/P2A/3608724/MAMTA Pay/Payment", "UPI/P2M/3609948/ARUN /Payment",
+                                              "NEFT/HSBCN232408/INNOV BANK//ACC/NEF"]
+    assert [r["date"] for r in rows] == ["30-08-2023", "31-08-2023", "32-08-2023"]
+
+
+def test_rows_above_a_header_repeated_mid_page_are_kept():
+    """A statement with sections (deposits, then withdrawals) repeats the header in the middle of a page."""
+    first = s.page(1, head4(100) + rows4(3))
+    second = s.page(2, rows4(2, y0=100, page=2) + head4(160) + rows4(2, y0=185, page=3))
+    _, rows = parse(s.ocr(first, second))
+    assert [r["narration"] for r in rows] == ["Payment 1-1", "Payment 1-2", "Payment 1-3", "Payment 2-1", "Payment 2-2", "Payment 3-1", "Payment 3-2"]
+
+
+@pytest.mark.parametrize("text", ["2,13,530.00", "-1,200.00", "(980.50)", "$310.45", "-$9.95", "300.00 (Dr)", "118.00 DR",
+                                  "164211.00 CR", "-R617.50", "R27 333.78", "£894,675.22", "1,400.00", "2023", ".11"])
+def test_amounts_as_printed_are_recognised(text):
+    assert service.is_amount(text)
+
+
+@pytest.mark.parametrize("text", ["01/04/2026", "12/8", "2024-05-15", "Payment", "85 0", "Page 1", "S58764812"])
+def test_dates_and_words_are_not_amounts(text):
+    assert not service.is_amount(text)
+
+
 def test_parse_is_deterministic():
     ocr = s.statement_with_title()
     assert parse(ocr) == parse(ocr)

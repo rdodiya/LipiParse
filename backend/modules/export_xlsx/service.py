@@ -5,7 +5,8 @@ Rules shared by all formats:
    number format "@", so Excel never turns them into numbers, dates or scientific notation. Only real JSON numbers
    (int, float) become numbers. `null` is an empty cell.
  - Formula-injection guard (xlsx and csv, headers and cells): a string starting with `=`, `+`, `@`, a tab or a CR, or with
-   `-` unless the whole string is a plain negative amount (`-980.50`, `-2,13,530.00`), gets a single quote in front.
+   `-` unless the whole string is a plain negative amount (`-980.50`, `-2,13,530.00`, `-$4,465.35`) or a lone `-`, gets
+   a single quote in front.
    `(980.50)`, `980.50-`, dates and ordinary text are never touched. The quote is part of the cell text; it is the
    escape the OWASP CSV-injection guidance prescribes. xlsx cells are also always stored as strings, never as formulas.
  - `max_rows` limits data rows (the header is extra). More than MAX_ROWS rows or MAX_COLUMNS columns is refused.
@@ -40,7 +41,8 @@ MEDIA = {
     "csv": "text/csv",
     "md": "text/markdown",
 }
-PLAIN_NEGATIVE = re.compile(r"-\d[\d,]*(\.\d+)?")
+# A lone dash (an empty cell) holds no formula either. Rand amounts need both decimals: "-R200" alone is a cell reference.
+PLAIN_NEGATIVE = re.compile(r"-|-[$€£₹¥]?\d[\d,]*(\.\d+)?|-R\d{1,3}([ ,]?\d{3})*\.\d{2}")
 
 
 class RenderError(Exception):
