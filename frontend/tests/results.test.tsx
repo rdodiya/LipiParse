@@ -1,4 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, createApi } from '@/lib/api';
 
@@ -221,6 +223,34 @@ describe('ResultEditor', () => {
     await screen.findByRole('textbox', { name: 'Balance, row 1' });
     expect(screen.queryByText('Document details')).toBeNull();
     expect(screen.queryByText('Text after the table')).toBeNull();
+  });
+
+  it('keeps many and long details in one bounded, keyboard-scrollable list above the grid', async () => {
+    const long = 'A very long label '.repeat(20);
+    const details = Array.from({ length: 40 }, (_, i) => ({ label: i === 0 ? long : `Field ${i}`, value: `Value ${i}`, place: 'before' as const }));
+    fake.api.get.mockResolvedValue({ ...result(1), details });
+    render(<Page jobId="7" />);
+    const group = await screen.findByRole('group');
+    expect(group.querySelectorAll('dt')).toHaveLength(40);
+    const dl = group.querySelector('dl')!;
+    expect(dl.tabIndex).toBe(0);
+    // the bound itself lives in the stylesheet
+    const css = readFileSync(resolve(__dirname, '../app/globals.css'), 'utf8');
+    expect(css).toMatch(/\.doc-details dl \{[^}]*max-height: 30vh[^}]*overflow: auto/);
+    expect(css).toMatch(/\.doc-details dt \{[^}]*overflow-wrap: anywhere/);
+  });
+
+  it('keeps the details after saving a revision', async () => {
+    const details = [{ label: 'Account Name', value: 'Mr. A B Example', place: 'before' as const }, { label: '', value: 'Closing note', place: 'after' as const }];
+    fake.api.get.mockResolvedValue({ ...result(1), details });
+    fake.api.patch.mockResolvedValue({ ...result(2), details });
+    render(<Page jobId="7" />);
+    await screen.findByText('Mr. A B Example');
+    type(balanceInput(7), '2,13,530');
+    fireEvent.click(screen.getByRole('button', { name: 'Save revision' }));
+    await screen.findByText(/revision 2, edited by you/i);
+    expect(screen.getByText('Mr. A B Example')).toBeTruthy();
+    expect(screen.getByText('Closing note')).toBeTruthy();
   });
 
   it('editing row 7 balance clears its failure and marks the change unsaved', async () => {
