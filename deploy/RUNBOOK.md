@@ -150,6 +150,8 @@ database". Do not try to open it with a key you type on the command line.
 
 **Backups.** The rule is unchanged: back up the database only, not the documents. The
 backed-up `core.db` is now encrypted, so a copy is useless without `FILE_KEY`; keep that key backup separate as above.
+To back it up, stop the core and the worker, then copy `core.db` and, if it exists, `core.db-wal` (a copy of `core.db`
+alone can miss the latest writes). Start them again afterwards.
 
 **No rollback below this release.** Older code cannot read `.enc` files, and its retention would never delete them
 (it only knows `.gz` and raw names). A decrypt pass is not built, so do not install an older release over converted

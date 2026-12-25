@@ -11,6 +11,7 @@ from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 
 from contracts.stubs import serve_in_thread
+from tests.dbdump import db_text
 from tests.keys import FILE_KEY
 from core import drive, drive_worker
 from core.app import create_app
@@ -104,10 +105,6 @@ def run_drive(client, **options):
     return drive_worker.run_once(s.store, s.registry, s.drive_client, s.drive_keys, **{"sleep": lambda _: None, **options})
 
 
-def db_bytes(tmp_path) -> bytes:
-    return b"".join(p.read_bytes() for p in (tmp_path / "data").glob("core.db*"))
-
-
 def drive_status(client, job, headers=A):
     return client.get(f"/jobs/{job.id}", headers=headers).json()["drive_status"]
 
@@ -133,16 +130,17 @@ def test_disconnect_deletes_token(tmp_path):
     with system(tmp_path) as (client, store, fake):
         connect(client)
         cipher = store.get_drive_token("tenant-a", "a@local").ciphertext
-        with store._db() as db:  # core.db is encrypted now, so the old "cipher is in the file bytes" control is read through the key
-            assert db.execute("SELECT COUNT(*) FROM drive_tokens").fetchone()[0] == 1
+        with store._db() as db:  # core.db is encrypted now, so the stored token is read through the key
+            assert [r[0] for r in db.execute("SELECT ciphertext FROM drive_tokens")] == [cipher]
         fake.revoke_fails = True  # best effort: Google refusing does not stop the disconnect
         r = client.delete("/me/drive", headers=A)
         assert r.status_code == 200 and r.json()["drive_connected"] is False
         assert fake.revoked == [REFRESH]
         assert store.get_drive_token("tenant-a", "a@local") is None
-        with store._db() as db:
+        with store._db() as db:  # the file bytes are ciphertext, so the wipe is: row gone, and deleted pages are zeroed
             assert db.execute("SELECT COUNT(*) FROM drive_tokens").fetchone()[0] == 0
-        assert cipher not in db_bytes(tmp_path)  # secure_delete + WAL truncate: not in core.db or core.db-wal
+            assert db.execute("PRAGMA secure_delete").fetchone()[0] == 1
+        assert cipher not in db_text(store).encode()
         assert client.get("/me/settings", headers=A).json()["drive_connected"] is False
 
 
@@ -182,8 +180,8 @@ def test_token_not_in_logs(tmp_path, caplog):
 def test_token_encrypted_at_rest(tmp_path):
     with system(tmp_path) as (client, store, fake):
         connect(client)
-        data = db_bytes(tmp_path)
-        assert REFRESH.encode() not in data
+        rows = db_text(store)  # core.db bytes are ciphertext, so read the rows through the key
+        assert "tenant-a" in rows and REFRESH not in rows
         cipher = store.get_drive_token("tenant-a", "a@local").ciphertext
         assert Fernet(KEY).decrypt(cipher).decode() == REFRESH
 

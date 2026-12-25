@@ -61,7 +61,7 @@ class LocalStorage:
     def __init__(self, root, file_key: str = ""):
         self.root = Path(root).resolve()
         self.root.mkdir(parents=True, exist_ok=True)
-        # An empty key is allowed: retention only deletes. put and get then raise StorageError.
+        # An empty key builds, but put and get then raise StorageError. The app and the worker refuse to start without FILE_KEY.
         self.keys = parse_keys(file_key) if file_key.strip() else []
 
     def _path(self, key) -> Path:
