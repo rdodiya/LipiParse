@@ -1,5 +1,9 @@
 # Stored File Encryption Implementation Plan
 
+> **Status (25 Dec 2026, checked against git log; task level only):** All 5 tasks Done. Commits: `26864e5`, `7114b4d`, `c394448`, `03c8a60`, `ab99efa` (Task 3), `a345758`, `77b25ff` (Task 4), `008529a`, `175b27b`, `8fb7f70`, `abe8941` (Task 5); design and plan `89a48ff`; merged via `741dc12`.
+> - **Later change:** `core.db` itself is now encrypted and re-keyed on install (`6d6c22e`, `77d31a8`); see the encrypted-database plan.
+> - **Not verified:** step checkboxes stay unticked. Red-run steps leave no trace in git, and the commit-to-step mapping was not checked line by line. Manual server steps (installer on a real VM) were not run in this review.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Every file the core stores on the server is encrypted, and existing files are converted on upgrade.
@@ -32,6 +36,8 @@
 ---
 
 ### Task 1: Encrypted storage and the required key
+
+**Status: Done** (commit `26864e5`).
 
 **Files:**
 - Modify: `backend/core/storage.py`, `backend/core/store.py` (`Store.__init__`), `backend/core/config.py`, `backend/core/app.py`, `backend/core/worker.py` (`main`), `clients/example-client/core.env.example`, `clients/second-example/core.env.example`
@@ -101,6 +107,8 @@ def test_core_refuses_to_start_without_a_valid_key(tmp_path, key):
 
 ### Task 2: Conversion command
 
+**Status: Done** (commit `7114b4d`).
+
 **Files:**
 - Create: `backend/core/encrypt_files.py`
 - Test: `backend/tests/test_file_encryption.py`
@@ -145,6 +153,8 @@ def test_command_fails_when_the_data_folder_is_missing(tmp_path, monkeypatch):
 
 ### Task 3: Unreadable files fail cleanly
 
+**Status: Done** (commits `c394448`, `03c8a60`, `ab99efa`; the "never drop a source that differs" rule was added in `c394448`).
+
 **Files:**
 - Modify: `backend/core/jobs.py` (`get_file`), `backend/core/drive_worker.py` (`upload`)
 - Test: `backend/tests/test_file_encryption.py`, `backend/tests/test_drive.py`
@@ -161,6 +171,8 @@ def test_command_fails_when_the_data_folder_is_missing(tmp_path, monkeypatch):
 
 ### Task 4: Installer and operator docs
 
+**Status: Done** (commits `a345758`, `77b25ff`). **Changed:** the installer also re-keys `core.db` on install (`77d31a8`, from the encrypted-database plan). Install on a real server not run.
+
 **Files:**
 - Modify: `deploy/install_client.sh`, `deploy/RUNBOOK.md`, `backend/core/README.md`, `clients/example-client/README.md`
 - Test: `backend/tests/test_two_clients.py`
@@ -173,6 +185,8 @@ def test_command_fails_when_the_data_folder_is_missing(tmp_path, monkeypatch):
 - [ ] **Step 6: Commit** `feat(deploy): require FILE_KEY and convert files on install`
 
 ### Task 5: Website wording
+
+**Status: Done** (commits `008529a`, `175b27b`, `8fb7f70`, `abe8941`).
 
 **Files:**
 - Modify: `frontend/content/privacy.md`, `frontend/app/page.tsx` (files section and card), `frontend/app/layout.tsx` (footer), `frontend/app/[...slug]/page.tsx` (card footer), `frontend/app/workspace/settings/page.tsx`
