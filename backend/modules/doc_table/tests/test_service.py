@@ -202,6 +202,18 @@ def test_a_wrapped_line_repeating_its_rows_balance_joins_the_row_once():
     assert len(rows) == 2
 
 
+def test_total_lines_with_equal_amounts_stay_separate_rows():
+    """Invoice totals: 'Subtotal' and 'Balance due' (or two equal tax lines) print the same amount; neither is a wrapped
+    repeat of the other, so no line is lost."""
+    blocks = head4(100) + [b for i in range(3) for b in row4(125 + 20 * i, f"{i + 1}", f"Item {i}", f"{i + 1}.00", f"{i + 1}.00")]
+    for i, (label, amount) in enumerate([("Subtotal", "6,610.00"), ("Balance due", "6,610.00"), ("CGST 2.5%", "1,346.74"),
+                                         ("SGST 2.5%", "1,346.74")]):
+        blocks += [s.right(label, 400, 185 + 15 * i), s.right(amount, 520, 185 + 15 * i)]  # label over the amount column
+    _, rows = parse(s.ocr(s.page(1, blocks)))
+    assert [r["amount"] for r in rows[3:]] == ["Subtotal", "Balance due", "CGST 2.5%", "SGST 2.5%"]
+    assert [r["balance"] for r in rows[3:]] == ["6,610.00", "6,610.00", "1,346.74", "1,346.74"]
+
+
 def test_a_closing_line_repeating_the_balance_in_an_empty_column_stays_a_row():
     blocks = head4(100) + rows4(2) + row4(165, "09/01", "", "10.00", "-9.95")  # this row's narration cell is empty
     blocks += row4(179, "", "Ending balance on 1/9", "", "-9.95")

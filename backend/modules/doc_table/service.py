@@ -341,7 +341,7 @@ def join_wrapped(table: list[list[str]], where: list[tuple[int, float]], height:
     """Gather the lines of each row. A line with text in the first column starts a row. A line with an amount joins a
     row line within ROW x the text height whose amount cells it does not overwrite (an amount printed a little above
     the date line), or a row line within WRAP whose amounts it repeats and whose cells it only continues (a text layer
-    repeating the balance on a wrapped line); otherwise it starts a row (a second entry on the same date). Between two
+    repeating the balance on a wrapped line, never a 'Subtotal' label over the same figure); otherwise it starts a row (a second entry on the same date). Between two
     row lines on a page the boundary is the widest gap between consecutive lines, so a wrapped narration joins its row
     whether cells are top, centre or bottom aligned; at equal widths it goes the way most lines clearly go, else up.
     Lines before a page's first row line or after its last join it while each gap is within WRAP x the text height.
@@ -373,15 +373,20 @@ def join_wrapped(table: list[list[str]], where: list[tuple[int, float]], height:
         if above is not None and below is not None and not filled(k):
             gap = distance(above, k) - distance(below, k)
             lean += (gap > 0.15 * height) - (gap < -0.15 * height)
+    # columns holding figures on the dated rows (the lines that start a row), so total labels under them don't hide that
+    figures = [i for i in range(1, len(table[0]) if table else 0) if (vals := [table[r][i] for r in dated if table[r][i]])
+               and 2 * sum(map(is_amount, vals)) > len(vals)]
     owner: dict[int, int] = {}
     starts = set(dated)
     for k in loose:
         if filled(k):
             t = nearest(k, dated, ROW * height, lean)
             # a wrapped line that repeats its row's amounts (a hidden balance in the text layer) and only continues
-            # cells the row has is not a row
+            # cells the row has is not a row; a label in an amount column ('Subtotal' over its amount) is a total line
+            # that happens to print the same figure as the line above, so it is
+            labelled = any(any(ch.isalpha() for ch in table[k][i]) and not is_amount(table[k][i]) for i in figures)
             same = [r for r in (max((a for a in starts if a < k), default=None), min((b for b in dated if b > k), default=None))
-                    if r is not None and distance(r, k) <= WRAP * height
+                    if r is not None and distance(r, k) <= WRAP * height and not labelled
                     and all(table[k][i] == table[r][i] for i in filled(k))
                     and all(table[r][i] for i, cell in enumerate(table[k]) if cell and i not in amounts)]
             if t is not None and not filled(k) & filled(t):
