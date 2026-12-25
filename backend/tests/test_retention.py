@@ -23,8 +23,16 @@ def store(tmp_path):
     return Store(str(tmp_path / "core.db"), str(tmp_path / "files"), file_key=FILE_KEY)
 
 
-def config(**kw):
-    return Config(demo_client_ids=frozenset({"demo"}), **kw)
+def config(**kw):  # 24 hours unless a test says otherwise, so a demo and a firm job differ in the age tests below
+    return Config(demo_client_ids=frozenset({"demo"}), **{"demo_retention_hours": 24, **kw})
+
+
+def test_demo_files_default_to_720_hours(store):
+    assert Config().demo_retention_hours == 720
+    old_demo = job_aged(store, "demo", timedelta(hours=721))
+    new_demo = job_aged(store, "demo", timedelta(hours=719))
+    run_retention(NOW, store=store, config=Config(demo_client_ids=frozenset({"demo"})))
+    assert gone(store, "demo", old_demo) and store.get_job("demo", new_demo.id)
 
 
 def job_aged(store, tenant, age: timedelta, status="done", name="SECRET-NAME.pdf"):
