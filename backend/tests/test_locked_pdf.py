@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 from pypdf import PdfReader
 
 from contracts.stubs import create_stub, serve_in_thread
+from tests.dbdump import db_text
 from tests.keys import FILE_KEY
 from core.app import create_app
 from core.config import Config
@@ -173,12 +174,12 @@ def test_password_not_in_db_or_logs(tmp_path, caplog):
         client.get(f"/jobs/{job['id']}/result", headers=A)
         client.delete(f"/jobs/{job['id']}", headers=A)
         upload(client, locked, password=PASSWORD)  # one more job so the database and the storage hold a live unlocked job
-        with store._db() as db:
-            db.execute("PRAGMA wal_checkpoint(FULL)")
+        rows = db_text(store)  # core.db bytes are ciphertext, so read the rows through the key
     needle = PASSWORD.encode()
+    assert "tenant-a" in rows and PASSWORD not in rows  # the dump sees real rows, and the password is not among them
     assert PASSWORD not in caplog.text and PASSWORD + "x" not in caplog.text
     scanned = 0
-    for path in (tmp_path / "data").rglob("*"):  # core.db, its -wal and -shm, every stored file (encrypted and decrypted)
+    for path in (tmp_path / "data").rglob("*"):  # core.db files, every stored file (encrypted and decrypted)
         if path.is_file():
             raw = path.read_bytes()
             scanned += 1
