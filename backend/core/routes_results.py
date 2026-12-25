@@ -85,7 +85,7 @@ def save_edit(request: Request, job_id: str, who: Caller, store: Store, raw: byt
         raise ApiError(422, "invalid_request", str(e))
     if base != latest.revision:
         raise ApiError(409, "stale_revision", STALE)
-    new = JobResult(latest.columns, rows, [], revision=latest.revision + 1, edited_by_user=True)
+    new = JobResult(latest.columns, rows, [], revision=latest.revision + 1, edited_by_user=True, details=latest.details)  # images stay as stored
     new.checks = recheck(request.app.state.registry, new)
     try:
         store.save_result(who.client_id, job_id, new, search_rows=index_rows(job.name, new))
