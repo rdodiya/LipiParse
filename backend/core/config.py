@@ -37,7 +37,7 @@ class Config:
     trusted_proxies: frozenset[str] = frozenset()  # peers whose X-Forwarded-For is believed
     demo_client_ids: frozenset[str] = frozenset()  # tenants whose jobs are deleted after demo_retention_hours
     retention_days: int = 30
-    demo_retention_hours: int = 24
+    demo_retention_hours: int = 720  # 30 days, matching the site's "kept for 30 days"
     # Google Drive (core/drive.py). Off by default; on needs all four below. The secret and the key: environment only.
     drive_enabled: bool = False
     drive_client_id: str = ""

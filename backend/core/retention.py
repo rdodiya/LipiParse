@@ -1,4 +1,4 @@
-"""Retention (PRD 5, 10.1): delete demo tenants' jobs after DEMO_RETENTION_HOURS (24), every job after
+"""Retention (PRD 5, 10.1): delete demo tenants' jobs after DEMO_RETENTION_HOURS (720), every job after
 RETENTION_DAYS (30), and the finished jobs of users with history off after the 7-day grace (`core/history.py`): the
 row, its results, its file and its search rows, all through `Store.delete_job`.
 

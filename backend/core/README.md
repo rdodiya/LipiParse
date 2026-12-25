@@ -53,7 +53,7 @@ process environment, which wins.
 | `DEV_LOGIN` | off | `1` accepts `Bearer dev-token` (`client_id "dev"`) and shows "Continue as dev user" (`devLogin: true`). Local development only; never in production |
 | `TRUSTED_PROXIES` | (empty) | Comma-separated peer addresses (for example `127.0.0.1` for Caddy on the same VM) whose `X-Forwarded-For` is believed. Empty: the peer address is the client's IP |
 | `DEMO_CLIENT_IDS` | (empty) | Comma-separated demo tenants: each user sees only their own jobs, parties and templates (another user's is `404`), and jobs are deleted after `DEMO_RETENTION_HOURS`. **A public demo must list its tenant here**, or strangers share one workspace (the installer refuses `ALLOWED_EMAIL_DOMAINS=*` without it) |
-| `DEMO_RETENTION_HOURS` | `24` | Demo files' lifetime (PRD 5) |
+| `DEMO_RETENTION_HOURS` | `720` (30 days) | Demo files' lifetime (PRD 5) |
 | `RETENTION_DAYS` | `30` | Every job's lifetime (PRD 10.1). The history-off grace is fixed at 7 days (`history.GRACE`) |
 | `DRIVE_ENABLED` | off | `1` turns Google Drive on (`drive: true` in `/public-config`). Then the four below are required: the core and the worker refuse to start without them or with a malformed key |
 | `DRIVE_CLIENT_ID` | (empty) | The Web OAuth client used for Drive (a separate client from sign-in is fine) |
