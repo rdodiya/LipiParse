@@ -53,7 +53,8 @@ def create_app() -> FastAPI:
     def render(req: RenderRequest):
         options = req.options
         data, media_type = service.render([c.model_dump() for c in req.columns], req.rows, req.format,
-                                          options.max_rows if options else None, options.watermark if options else None)
+                                          options.max_rows if options else None, options.watermark if options else None,
+                                          [d.model_dump() for d in req.details or []], [p.data for p in req.images or []])
         return Response(data, media_type=media_type)
 
     return app
