@@ -29,6 +29,19 @@ test('landing: a below-fold section is hidden, then visible, on every entry, scr
   await settled(page, '1'); // entry 3
 });
 
+test('landing: a step picture slides in from its side and the connector draws once it is on screen (Motion 12)', async ({ page }) => {
+  await page.goto('./');
+  const fig = page.locator('.flow-step:nth-child(2) > .flow-fig');
+  const link = page.locator('.flow-step:nth-child(2) > .flow-link');
+  await expect(link).toHaveCSS('clip-path', 'none'); // nothing hidden before the first scroll
+  await go(page, 1);
+  await expect.poll(() => fig.evaluate((e) => getComputedStyle(e).transform)).toMatch(/matrix\(1, 0, 0, 1, -32, 0\)/); // even step: waits on the left
+  await expect.poll(() => link.evaluate((e) => getComputedStyle(e).clipPath)).toBe('inset(0px 100% 0px 0px)');
+  await fig.evaluate((e) => e.scrollIntoView({ behavior: 'instant', block: 'center' }));
+  await expect.poll(() => fig.evaluate((e) => getComputedStyle(e).transform), { timeout: 3000 }).toBe('none');
+  await expect.poll(() => link.evaluate((e) => getComputedStyle(e).clipPath), { timeout: 3000 }).toBe('inset(0px)');
+});
+
 test('landing: the contact anchor is visible when you arrive by #contact', async ({ page }) => {
   await page.goto('./#contact');
   await expect(page.locator('#contact form')).toBeInViewport();

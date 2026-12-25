@@ -1,6 +1,6 @@
 ---
 name: LipiParse
-description: A checked-document workspace: the original beside the extracted data, every row proven or flagged.
+description: A document workspace: the original beside the extracted data, every edit kept as a revision.
 colors:
   # Light. Dark values are in "Light and dark" below. Token names follow shadcn/ui.
   background: "#f5f8f8"
@@ -113,7 +113,7 @@ There is exactly one light theme and one dark theme. There are no colour themes.
 - White cards with an 8px radius and a soft shadow on a faintly teal ground; no cards inside cards.
 - Marks, not badges, for checks: a drawn tick or a ringed cross, never colour alone.
 - One original beside one extraction, side by side on wide screens.
-- Tabular figures everywhere; Indian digit grouping (2,13,530.00).
+- Tabular figures everywhere, two decimals for money. Public samples keep every amount under 100,000 so they group the same way in any locale.
 - Three scripts, one baseline.
 
 ## Colors
@@ -154,7 +154,7 @@ The original document (`--paper` #fffefa, ink #1f2321) stays a light page in bot
 - **Body** (400, 0.9375rem, 1.55): tabular figures on. Measure 52 to 62ch for prose.
 - **Label** (500, 0.8125rem): column headers, field labels, badges. Sentence case; never uppercase with tracking.
 
-**The Tabular Rule.** Every number sits in a right-aligned column with tabular figures and Indian grouping, two decimals for money.
+**The Tabular Rule.** Every number sits in a right-aligned column with tabular figures, two decimals for money.
 
 ## Layout
 
@@ -196,11 +196,20 @@ An 8px radius on cards, buttons and fields (`--radius: .5rem`). Pills (999px) ar
 - A light page with the document text, a ruled table or the image. The matching line is highlighted when a grid row is selected. Always read-only.
 
 ### Check list
-- Failing checks first, each with a mark, a plain statement ("Row 7: balance does not match") and the numbers behind it. Selecting one selects the row. Passing summary last.
+- Failing checks first, each with a mark, a plain statement ("Row 7 has 4 cells, expected 5") and the detail behind it. Selecting one selects the row. Passing summary last.
 
 ### Navigation and the user
 - Public header: logo, text links (Bank statements, Invoices, Audit ledger, Pricing, Contact), the light/dark toggle, Sign in and one primary Upload button. Workspace: 240px sidebar with Upload, Current job, History and search, Tools, Account, and the signed-in user at the foot. A chevron button at the top of the sidebar (`aria-expanded`) collapses it to a 56px icon rail: the words are visually hidden but stay as each item's name, every item gets a tooltip, and the choice is kept in `localStorage` (`lp-side`). Under 1024px the menu sheet is used and the choice is ignored. The layout changes at once (no width animation); only the chevron turns (240ms, transform), and not at all under reduced motion.
 - The user appears as an avatar plus email in the header, the sidebar foot, the menu sheet and the Account card in Settings. The avatar is the Google profile photo from the ID token's `picture` claim, accepted only as https on `lh3.googleusercontent.com` and loaded with `referrerpolicy="no-referrer"`; otherwise, or if it fails to load, it is the first letter of the email.
+
+### Landing screenshots and figures
+- Crops of the real app live in `frontend/public/landing/<name>-<light|dark>.webp` (upload, review, edit, search, export), 1280px wide, taken from the built site against the mock core with made-up data only. Both themes are in the page; CSS shows the one for `data-mode` (`.only-light`, `.only-dark`), and because the other is `display: none` and `loading="lazy"` it is never fetched. Every image has its width and height set and a description of what it shows.
+- Every wide crop has a phone crop (`<name>-m`) served through `<picture>` under 640px, at most about 450 CSS px wide so text stays near 12px on a 390px screen: the review and edit grids keep date, narration and balance (debit and credit are left out, as the page-to-rows figure does on phones), search and export are taken at a 400px viewport. The upload crop is the drop area only and is shown at most 400px wide. In the edit crop the changed cell keeps its Changed tint and outline even while its row is selected. The check marks and the check status line are left out of every crop, because public pages make no check claim.
+- Figures that are drawn rather than captured (the page-to-rows figure, the exported sheet, the hero demo) are HTML, so they follow the theme. The page-to-rows figure is an invented bank statement (invented bank, account holder and transactions, masked account number, descriptions wrapping over two or three lines). The sample page stays a light paper page in both modes. Every drawn sample carries the visible label "Sample data, not a real statement", and none shows a benchmark, a score or a name of the reading technology. The customer-details block may be drawn on the page but is never outlined or shown in the table: reading it is not built.
+
+### Public copy
+- Claim only what the app does: it reads the page into rows, shows the original beside them, lets the user fix any cell, and keeps every save as a revision. Never claim a balance, running-balance or totals check, or any check by document type, on public pages: the workspace's table checks are structural only (an empty table, blank rows, rows with the wrong number of cells). `tests/landing.test.tsx` scans the landing and `content/` for such claims.
+- The public site is for everyone, not one country. No country-specific tax, payment rail, currency, city, accounting title or lakh-style grouping in copy, samples or screenshots (landing screenshots use the mock core's `--sample-intl` data). State the language support as Gujarati, Hindi and English documents, with other languages added on request through the contact form; Gujarati and Hindi text in samples is there to show that. The footer's "Made with love by Indian Raj" is the one exception. The same test scans for these words.
 
 ### Contact form (firms)
 - A landing section at `/#contact`, linked from the public nav, the footer and the pricing page. Fields: firm name, your name, email, phone (optional), pages per month (optional), message. Submit opens the user's email app with a `mailto:` link to `contactEmail` from `public/config.json`. When that key is empty the fields and the button are disabled and the form says enquiries are not set up yet.
@@ -209,7 +218,7 @@ An 8px radius on cards, buttons and fields (`--radius: .5rem`). Pills (999px) ar
 
 Motion explains a change of state. It is added where a user would otherwise miss that something happened. The page is still while the user is reading or typing. CSS only; no animation library.
 
-**Tokens.** Easing: `cubic-bezier(0.22, 1, 0.36, 1)` (`--ease`). Durations: 120ms feedback (`--t-feedback`), 160ms entering or leaving (`--t-enter`), 240ms guided movement (`--t-guide`), 400ms at most for a settle (`--t-settle`). Properties: colour, background, border colour, opacity, transform, `scale` (press), and box-shadow for rings. Never width, height, margin, top or left.
+**Tokens.** Easing: `cubic-bezier(0.22, 1, 0.36, 1)` (`--ease`). Durations: 120ms feedback (`--t-feedback`), 160ms entering or leaving (`--t-enter`), 240ms guided movement (`--t-guide`), 400ms at most for a settle (`--t-settle`). Properties: colour, background, border colour, opacity, transform, `scale` (press), box-shadow for rings, and `clip-path` for the landing connectors drawing in. Never width, height, margin, top or left.
 
 **Where motion is used**
 1. **A check clearing.** When an edit turns a failing row into a passing one, the cross cross-fades to a tick, the row tint fades out, the ring retracts, and the status line changes with a short fade and rise. This is the product's proof moment.
@@ -221,8 +230,9 @@ Motion explains a change of state. It is added where a user would otherwise miss
 7. **View changes and tabs.** A new page fades in over 240ms (`--t-guide`) with a 10px rise; the header and sidebar stay still, so only what changed moves. The Split view / Editor control is a segmented tab: one thumb slides between the two (240ms, transform only), and the original and data columns re-run the same entrance. The current item in the workspace sidebar (a thumb) and in the public nav (a 2px underline) slides to the new link in 240ms (`components/SlideNav.tsx` measures the current link and sets custom properties; CSS moves a pseudo-element). In the menu sheet, which is already sliding in, the thumb grows in instead. No per-element stagger.
 8. **Light and dark.** Switching mode crossfades surface colours over 160ms (`.mode-fade` on `<html>` for the duration of the switch). Never a flash.
 9. **Controls and press.** Colour and background transitions of 120ms. Press feedback is a quick scale while the pointer, finger, Enter or Space is down, easing back over the same 120ms: 0.95 on buttons, icon buttons, segmented tabs and quiet links; 0.98 on wider targets (nav links, check rows, the drop zone, checkboxes, the brand); 0.9 on the switch thumb. A pressed table or grid row tints at once. It uses the `scale` property so it never fights another transform. Disabled controls and `aria-disabled` items get no press, and focus rings are untouched.
-10. **The landing.** The hero copy arrives first, the sample statement 120ms after it. Then the one authored moment: sample row 7 corrects itself (the balance changes and its check clears as in rule 1), with Replay to repeat it. Content is fully visible without any of this.
+10. **The landing.** The hero copy arrives first, the sample statement 120ms after it. Then the one authored moment: sample row 7 shows the balance as it was read (33,630.00) under the original line (33,530.00); after 1200ms it is corrected the way a user would, the cell takes the Changed tint, and the status says it was saved as revision 2, edited by you. Replay repeats it. No marks, no flag: the demo never suggests the app spots the slip. Content is fully visible without any of this.
 11. **Landing scroll reveal.** Below the hero, section heads, cards, list items, the contact form and the closing call to action ease in (opacity and a 16px rise, 240ms) as they enter the viewport, and again each time they re-enter: rising from below when scrolling down, dropping from above when scrolling back up. Siblings stagger in 70ms steps (wrapping every four), on the way in only. `components/Reveal.tsx` tags the elements and an `IntersectionObserver` marks the ones on screen, so it works in every browser and does not rely on `animation-timeline`. It is armed by the visitor's first scroll, so without script, before any scroll, in print, for crawlers and in a full-page screenshot taken at load nothing is hidden. It never hides an element that holds focus or an anchor target (such as `#contact`), and it changes only opacity and transform, so there is no layout shift. Off under reduced motion and in print.
+12. **How a job runs, and From the page to rows.** The four steps alternate sides: text (a numbered teal square, title, two sentences, one line with a mark) beside a crop of the real app with a round icon badge on its corner, and a dashed curve from each picture to the next. On entry the text rises as in rule 11, the picture slides 32px in from its own side, and 240ms later the connector draws itself towards the next picture (`clip-path`, 400ms). In the page-to-rows figure, transaction by transaction (450ms apart, in reading order), its outline and number appear on the sample page, then its row slides 24px in from the page side and lands in the table; this is the one place a stagger is used, because it shows the order the page is read in. All of it hangs off Reveal's `[data-in]`, so the same rules apply: nothing is hidden before the first scroll, without script or under reduced motion. Under 1024px the steps stack (text, then picture) and the connectors are hidden.
 
 **Not wanted.** Parallax, floating or breathing elements, looping decoration, bouncy springs, hover scaling of cards, animated counters on static facts, skeleton shimmer on content that loads in under a second.
 
@@ -238,10 +248,10 @@ Motion explains a change of state. It is added where a user would otherwise miss
 - **Do** keep the original and the data side by side when the screen is wide enough.
 - **Do** carry every status in a drawn mark plus text; colour only reinforces it.
 - **Do** set `lang="gu"` or `lang="hi"` on Gujarati and Hindi text.
-- **Do** right-align figures with tabular numerals and Indian grouping, two decimals for money.
+- **Do** right-align figures with tabular numerals, two decimals for money.
 - **Do** use the shadcn token names for any new colour; add it to both the light and the dark block.
 - **Do** label demo data as sample data, and features that do not exist yet as Planned.
-- **Do** write errors as the problem plus the recovery ("Enter a number, for example 2,13,530.00").
+- **Do** write errors as the problem plus the recovery ("Enter a number, for example 1,250.00").
 
 ### Don't:
 - **Don't** add colour themes or theme swatches; there is one light and one dark theme.
