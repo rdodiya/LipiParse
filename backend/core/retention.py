@@ -7,16 +7,20 @@ job id, tenant, reason and time, never content. Running it twice deletes nothing
 client ids in DEMO_CLIENT_IDS. A job still `running` STUCK_RUNNING_HOURS after upload is first failed (`worker_restarted`,
 audited), so the rules above apply to it instead of skipping it for ever.
 
+Retention reads `FILE_KEY` from the same `core.env` and opens the encrypted `core.db` with it. With no key, or a key that
+does not open the database, the CLI stops with one line and exit code 1, and changes nothing.
+
 Run nightly from backend/:  python -m core.retention      (see core/README.md for the cron line with flock)
 """
 import logging
+import sys
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import history
-from .config import Config, load_config
+from .config import Config, file_key_problem, load_config
 from .store import Store
 
 log = logging.getLogger("core.retention")
@@ -70,7 +74,16 @@ def run_retention(now: datetime | None = None, *, store: Store | None = None, co
 
 
 def main() -> None:
-    report = run_retention()
+    try:
+        config = load_config()
+    except ValueError as e:
+        sys.exit(str(e))
+    if problem := file_key_problem(config):
+        sys.exit(problem)
+    try:
+        report = run_retention(config=config)
+    except ValueError as e:  # DatabaseKeyError: a key that does not open core.db; nothing was changed
+        sys.exit(str(e))
     counts = dict(Counter(d.reason for d in report.deleted))
     print(f"retention at {report.ran_at}: deleted {len(report.deleted)} jobs {counts}")
 

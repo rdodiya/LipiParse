@@ -102,6 +102,9 @@ through the tenant-scoped `Store.delete_job(client_id, job_id)` and writes an `a
 deletes nothing. A job whose file cannot be deleted is logged (id and exception type) and left whole for the next run;
 the run carries on. `now` is injectable for tests (the API's clock is `app.state.clock`).
 
+The nightly CLI needs `FILE_KEY` in the same `core.env` as the app, because it opens the encrypted `core.db`. With no key,
+or a key that does not open it, it prints one line to stderr and exits 1 (no traceback, nothing created or changed).
+
 `Store.delete_job` deletes the file first, then the row, results and search rows in one transaction. If the file delete
 fails, nothing changes; if the database step fails after it, the job stays listed without its file (download: `404`)
 and the next run finishes the delete. Document content is never left behind with no job pointing at it.
