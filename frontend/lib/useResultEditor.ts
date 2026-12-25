@@ -49,6 +49,13 @@ export function useResultEditor(jobId: string | null) {
     setRows((cur) => (cur[row]?.[field] === value ? cur : cur.map((r, i) => (i === row ? { ...r, [field]: value } : r))));
   }, []);
 
+  /** Several cells in one state change (find and replace, its undo), so they are one undo step and one render. */
+  const editMany = useCallback((changes: { row: number; field: string; value: Cell }[]) => {
+    const byRow = new Map<number, Record<string, Cell>>();
+    for (const c of changes) byRow.set(c.row, { ...byRow.get(c.row), [c.field]: c.value });
+    if (byRow.size) setRows((cur) => cur.map((r, i) => (byRow.has(i) ? { ...r, ...byRow.get(i) } : r)));
+  }, []);
+
   /** Saves `next` on top of `base`. Returns true on success; a 409 keeps the draft and raises the conflict choice. */
   async function commit(base: number, next: JobResult['rows'], label: string, done: (rev: number) => string) {
     if (!jobId) return false;
@@ -109,7 +116,7 @@ export function useResultEditor(jobId: string | null) {
       }))
     : [];
 
-  return { result: saved, rows, checks, dirty, busy, loadError, conflict, revisions, toast, edit, save, saveOverLatest, revert, reload, notify };
+  return { result: saved, rows, checks, dirty, busy, loadError, conflict, revisions, toast, edit, editMany, save, saveOverLatest, revert, reload, notify };
 }
 
 export type ResultEditorState = ReturnType<typeof useResultEditor>;

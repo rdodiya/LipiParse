@@ -698,6 +698,15 @@ main:focus { outline: none; }
 .grid td.is-changed, .grid tr.is-sel td.is-changed { background: var(--changed); box-shadow: inset 0 0 0 1.5px var(--success); transition: background-color var(--t-settle) var(--ease), box-shadow var(--t-guide) var(--ease); }
 /* The pencil ring round the failing cell: appears with one 160ms fade, retracts over 240ms when the row agrees. */
 .grid td.cell-fail { box-shadow: inset 0 0 0 1.5px var(--destructive); border-radius: 8px; font-weight: 500; }
+/* Find matches: a tint plus a ring, so not colour alone; the current one has a thicker ring and is also marked aria-current. */
+.grid td.find-hit, .grid tr.is-sel td.find-hit { background: color-mix(in srgb, var(--ring) 16%, var(--card)); box-shadow: inset 0 0 0 1px var(--ring); }
+.grid td.find-cur, .grid tr.is-sel td.find-cur { background: color-mix(in srgb, var(--ring) 30%, var(--card)); box-shadow: inset 0 0 0 2.5px var(--ring); }
+.find-panel { display: grid; gap: 8px; padding: 12px; border-bottom: 1px solid var(--border); background: var(--muted); }
+.find-fields { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: end; }
+.find-fields .field { flex: 1 1 150px; }
+.find-case { display: flex; align-items: center; gap: 6px; min-height: 36px; font-size: 0.875rem; }
+.find-status { font-size: 0.875rem; min-height: 1.4em; overflow-wrap: anywhere; }
+.find-scope { font-size: 0.8125rem; color: var(--muted-foreground); }
 .grid-empty { padding: 24px 16px; text-align: center; color: var(--muted-foreground); }
 
 .checks { list-style: none; padding: 0; display: grid; gap: 4px; }

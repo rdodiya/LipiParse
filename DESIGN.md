@@ -191,6 +191,7 @@ An 8px radius on cards, buttons and fields (`--radius: .5rem`). Pills (999px) ar
 - Header row 13px label. Mark column first, then row number, date, narration, then right-aligned numeric columns.
 - Selected row: Highlight. Failed row: destructive tint plus a ringed cell. Changed cell: Changed tint until the next save.
 - Cells are directly editable; Enter commits, an invalid number reverts with a message.
+- Find and replace (toolbar button, panel above the grid): Find, Replace with, column, Match case, Previous/Next, Replace, Replace all, Undo replace (last replace, one step). It acts only on the rows the search box shows and says so; document details are not searched. Matches are tinted and ringed, the current one has a thicker ring and `aria-current`. Replacements are unsaved edits; a number column must stay a number, otherwise the cell is skipped and reported.
 
 ### Original document
 - A light page with the document text, a ruled table or the image. The matching line is highlighted when a grid row is selected. Always read-only.

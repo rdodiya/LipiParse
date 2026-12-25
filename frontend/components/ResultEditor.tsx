@@ -1,11 +1,13 @@
 'use client';
 
-import { useId, useRef, useState, type ReactNode } from 'react';
+import { useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import ChecksPanel from '@/components/ChecksPanel';
+import FindPanel from '@/components/FindPanel';
 import Icon from '@/components/Icon';
 import Mark from '@/components/Mark';
 import ResultGrid from '@/components/ResultGrid';
 import type { Detail } from '@/lib/results';
+import { useFindReplace } from '@/lib/useFindReplace';
 import type { ResultEditorState } from '@/lib/useResultEditor';
 
 /** Read-only label and value pairs from the document, as text only. Nothing for an empty group. */
@@ -41,6 +43,10 @@ export default function ResultEditor({ editor, readOnly, onSelectRow, footer }: 
   const [selected, setSelected] = useState<number | null>(null);
   const gridRef = useRef<HTMLDivElement>(null);
   const uid = useId();
+  const findBtn = useRef<HTMLButtonElement>(null);
+  const fr = useFindReplace({ rows, columns: result?.columns ?? [], filter, edit: editor.editMany });
+  const closeFind = () => { fr.setOpen(false); findBtn.current?.focus(); };
+  const hitKeys = useMemo(() => new Set(fr.hits.map((h) => `${h.row}:${h.field}`)), [fr.hits]);
 
   if (loadError) {
     return (
@@ -105,6 +111,8 @@ export default function ResultEditor({ editor, readOnly, onSelectRow, footer }: 
             <span className="sr-only">Search rows</span>
             <input type="search" placeholder="Search rows" value={filter} onChange={(e) => setFilter(e.target.value)} />
           </label>
+          <button ref={findBtn} type="button" className="btn btn-ghost" aria-expanded={fr.open} aria-controls={`${uid}-find`}
+            onClick={() => (fr.open ? closeFind() : fr.setOpen(true))}>Find and replace</button>
           {!readOnly && (
             <div className="row">
               <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void editor.revert()}><Icon name="undo" />Revert to original</button>
@@ -112,6 +120,7 @@ export default function ResultEditor({ editor, readOnly, onSelectRow, footer }: 
             </div>
           )}
         </div>
+        {fr.open && <div id={`${uid}-find`}><FindPanel fr={fr} columns={result.columns} readOnly={readOnly} busy={busy} onClose={closeFind} /></div>}
         <div ref={gridRef} className="grid-scroll">
           <ResultGrid
             columns={result.columns}
@@ -124,6 +133,8 @@ export default function ResultEditor({ editor, readOnly, onSelectRow, footer }: 
             onEdit={editor.edit}
             onInvalid={editor.notify}
             filter={filter}
+            hits={hitKeys}
+            current={fr.current}
           />
         </div>
         <DocDetails title="Text after the table" items={(result.details ?? []).filter((d) => d.place === 'after')} />
