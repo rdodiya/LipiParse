@@ -463,7 +463,7 @@ main:focus { outline: none; }
 .flow-text h3 { font-size: 1.375rem; letter-spacing: -0.01em; margin-bottom: 8px; }
 .flow-text p { color: var(--muted-foreground); }
 .flow-text .flow-proof { display: flex; align-items: center; margin-top: 14px; font-size: 0.875rem; font-weight: 500; color: var(--foreground); }
-.flow-fig { position: relative; padding: 18px 0; }
+.flow-fig { position: relative; padding: 18px 0; margin-inline: 14px; } /* the step badge hangs 14px out of the picture; inset the picture so it stays inside the band */
 .flow-fig.has-sub { padding-bottom: 124px; }
 .shot { border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); box-shadow: var(--shadow-lg); overflow: hidden; }
 .shot img { display: block; width: 100%; height: auto; }
@@ -782,6 +782,7 @@ mark { background: var(--highlight); color: inherit; font-weight: 600; text-deco
   .xl :is(th, td):nth-child(4) { display: none; }
   .xl-bar { flex-wrap: wrap; }
   .shot-badge, .flow-step:nth-child(even) .shot-badge { left: auto; right: 6px; width: 40px; height: 40px; }
+  .flow-fig { margin-inline: 0; }
   /* Page to rows on a phone: debit and credit are left out on both sides so date, description and balance stay readable. */
   .p2r-page { padding: 18px 14px 20px; }
   .p2r-cust { grid-template-columns: minmax(0, 1fr); }
