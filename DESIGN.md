@@ -178,7 +178,7 @@ An 8px radius on cards, buttons and fields (`--radius: .5rem`). Pills (999px) ar
 - **Focus:** 2px ring in `--ring`, 2px offset. Icon-only buttons have an `aria-label`.
 
 ### Fields and search
-- Card fill, 1px Input border, 40px high. Labels sit above. Errors are a short line under the field (`field-error`), linked with `aria-describedby`, and the field gets `aria-invalid`. Search shows its icon inside.
+- Card fill, 1px Input border, 40px high. Labels sit above. Errors are a short line under the field (`field-error`), linked with `aria-describedby`, and the field gets `aria-invalid`. Search shows its icon inside, with 34px of left padding so the icon never covers the text. Cards side by side are the same height.
 - **Switch:** 40x24 pill, teal when on. **Check:** native checkbox with the accent colour.
 
 ### Cards
@@ -199,7 +199,7 @@ An 8px radius on cards, buttons and fields (`--radius: .5rem`). Pills (999px) ar
 - Failing checks first, each with a mark, a plain statement ("Row 7: balance does not match") and the numbers behind it. Selecting one selects the row. Passing summary last.
 
 ### Navigation and the user
-- Public header: logo, text links (Bank statements, Invoices, Audit ledger, Pricing, Contact), the light/dark toggle, Sign in and one primary Upload button. Workspace: 240px sidebar with Upload, Current job, History and search, Tools, Account, and the signed-in user at the foot.
+- Public header: logo, text links (Bank statements, Invoices, Audit ledger, Pricing, Contact), the light/dark toggle, Sign in and one primary Upload button. Workspace: 240px sidebar with Upload, Current job, History and search, Tools, Account, and the signed-in user at the foot. A chevron button at the top of the sidebar (`aria-expanded`) collapses it to a 56px icon rail: the words are visually hidden but stay as each item's name, every item gets a tooltip, and the choice is kept in `localStorage` (`lp-side`). Under 1024px the menu sheet is used and the choice is ignored. The layout changes at once (no width animation); only the chevron turns (240ms, transform), and not at all under reduced motion.
 - The user appears as an avatar plus email in the header, the sidebar foot, the menu sheet and the Account card in Settings. The avatar is the Google profile photo from the ID token's `picture` claim, accepted only as https on `lh3.googleusercontent.com` and loaded with `referrerpolicy="no-referrer"`; otherwise, or if it fails to load, it is the first letter of the email.
 
 ### Contact form (firms)
