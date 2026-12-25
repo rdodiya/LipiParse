@@ -73,7 +73,7 @@ def test_three_step_pipeline_over_stubs_produces_result(tmp_path):
         assert result.rows == []
         assert [c["id"] for c in result.checks] == ["not-empty"]
         body = client.get(f"/jobs/{job.id}/result", headers=A).json()
-        assert body == {"revision": 1, "edited_by_user": False, "columns": result.columns, "rows": [], "checks": result.checks}
+        assert body == {"revision": 1, "edited_by_user": False, "columns": result.columns, "rows": [], "checks": result.checks, "details": []}
 
 
 def test_non_retryable_error_fails_job_once(tmp_path):
