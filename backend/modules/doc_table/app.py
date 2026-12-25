@@ -53,8 +53,8 @@ def create_app() -> FastAPI:
     def parse(req: ParseRequest):
         if req.document_type not in manifest.capabilities:
             raise ModuleError("unsupported_document_type", f"supported document types: {', '.join(manifest.capabilities)}", 422)
-        columns, table_rows = service.parse(req.ocr)
-        return {"columns": columns, "rows": table_rows}
+        columns, table_rows, details = service.parse(req.ocr)
+        return {"columns": columns, "rows": table_rows, "details": details}
 
     @app.post("/validate", response_model=ValidateResult, response_model_exclude_none=True)
     def validate(req: ValidateRequest):

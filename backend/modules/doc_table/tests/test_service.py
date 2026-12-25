@@ -7,7 +7,7 @@ from modules.doc_table.tests import samples as s
 
 
 def parse(ocr: dict):
-    return service.parse(ParseRequest(ocr=ocr, document_type="table").ocr)
+    return service.parse(ParseRequest(ocr=ocr, document_type="table").ocr)[:2]
 
 
 # ---- parse -----------------------------------------------------------------------------------------------------

@@ -53,6 +53,21 @@ def statement_page(number: int = 1, rows=STATEMENT_ROWS, header: bool = True, y0
     return page(number, blocks)
 
 
+def detail_block(y: float) -> list[dict]:
+    """Customer details printed above a table (made up): a label, a colon block and a value; a label with its colon and a
+    value with a second line under it (holding a colon too); two pairs on one line, the first in one block."""
+    return [
+        block("Account Name", 40, y), block(":", 170, y), block("Mr. A B Example", 190, y),
+        block("Address :", 40, y + 25), block("12 Some Road", 190, y + 25),
+        block("Near Some Park, Town: Example", 190, y + 37),
+        block("Account Number : 00000000000", 40, y + 62), block("IFSC Code :", 330, y + 62), block("ABCD0000000", 430, y + 62),
+    ]
+
+
+def footer(y: float) -> list[dict]:
+    return [block("This is a computer generated statement.", 40, y)]
+
+
 def ocr(*pages: dict) -> dict:
     return {"pages": list(pages)}
 
