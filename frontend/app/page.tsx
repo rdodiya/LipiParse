@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import ContactForm from '@/components/ContactForm';
+import FileJourney from '@/components/FileJourney';
 import Icon from '@/components/Icon';
 import LandingDemo from '@/components/LandingDemo';
 import { HowItRuns, PageToRows } from '@/components/LandingFlow';
@@ -106,11 +107,12 @@ export default function Landing() {
         <section className="band" aria-labelledby="live">
           <div className="band-head">
             <h2 id="live">Where your files live</h2>
-            <p>Files are kept for 30 days on our server, then deleted. Every stored file is protected with strong encryption. <Link className="link" href="/privacy/">Read the privacy notes</Link></p>
+            <p>Your file, and everything read from it, is stored encrypted on our server. Files are kept for 30 days, then deleted. <Link className="link" href="/privacy/">Read the privacy notes</Link></p>
           </div>
+          <FileJourney />
           <div className="facts">
             <div className="card"><p className="big">30 days</p><p>Files and results are kept on our server, then deleted.</p></div>
-            <div className="card"><p className="big">Files encrypted</p><p>Every stored file is locked with strong encryption. Your Google Drive connection is encrypted too.</p></div>
+            <div className="card"><p className="big">Stored encrypted</p><p>The file, its rows, the text around the table, your edits and the search text. The sign-in token for your Google Drive is stored encrypted too.</p></div>
             <div className="card"><p className="big">7-day grace</p><p>Switch history off and your files are deleted after 7 days.</p></div>
             <div className="card"><p className="big mono">LipiParse/</p><p>Or save results to this folder in your own Google Drive.</p></div>
           </div>

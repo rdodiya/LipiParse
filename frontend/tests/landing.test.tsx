@@ -92,8 +92,11 @@ describe('landing page', () => {
     render(<Landing />);
     const text = document.body.textContent ?? '';
     expect(text).toContain('kept for 30 days');
-    expect(text).toContain('Every stored file is protected with strong encryption');
-    expect(text).toContain('Files encrypted');
+    expect(text).toContain('Your file, and everything read from it, is stored encrypted');
+    expect(text).toContain('Stored encrypted');
+    // The strip walks upload, stored encrypted, reviewed, deleted, and the page never over-claims.
+    expect([...document.querySelectorAll('.vault > li h3')].map((h) => h.textContent)).toEqual(['Upload', 'Stored encrypted', 'Reviewed by you', 'Deleted']);
+    expect(text).not.toMatch(/end-to-end|zero-knowledge|bank-grade|military|not even us|nobody can read/i);
     expect(text).not.toMatch(/\b(customers|rated|ratings|reviews|testimonials)\b|trusted by/i);
   });
 

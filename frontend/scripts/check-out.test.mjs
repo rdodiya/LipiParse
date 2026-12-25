@@ -11,7 +11,7 @@ const page = (title, csp = CSP) =>
   `<!DOCTYPE html><html><head><meta http-equiv="Content-Security-Policy" content="${csp.replaceAll("'", '&#x27;')}"/>` +
   `<title>${title}</title><meta name="description" content="d"/><link rel="canonical" href="https://x.test/"/></head><body>${title}</body></html>`;
 
-const PRIVACY_OK = 'Privacy: kept for 30 days. Every stored file is protected with strong encryption.';
+const PRIVACY_OK = 'Privacy: kept for 30 days. Your file, and everything read from it, is stored encrypted.';
 
 let dir;
 const put = (rel, body) => {
@@ -39,8 +39,8 @@ describe('checkOut', () => {
 
   it('fails when the privacy page has the footer text but not the body sentence', () => {
     site();
-    put('privacy/index.html', page('Privacy: kept for 30 days. Every stored file is encrypted.'));
-    expect(checkOut(dir).join('\n')).toMatch(/Every stored file is protected with strong encryption/);
+    put('privacy/index.html', page('Privacy: kept for 30 days. Your file is stored encrypted.'));
+    expect(checkOut(dir).join('\n')).toMatch(/Your file, and everything read from it, is stored encrypted/);
   });
 
   it('fails when the privacy page says "not encrypted at rest"', () => {

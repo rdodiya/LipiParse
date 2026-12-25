@@ -195,7 +195,7 @@ export default function SettingsPage() {
             </label>
             <p className="muted small" role="status">
               {settings.keep_history
-                ? 'Files and results are kept 30 days on our server, then deleted. Every stored file is protected with strong encryption. You can delete any job at once from History.'
+                ? 'Files and results are kept 30 days on our server, then deleted. Your file and everything read from it is stored encrypted. You can delete any job at once from History.'
                 : 'History is off. Your files are deleted after 7 days. Switch it back on before then to cancel.'}
             </p>
             {asking && (

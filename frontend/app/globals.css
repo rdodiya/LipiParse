@@ -527,6 +527,14 @@ main:focus { outline: none; }
 .scripts .card { padding: 24px; }
 .scripts .word { font-size: clamp(2rem, 4vw, 2.75rem); font-weight: 500; line-height: 1.3; }
 .scripts .cap { color: var(--muted-foreground); font-size: 0.8125rem; margin-top: 6px; }
+/* Where your files live: a four-step strip (upload, stored encrypted, reviewed, deleted). Static; the lock step is filled. */
+.vault { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin-bottom: 32px; }
+.vault li { position: relative; }
+.vault li:not(:last-child)::before { content: ""; position: absolute; top: 22px; left: 56px; right: -8px; border-top: 1.5px dashed var(--border); }
+.vault-ic { position: relative; z-index: 1; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--card); color: var(--primary); border: 1.5px solid var(--primary); }
+.vault .is-lock .vault-ic { background: var(--primary); color: var(--primary-foreground); }
+.vault-t h3 { font-size: 1rem; margin: 12px 0 4px; }
+.vault-t p { color: var(--muted-foreground); font-size: 0.875rem; max-width: 24ch; }
 .facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
 .facts .card { padding: 20px; }
 .facts .big { font-size: 1.5rem; font-weight: 600; letter-spacing: -0.02em; margin-bottom: 4px; }
@@ -744,6 +752,11 @@ mark { background: var(--highlight); color: inherit; font-weight: 600; text-deco
   .shell-main { padding: 24px 20px 80px; }
   .hero { grid-template-columns: minmax(0, 1fr); gap: 40px; padding-top: 40px; }
   .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .vault { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .vault li { display: grid; grid-template-columns: 44px minmax(0, 1fr); column-gap: 16px; padding-bottom: 24px; }
+  .vault li:not(:last-child)::before { top: 48px; bottom: 4px; left: 21px; right: auto; border-top: 0; border-left: 1.5px dashed var(--border); }
+  .vault-t h3 { margin-top: 10px; }
+  .vault-t p { max-width: none; }
   .flow { gap: 56px; }
   .flow-step, .flow-step:nth-child(even) { grid-template-columns: minmax(0, 1fr); row-gap: 24px; }
   .flow-step > .flow-text, .flow-step:nth-child(even) > .flow-text { grid-row: 1; grid-column: 1; justify-self: start; }

@@ -1,15 +1,15 @@
 ---
 title: Privacy
-description: What LipiParse does with your files, in plain words. Files are kept for 30 days. Every stored file is protected with strong encryption.
+description: What LipiParse does with your files, in plain words. Your file and everything read from it are stored encrypted, and files are kept for 30 days.
 ---
+
+## Stored encrypted
+
+Your file, and everything read from it, is stored encrypted on our server: the rows, the text above and below the table, your edits and the search text. The sign-in token for your Google Drive is stored encrypted too.
 
 ## How long files are kept
 
 Files, extracted results and search data are kept for 30 days, then deleted.
-
-## Encryption
-
-Every stored file is protected with strong encryption. Google Drive tokens are encrypted.
 
 ## Turning history off
 
@@ -29,4 +29,4 @@ A password you type for a locked PDF is used to open that file once. It is never
 
 ## Delete a job now
 
-Open [History](/workspace/history/) and delete any job at once. You do not have to wait for the 30 days.
+Open [History](/workspace/history/) and delete any job at once. Its file and data are removed from our server. You do not have to wait for the 30 days. Copies already saved to your own Drive stay there.
