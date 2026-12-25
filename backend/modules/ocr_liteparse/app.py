@@ -56,6 +56,6 @@ def create_app(engine: service.Engine | None = None) -> FastAPI:
         if size.isdigit() and int(size) > service.MAX_BYTES:  # refuse before reading the body into memory
             raise service.ExtractError("file_too_large", f"the file is over {service.MAX_BYTES // (1024 * 1024)} MB", 413)
         data = await request.body()
-        return {"pages": await run_in_threadpool(service.extract, data, lang, engine)}
+        return await run_in_threadpool(service.extract, data, lang, engine)
 
     return app

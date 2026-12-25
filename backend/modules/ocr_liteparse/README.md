@@ -6,6 +6,14 @@ words are more than half its height apart is split there into separate blocks (P
 `Amount (Rs.)   Balance (Rs.)` into one run); each block's text is the run's text verbatim. LiteParse's ligature repair can rewrite a real character
 (`qr9ym` read as `qrtiym`), so a second native-text pass reads the font codes and restores such words.
 
+The response also carries the pictures embedded in the PDF (`images`: `{page, bbox, format, data}` with base64 `data`; bbox as
+for blocks), read in that same second pass. A picture is left out when it covers over half its page (a scan or a background),
+repeats an earlier one (a logo on every page comes back once), or LiteParse skips it as tiny (under about 25 pt a side). At most
+20 pictures and 5 MB of raw bytes are returned, in reading order; the rest are counted in `images_skipped`. `images` and
+`images_skipped` are omitted when empty or 0. Formats are whatever the PDF holds (`png`, `jpg` seen). A failure reading
+pictures never fails the text: the pass is retried without them, and the text output is exactly what it was without pictures.
+All embedded pictures are held in memory before filtering (a PDF of many large scans can use noticeably more than text only).
+
 ## Engine
 
 [LiteParse](https://pypi.org/project/liteparse/) 2.26.0 (Apache-2.0, Rust wheels for Windows and Linux, no system
@@ -13,7 +21,7 @@ packages): the PDF text layer comes from PDFium; pages without one (scans, image
 **Tesseract** (default) or by **OCRia-nano-1.5** with `OCR_BACKEND=ocria-nano` once its model package has been pulled
 (`lit models pull ocria-nano`). OCRia-nano is not the default because of its model licence (PRD 9): it needs LlamaIndex's
 written answer before customers are charged. The engine sits behind the `Engine` protocol in `service.py`
-(`page_count`, `extract`), so another engine is a new class, not a new module. Benchmark and engine notes: `context.md`.
+(`page_count`, `extract` returning `{"pages", "images"}`), so another engine is a new class, not a new module. Benchmark and engine notes: `context.md`.
 
 ## Config (environment)
 
