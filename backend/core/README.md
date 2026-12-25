@@ -146,6 +146,15 @@ the other files and exits 1. Re-running is safe. An S3 adapter implements the sa
 `Store(db, files, storage=...)`; it is not built yet. (Google Drive is not a storage adapter: it is a copy saved into
 the user's own Drive, below.)
 
+## Encrypted database
+
+`core.db` and its WAL are SQLCipher files. The key is derived from `FILE_KEY` (HMAC-SHA256 of each raw key, used as a
+raw 256-bit key): the first listed key encrypts, any listed key opens, and neither `FILE_KEY` nor the derived key is ever
+logged or quoted in an error. Two refusals, both a `DatabaseKeyError` (a `ValueError`) raised before anything is created or
+written, so the app and the worker stop with a message and the data folder is unchanged: an **unencrypted** `core.db` is not
+converted ("is not encrypted"), and a `FILE_KEY` that opens nothing ("wrong or replaced key, or the file is damaged"). On a
+development machine, reset once: delete the data folder and start again.
+
 ## Google Drive
 
 PRD 10.1 and Task 12, option A: the server saves the original and the latest result (xlsx) into a `LipiParse/` folder

@@ -162,10 +162,33 @@ class DriveToken(NamedTuple):
     needs_reconnect: bool
 
 
+class DatabaseKeyError(ValueError):
+    """core.db is unencrypted, or no `FILE_KEY` key opens it. The message names the path and `FILE_KEY`, never a key."""
+
+
+def open_key(db_path: str, keys: list[str]) -> str:
+    """The first of `keys` that opens `db_path`. A missing or empty file returns `keys[0]` and creates nothing."""
+    path = Path(db_path)
+    if not path.is_file() or path.stat().st_size == 0:
+        return keys[0]
+    with path.open("rb") as f:
+        if f.read(16) == b"SQLite format 3\x00":
+            raise DatabaseKeyError(f"{db_path} is not encrypted. This release keeps core.db encrypted with FILE_KEY and does not "
+                                   "convert an unencrypted one: on a development machine, delete the data folder and start again")
+    for key in keys:
+        try:
+            with closing(connect(db_path, key)) as db:
+                db.execute("SELECT count(*) FROM sqlite_master").fetchone()
+            return key
+        except sqlcipher3.DatabaseError:
+            continue
+    raise DatabaseKeyError(f"FILE_KEY does not open {db_path}: wrong or replaced key, or the file is damaged")
+
+
 class Store:
     def __init__(self, db_path: str, files_dir: str, storage: Storage | None = None, file_key: str = ""):
         self.db_path, self.files_dir = db_path, Path(files_dir)
-        self._db_key = db_keys(file_key)[0]
+        self._db_key = open_key(db_path, db_keys(file_key))  # before anything is created: a refusal changes nothing
         Path(db_path).parent.mkdir(parents=True, exist_ok=True)
         self.storage = storage or LocalStorage(files_dir, file_key)
         with self._db() as db:
