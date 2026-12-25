@@ -3,6 +3,7 @@
 Order of checks: tenant (404), format (422), job state (409), policy (`export` action; its limits `max_rows` and
 `watermark` become render options), then the module (down, slow or refused: 503 module_unavailable, retryable).
 """
+import base64
 import logging
 import re
 from urllib.parse import quote
@@ -45,7 +46,8 @@ def export_job(request: Request, job_id: str, format: str = "", who: Caller = De
         raise ApiError(404, "not_found", "The job has no result.")
 
     decision = authorize(request, who, "export")
-    content = render(request.app.state.registry, result, format, render_options(decision))
+    images = store.get_images(who.client_id, job_id) if format == "xlsx" else []  # owner checked above
+    content = render(request.app.state.registry, result, format, render_options(decision), images)
     # The export has succeeded; saving to Drive is queued after it (core/drive_worker.py) and can never undo it.
     if request.app.state.config.drive_enabled and job.user_id == who.user_id:
         try:
@@ -60,8 +62,9 @@ def render_options(decision: Decision) -> dict:
     return {k: decision.limits[k] for k in OPTIONS if decision.limits.get(k) is not None}
 
 
-def render(registry: Registry, result: JobResult, fmt: str, options: dict) -> bytes:
-    """The file from the export module, or ApiError (503 module_unavailable, the module's own refusal, 502)."""
+def render(registry: Registry, result: JobResult, fmt: str, options: dict, images: list[dict] = ()) -> bytes:
+    """The file from the export module, or ApiError (503 module_unavailable, the module's own refusal, 502).
+    Only xlsx carries the document's details and pictures (`images`: `Store.get_images`); csv and md stay table only."""
     unavailable = ApiError(503, "module_unavailable", "The export service is not available. Try again shortly.", retryable=True)
     try:
         url = registry.url("export")
@@ -69,8 +72,11 @@ def render(registry: Registry, result: JobResult, fmt: str, options: dict) -> by
         raise unavailable
     if url is None:
         raise unavailable
+    body = {"columns": result.columns, "rows": result.rows, "format": fmt, "options": options}
+    if fmt == "xlsx":  # the pictures go as base64: at most 20 and 5 MB raw (~6.7 MB sent); the module sets no body limit
+        body |= {"details": result.details, "images": [{"data": base64.b64encode(i["data"]).decode()} for i in images]}
     try:
-        r = httpx.post(f"{url}/render", timeout=60, json={"columns": result.columns, "rows": result.rows, "format": fmt, "options": options})
+        r = httpx.post(f"{url}/render", timeout=60, json=body)
     except httpx.HTTPError:
         raise unavailable
     if r.status_code >= 500:

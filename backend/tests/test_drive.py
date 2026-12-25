@@ -1,6 +1,7 @@
 """Google Drive (Task B12): encrypted refresh tokens, OAuth state, background upload with retries, disconnect.
 Google is never called: `app.state.drive_client` is a fake."""
 import contextlib
+import io
 import logging
 from datetime import timedelta
 from pathlib import Path
@@ -9,6 +10,8 @@ from urllib.parse import parse_qs, urlparse
 import pytest
 from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
+from openpyxl import load_workbook
+from PIL import Image
 
 from contracts.stubs import serve_in_thread
 from tests.dbdump import db_text
@@ -80,9 +83,9 @@ def system(tmp_path, **overrides):
             yield client, client.app.state.store, fake
 
 
-def done_job(store, tenant="tenant-a", user="a@local", name="statement.pdf"):
+def done_job(store, tenant="tenant-a", user="a@local", name="statement.pdf", details=(), images=None):
     job = store.create_job(tenant, user, name, b"%PDF-1.4 original")
-    store.save_result(tenant, job.id, JobResult(COLUMNS, ROWS, []))
+    store.save_result(tenant, job.id, JobResult(COLUMNS, ROWS, [], details=list(details), images=images))
     store.finish_job(job.id, "done")
     return job
 
@@ -432,3 +435,18 @@ def test_unreadable_original_fails_the_drive_save(tmp_path, caplog):
             assert run_drive(client) is True  # returns without raising (claimed one job)
         assert drive_status(client, job) == "failed" and fake.uploads == []
         assert "original unreadable" in caplog.text and "crashed" not in caplog.text
+
+
+def test_drive_xlsx_has_details_and_the_image(tmp_path):
+    buf = io.BytesIO()
+    Image.new("RGB", (40, 20), "red").save(buf, "PNG")
+    with system(tmp_path) as (client, store, fake):
+        connect(client)
+        job = done_job(store, details=[{"label": "Account Name", "value": "Mr. A B Example", "place": "before"}],
+                       images=[{"page": 1, "format": "png", "data": buf.getvalue()}])
+        store.queue_drive_upload("tenant-a", job.id)
+        assert run_drive(client) is True and drive_status(client, job) == "done"
+        xlsx = next(data for name, data, _ in fake.uploads if name.endswith(".xlsx"))
+        ws = load_workbook(io.BytesIO(xlsx)).active
+        cells = [c.value for r in ws.iter_rows() for c in r]
+        assert "Mr. A B Example" in cells and len(ws._images) == 1
