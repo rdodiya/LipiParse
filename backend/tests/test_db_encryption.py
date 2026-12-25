@@ -9,11 +9,12 @@ from pathlib import Path
 import pytest
 
 from core.app import create_app
-from core import store as store_module
+from core import rekey_db, store as store_module
 from core.config import Config
 from core.results import JobResult
 from core.search import fts_query
-from core.store import DatabaseKeyError, Store, connect, db_keys
+from core.rekey_db import rekey
+from core.store import DatabaseKeyError, Store, connect, db_keys, open_key
 from tests.keys import FILE_KEY, OTHER_KEY
 
 NEEDLES = ("SECRET-NAME.pdf", "SECRET-PARTY", "SECRET-CELL")
@@ -121,3 +122,28 @@ def test_a_locked_database_is_not_reported_as_a_wrong_key(tmp_path, monkeypatch)
             Store(path, str(tmp_path / "files"), file_key=FILE_KEY)
     assert not isinstance(e.value, DatabaseKeyError) and "wrong or replaced key" not in str(e.value)
     assert "locked" in str(e.value)
+
+
+def test_rekey_moves_the_database_to_the_first_key(tmp_path):
+    db, files = str(tmp_path / "core.db"), str(tmp_path / "files")
+    job = Store(db, files, file_key=OTHER_KEY).create_job("t", "u", "a.pdf", b"x")
+    assert rekey(db, f"{FILE_KEY},{OTHER_KEY}") is True
+    assert rekey(db, f"{FILE_KEY},{OTHER_KEY}") is False  # already done
+    assert Store(db, files, file_key=f"{FILE_KEY},{OTHER_KEY}").get_job("t", job.id)
+    assert open_key(db, db_keys(FILE_KEY)) == db_keys(FILE_KEY)[0]
+    with pytest.raises(DatabaseKeyError):
+        open_key(db, db_keys(OTHER_KEY))
+
+
+def test_rekey_without_a_database_creates_nothing(tmp_path):
+    assert rekey(str(tmp_path / "core.db"), FILE_KEY) is False and list(tmp_path.iterdir()) == []
+
+
+def test_rekey_cli_never_prints_a_key(tmp_path, monkeypatch, capsys):
+    Store(str(tmp_path / "core.db"), str(tmp_path / "files"), file_key=OTHER_KEY)
+    monkeypatch.setenv("DATA_DIR", str(tmp_path)); monkeypatch.setenv("FILE_KEY", f"{FILE_KEY},{OTHER_KEY}")
+    monkeypatch.setenv("CORE_ENV", str(tmp_path / "none.env"))
+    rekey_db.main()
+    out = capsys.readouterr()
+    assert "re-keyed" in out.out
+    assert not any(k in out.out + out.err for k in (FILE_KEY, OTHER_KEY, *db_keys(f"{FILE_KEY},{OTHER_KEY}")))
