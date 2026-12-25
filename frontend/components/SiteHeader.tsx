@@ -75,7 +75,7 @@ export default function SiteHeader() {
             ) : (
               <Link className="btn btn-ghost hide-sm" href="/login/">Sign in</Link>
             )}
-            <Link className="btn btn-primary" href="/workspace/"><Icon name="upload" />Upload a file</Link>
+            {!user && <Link className="btn btn-primary" href="/workspace/"><Icon name="upload" />Upload a file</Link>}
           </>
         )}
       </div>
@@ -98,7 +98,7 @@ export default function SiteHeader() {
               <SlideNav className="side-nav" aria-label="Menu" watch={path}>
                 {publicLinks}
                 {!user && <Link href="/login/" onClick={close}>Sign in</Link>}
-                <Link className="btn btn-primary" href="/workspace/" onClick={close}><Icon name="upload" />Upload a file</Link>
+                {!user && <Link className="btn btn-primary" href="/workspace/" onClick={close}><Icon name="upload" />Upload a file</Link>}
               </SlideNav>
             )}
             {user && (
