@@ -16,7 +16,10 @@ function DocDetails({ title, items }: { title: string; items: Detail[] }) {
       <summary>{title}</summary>
       <dl tabIndex={0} aria-label={title}>
         {items.map((d, i) => (
-          <div key={i}><dt>{d.label}</dt><dd>{d.value}</dd></div>
+          // a line without a label/value pair (the backend puts it in label) spans both columns
+          <div key={i}>
+            {d.label && d.value ? <><dt>{d.label}</dt><dd>{d.value}</dd></> : <dd className="wide">{d.label || d.value}</dd>}
+          </div>
         ))}
       </dl>
     </details>

@@ -205,12 +205,17 @@ describe('ResultEditor', () => {
       ...result(1),
       details: [
         { label: 'Account Name', value: 'Mr. A B Example', place: 'before' },
-        { label: '', value: '<b>Closing note</b>', place: 'after' },
+        { label: '<b>Closing note</b>', value: '', place: 'after' },
       ],
     });
     render(<Page jobId="7" />);
     const after = (await screen.findByText('Text after the table')).closest('details')!;
-    expect(within(after).getByText('<b>Closing note</b>')).toBeTruthy();
+    const note = within(after).getByText('<b>Closing note</b>');
+    // a line with no label/value pair spans both columns, in normal text colour (no muted label)
+    expect(note.tagName).toBe('DD');
+    expect(note.classList.contains('wide')).toBe(true);
+    expect(after.querySelector('dt')).toBeNull();
+    expect(readFileSync(resolve(__dirname, '../app/globals.css'), 'utf8')).toMatch(/\.doc-details dd\.wide \{[^}]*grid-column: 1 \/ -1/);
     expect(after.querySelector('b')).toBeNull();
     expect(within(after).queryByText('Account Name')).toBeNull();
     expect(screen.getAllByRole('group')).toHaveLength(2);
@@ -241,7 +246,7 @@ describe('ResultEditor', () => {
   });
 
   it('keeps the details after saving a revision', async () => {
-    const details = [{ label: 'Account Name', value: 'Mr. A B Example', place: 'before' as const }, { label: '', value: 'Closing note', place: 'after' as const }];
+    const details = [{ label: 'Account Name', value: 'Mr. A B Example', place: 'before' as const }, { label: 'Closing note', value: '', place: 'after' as const }];
     fake.api.get.mockResolvedValue({ ...result(1), details });
     fake.api.patch.mockResolvedValue({ ...result(2), details });
     render(<Page jobId="7" />);

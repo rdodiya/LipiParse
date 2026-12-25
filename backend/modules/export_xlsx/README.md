@@ -67,7 +67,7 @@ So `=1+1` becomes `'=1+1`, `-cmd|' /C calc'!A0` becomes `'-cmd|...`, but `-980.5
 dates and ordinary text are left alone. The quote is part of the cell text (the escape OWASP prescribes); in xlsx every
 string cell is also stored as a string, never as a formula. `md` output is not a spreadsheet and is not guarded.
 
-xlsx also drops characters XML cannot hold (control characters `\x00` to `\x08`, `\x0b`, `\x0c`, `\x0e` to `\x1f`).
+xlsx also drops characters XML cannot hold (control characters `\x00` to `\x08`, `\x0b`, `\x0c`, `\x0e` to `\x1f`, and `\ufffe`, `\uffff`).
 A carriage return inside an xlsx cell is read back as a line feed (XML normalises it).
 
 ## Errors (all `retryable: false`, 422)

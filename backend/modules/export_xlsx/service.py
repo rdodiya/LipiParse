@@ -41,6 +41,7 @@ MANIFEST_PATH = Path(__file__).with_name("manifest.yaml")
 # Resource ceilings for a 1 GB VM (50 dense pages are about 5,000 rows; xlsx is streamed, so memory stays flat).
 MAX_ROWS = 50_000
 MAX_COLUMNS = 100
+NONCHARS_RE = re.compile("[\ufffe\uffff]")  # openpyxl's ILLEGAL_CHARACTERS_RE misses these two, which XML forbids
 MAX_CELL = 32_767  # Excel's limit for one cell
 MAX_WIDTH = 60  # widest xlsx column, in characters
 MAX_IMAGES = 20  # pictures per workbook, and in total at most MAX_IMAGE_BYTES (the core's own caps)
@@ -142,7 +143,7 @@ def fit_picture(data: bytes) -> XlImage | None:
 
 
 def to_xlsx(headers, table, watermark, details=(), images=()) -> bytes:
-    clean = lambda v: ILLEGAL_CHARACTERS_RE.sub("", v) if isinstance(v, str) else v  # noqa: E731
+    clean = lambda v: NONCHARS_RE.sub("", ILLEGAL_CHARACTERS_RE.sub("", v)) if isinstance(v, str) else v  # noqa: E731
     if len(images) > MAX_IMAGES or sum(len(b) for b in images) > MAX_IMAGE_BYTES:
         raise RenderError("too_many_images", f"more than {MAX_IMAGES} pictures or {MAX_IMAGE_BYTES // 1024 // 1024} MB of them")
     if len(details) > MAX_ROWS:

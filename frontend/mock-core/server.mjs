@@ -47,7 +47,7 @@ const DETAILS = [
   { label: 'Account Name', value: 'Mr. A B Example', place: 'before' },
   { label: 'Address', value: '12 Some Road', place: 'before' },
   { label: 'IFSC', value: 'ABCD0000000', place: 'before' },
-  { label: '', value: 'This is a computer generated statement.', place: 'after' },
+  { label: 'This is a computer generated statement.', value: '', place: 'after' },
 ];
 const sampleRows = () =>
   SAMPLE.map(([date, narration, dr, cr, balance]) => ({ date, narration, debit: dr || null, credit: cr || null, balance }));

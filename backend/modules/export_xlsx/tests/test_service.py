@@ -109,6 +109,13 @@ def test_illegal_xml_control_characters_do_not_break_xlsx():
     assert sheet(render("xlsx", [{"date": "a\x00b\x07c", "narration": "n", "amount": "1"}])[0])["A2"].value == "abc"
 
 
+def test_noncharacters_fffe_ffff_do_not_make_an_invalid_workbook():
+    row = {"date": "a\ufffeb\uffffc", "narration": "n", "amount": "1"}
+    data = render("xlsx", [row], details=[{"label": "L\uffff", "value": "\ufffeV", "place": "before"}])[0]
+    cells = [c.value for r in sheet(data).iter_rows() for c in r]
+    assert "abc" in cells and "L" in cells and "V" in cells
+
+
 def test_watermark_xlsx_note_row_csv_last_row_md_footer():
     mark = "Trial: first rows only"
     ws = sheet(render("xlsx", watermark=mark)[0])
