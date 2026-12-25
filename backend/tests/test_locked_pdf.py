@@ -6,7 +6,7 @@ the worker reads a derived decrypted copy; nothing is stored or counted when the
 import contextlib
 import io
 import logging
-import sqlite3
+from contextlib import closing
 from datetime import timedelta
 from pathlib import Path
 
@@ -173,7 +173,7 @@ def test_password_not_in_db_or_logs(tmp_path, caplog):
         client.get(f"/jobs/{job['id']}/result", headers=A)
         client.delete(f"/jobs/{job['id']}", headers=A)
         upload(client, locked, password=PASSWORD)  # one more job so the database and the storage hold a live unlocked job
-        with sqlite3.connect(store.db_path) as db:
+        with store._db() as db:
             db.execute("PRAGMA wal_checkpoint(FULL)")
     needle = PASSWORD.encode()
     assert PASSWORD not in caplog.text and PASSWORD + "x" not in caplog.text
@@ -282,9 +282,9 @@ def test_worker_fails_a_locked_job_whose_derived_copy_is_missing(tmp_path):
 
 
 def test_a_database_from_before_b10_is_migrated(tmp_path):
-    from core.store import Store
+    from core.store import Store, connect, db_keys
     db_path = tmp_path / "old.db"
-    with sqlite3.connect(db_path) as db:  # the B9 jobs table: no `locked` column, one existing job
+    with closing(connect(str(db_path), db_keys(FILE_KEY)[0])) as db:  # the B9 jobs table: no `locked` column, one existing job
         db.execute("CREATE TABLE jobs (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, client_id TEXT NOT NULL, "
                    "user_id TEXT NOT NULL, name TEXT NOT NULL, party_id TEXT, content_type TEXT, status TEXT NOT NULL DEFAULT 'queued', "
                    "error_code TEXT, error_message TEXT, created_at TEXT NOT NULL, max_pages INTEGER)")

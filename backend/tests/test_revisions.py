@@ -4,7 +4,6 @@ import asyncio
 import contextlib
 import csv
 import io
-import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 
 import httpx
@@ -62,12 +61,12 @@ def patch(client, job, base, rows, headers=A):
 
 
 def revisions(store, job) -> list[int]:
-    with sqlite3.connect(store.db_path) as db:
+    with store._db() as db:
         return [r[0] for r in db.execute("SELECT revision FROM results WHERE job_id = ? ORDER BY revision", (job.id,))]
 
 
 def search_texts(store, job) -> set[str]:
-    with sqlite3.connect(store.db_path) as db:
+    with store._db() as db:
         return {r[0] for r in db.execute("SELECT text FROM search_index WHERE job_id = ?", (job.id,))}
 
 
@@ -358,7 +357,7 @@ def test_save_result_of_a_deleted_job_saves_nothing(tmp_path):
         store.delete_job("tenant-a", job.id)
         with pytest.raises(LookupError):
             store.save_result("tenant-a", job.id, JobResult(COLUMNS, EDITED, [], revision=2), search_rows=[(0, "ghost")])
-        with sqlite3.connect(store.db_path) as db:
+        with store._db() as db:
             assert db.execute("SELECT count(*) FROM results WHERE job_id = ?", (job.id,)).fetchone()[0] == 0
             assert db.execute("SELECT count(*) FROM search_index WHERE job_id = ?", (job.id,)).fetchone()[0] == 0
 

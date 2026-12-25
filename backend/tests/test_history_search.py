@@ -1,5 +1,5 @@
 """Task B8: storage adapter, history setting with the 7-day grace, settings routes, full-text search."""
-import sqlite3
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -12,7 +12,7 @@ from core.results import JobResult
 from core.retention import run_retention
 from core.search import fts_query, reindex
 from core.storage import LocalStorage
-from core.store import Store
+from core.store import Store, connect, db_keys
 
 NOW = datetime(2026, 12, 19, 2, 0, tzinfo=timezone.utc)
 ORIGIN = "http://localhost:3000"
@@ -46,13 +46,13 @@ def done_job(store, tenant, user, cells, name="SECRET-NAME.pdf", age=timedelta(0
     store.save_result(tenant, job.id, JobResult([{"field": "narration", "header": "Narration"}],
                                                 [{"narration": c} for c in cells], []))
     reindex(store, tenant, job.id)
-    with sqlite3.connect(store.db_path) as db:
+    with store._db() as db:
         db.execute("UPDATE jobs SET created_at = ?, status = ? WHERE id = ?", ((NOW - age).isoformat(), status, job.id))
     return job
 
 
 def search_rows(store, job_id):
-    with sqlite3.connect(store.db_path) as db:
+    with store._db() as db:
         return db.execute("SELECT count(*) FROM search_index WHERE job_id = ?", (job_id,)).fetchone()[0]
 
 
@@ -68,8 +68,7 @@ def kept(store, tenant, job) -> bool:
 
 
 def audit_rows(store):
-    with sqlite3.connect(store.db_path) as db:
-        db.row_factory = sqlite3.Row
+    with store._db() as db:
         return [dict(r) for r in db.execute("SELECT * FROM audit ORDER BY seq")]
 
 
@@ -133,7 +132,7 @@ def test_existing_database_and_files_are_migrated(tmp_path):
     """A B7 database (no settings or search tables) and a raw (pre-encryption) file keep working; the file is not served
     (Task 2 converts it) but retention still deletes it."""
     db_path, files = tmp_path / "core.db", tmp_path / "files"
-    with sqlite3.connect(db_path) as db:
+    with closing(connect(str(db_path), db_keys(FILE_KEY)[0])) as db:
         db.executescript("""
             CREATE TABLE jobs (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, client_id TEXT NOT NULL,
               user_id TEXT NOT NULL, name TEXT NOT NULL, party_id TEXT, content_type TEXT, status TEXT NOT NULL DEFAULT

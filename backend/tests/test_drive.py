@@ -2,7 +2,6 @@
 Google is never called: `app.state.drive_client` is a fake."""
 import contextlib
 import logging
-import sqlite3
 from datetime import timedelta
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -134,13 +133,14 @@ def test_disconnect_deletes_token(tmp_path):
     with system(tmp_path) as (client, store, fake):
         connect(client)
         cipher = store.get_drive_token("tenant-a", "a@local").ciphertext
-        assert cipher in db_bytes(tmp_path)
+        with store._db() as db:  # core.db is encrypted now, so the old "cipher is in the file bytes" control is read through the key
+            assert db.execute("SELECT COUNT(*) FROM drive_tokens").fetchone()[0] == 1
         fake.revoke_fails = True  # best effort: Google refusing does not stop the disconnect
         r = client.delete("/me/drive", headers=A)
         assert r.status_code == 200 and r.json()["drive_connected"] is False
         assert fake.revoked == [REFRESH]
         assert store.get_drive_token("tenant-a", "a@local") is None
-        with sqlite3.connect(tmp_path / "data" / "core.db") as db:
+        with store._db() as db:
             assert db.execute("SELECT COUNT(*) FROM drive_tokens").fetchone()[0] == 0
         assert cipher not in db_bytes(tmp_path)  # secure_delete + WAL truncate: not in core.db or core.db-wal
         assert client.get("/me/settings", headers=A).json()["drive_connected"] is False
@@ -169,8 +169,8 @@ def test_token_not_in_logs(tmp_path, caplog):
         fake.revoke_fails = True
         seen.append(client.delete("/me/drive", headers=A).text)
         seen += [client.get("/me/settings", headers=A).text, client.get("/jobs", headers=A).text]
-        with sqlite3.connect(tmp_path / "data" / "core.db") as db:
-            seen.append(repr(db.execute("SELECT * FROM audit").fetchall()))
+        with store._db() as db:
+            seen.append(repr([tuple(r) for r in db.execute("SELECT * FROM audit")]))
     text = caplog.text + repr(seen)
     for secret in (*secrets, q["code_challenge"]):
         assert secret not in text
@@ -386,8 +386,8 @@ def test_disconnect_can_delete_the_users_server_copies(tmp_path):
         assert r.status_code == 200 and r.json() == {"drive_connected": False, "deleted_jobs": 2}
         assert all(store.get_job("tenant-a", j.id) is None for j in mine)
         assert store.get_job("tenant-a", colleague.id) and store.get_job("tenant-b", other_tenant.id)
-        with sqlite3.connect(tmp_path / "data" / "core.db") as db:
-            rows = db.execute("SELECT client_id, job_id, event, reason FROM audit ORDER BY seq").fetchall()
+        with store._db() as db:
+            rows = [tuple(r) for r in db.execute("SELECT client_id, job_id, event, reason FROM audit ORDER BY seq")]
         assert sorted(rows) == sorted(("tenant-a", j.id, "user_delete", "drive_disconnect") for j in mine)
 
 

@@ -3,9 +3,9 @@
 
 The one deliberate exception is `claim_next_job`: the worker serves all tenants, round-robin.
 """
+import hmac
 import json
 import re
-import sqlite3
 import uuid
 from contextlib import closing, contextmanager
 from dataclasses import dataclass, replace
@@ -13,8 +13,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import NamedTuple
 
+import sqlcipher3
+
 from .results import JobResult
-from .storage import LocalStorage, Storage
+from .storage import LocalStorage, Storage, raw_keys
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS jobs (
@@ -98,9 +100,33 @@ CREATE VIRTUAL TABLE IF NOT EXISTS search_index USING fts5(
 # their word. ponytail: client_id/user_id/job_id are UNINDEXED, so the tenant filter and the per-job delete scan the
 # matched (or all) FTS rows; fine to a few hundred thousand rows, then add an external-content table keyed by job.
 
+DB_KEY = re.compile(r"^[0-9a-f]{64}$")
 SAFE_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 # A job and whether its latest result revision is an edit (revision 2 or later exists; revision 1 is the OCR output).
 JOB_COLUMNS = "jobs.*, EXISTS (SELECT 1 FROM results r WHERE r.job_id = jobs.id AND r.revision > 1) AS edited_by_user"
+
+
+def db_keys(file_key: str) -> list[str]:
+    """The database key for each `FILE_KEY` key, in order: 64 hex characters derived from the raw key, so the file key
+    itself never opens `core.db`. ValueError when `file_key` is empty or malformed."""
+    return [hmac.new(raw, b"lipiparse core.db", "sha256").hexdigest() for raw in raw_keys(file_key)]
+
+
+def connect(db_path: str, key: str) -> sqlcipher3.Connection:
+    """An open SQLCipher connection to `db_path` under the 64-hex raw `key`. The caller closes it."""
+    if not DB_KEY.match(key):
+        raise ValueError("the database key must be 64 lowercase hex characters")
+    db = sqlcipher3.connect(db_path, timeout=10, isolation_level=None)
+    try:
+        db.execute("PRAGMA cipher_log_level = NONE")  # a wrong key would log to stderr
+        db.execute(f"PRAGMA key = \"x'{key}'\"")  # PRAGMA cannot bind parameters; `key` is validated above
+        db.execute("PRAGMA temp_store = MEMORY")  # sort and index temp data never reaches disk
+        db.execute("PRAGMA secure_delete = ON")  # deleted or replaced rows (Drive tokens, results) are zeroed
+    except BaseException:
+        db.close()
+        raise
+    db.row_factory = sqlcipher3.Row
+    return db
 
 
 @dataclass
@@ -127,7 +153,7 @@ class Job:
         self.locked = bool(self.locked)
 
     @classmethod
-    def of(cls, row: sqlite3.Row) -> "Job":
+    def of(cls, row: sqlcipher3.Row) -> "Job":
         return cls(**{k: row[k] for k in cls.__dataclass_fields__ if k in row.keys()})
 
 
@@ -139,6 +165,7 @@ class DriveToken(NamedTuple):
 class Store:
     def __init__(self, db_path: str, files_dir: str, storage: Storage | None = None, file_key: str = ""):
         self.db_path, self.files_dir = db_path, Path(files_dir)
+        self._db_key = db_keys(file_key)[0]
         Path(db_path).parent.mkdir(parents=True, exist_ok=True)
         self.storage = storage or LocalStorage(files_dir, file_key)
         with self._db() as db:
@@ -159,7 +186,7 @@ class Store:
                     db.execute(f"ALTER TABLE {table} ADD COLUMN user_id TEXT")
             try:  # FTS5 drops a deleted row's tokens at once, not at the next segment merge (stored in the table's config)
                 db.execute("INSERT INTO search_index (search_index, rank) VALUES ('secure-delete', 1)")
-            except sqlite3.OperationalError:  # an SQLite without the option: deleted words linger until FTS5 merges
+            except sqlcipher3.OperationalError:  # an SQLite without the option: deleted words linger until FTS5 merges
                 pass
             db.execute("DROP INDEX IF EXISTS templates_unique_name")  # before user_id: one name per tenant and party
             db.execute("CREATE UNIQUE INDEX IF NOT EXISTS templates_unique_name_v2 ON templates "
@@ -168,9 +195,7 @@ class Store:
     @contextmanager
     def _db(self):
         # One connection per call: safe across FastAPI's threadpool and the separate worker process.
-        with closing(sqlite3.connect(self.db_path, timeout=10, isolation_level=None)) as db:
-            db.row_factory = sqlite3.Row
-            db.execute("PRAGMA secure_delete = ON")  # deleted or replaced rows (Drive tokens, results) are zeroed
+        with closing(connect(self.db_path, self._db_key)) as db:
             yield db
 
     @contextmanager
@@ -302,7 +327,7 @@ class Store:
     # ---- templates (core/templates.py holds the rules; `mapping` arrives already validated) ----
 
     @staticmethod
-    def _template(row: sqlite3.Row) -> dict:
+    def _template(row: sqlcipher3.Row) -> dict:
         return {"id": row["id"], "name": row["name"], "party_id": row["party_id"], "mapping": json.loads(row["mapping"])}
 
     def add_template(self, client_id: str, party_id: str | None, name: str, mapping: dict, owner: str | None = None) -> dict | None:
@@ -314,7 +339,7 @@ class Store:
                            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                            (template_id, client_id, owner, party_id, name, name.casefold(),
                             json.dumps(mapping, ensure_ascii=False), datetime.now(timezone.utc).isoformat()))
-        except sqlite3.IntegrityError:  # templates_unique_name_v2
+        except sqlcipher3.IntegrityError:  # templates_unique_name_v2
             return None
         return {"id": template_id, "name": name, "party_id": party_id, "mapping": mapping}
 
@@ -403,7 +428,7 @@ class Store:
             db.execute("INSERT INTO drive_oauth_states (state, client_id, user_id, verifier, expires_at) VALUES (?, ?, ?, ?, ?)",
                        (state, client_id, user_id, verifier, expires_at))
 
-    def take_drive_state(self, state: str, client_id: str, user_id: str) -> sqlite3.Row | None:
+    def take_drive_state(self, state: str, client_id: str, user_id: str) -> sqlcipher3.Row | None:
         """Use up the caller's own OAuth state: (verifier, expires_at), or None (unknown, used, another user's)."""
         with self._db() as db:
             return db.execute("DELETE FROM drive_oauth_states WHERE state = ? AND client_id = ? AND user_id = ? "
@@ -522,7 +547,7 @@ class Store:
 
     def save_result(self, client_id: str, job_id: str, result: JobResult,
                     search_rows: list[tuple[int | None, str]] | None = None) -> None:
-        """Insert one revision. A revision that exists is never overwritten (sqlite3.IntegrityError): the primary key
+        """Insert one revision. A revision that exists is never overwritten (sqlcipher3.IntegrityError): the primary key
         is what lets exactly one of two saves on the same base win. With `search_rows` the job's search rows are
         replaced in the same transaction, so an edit is never saved without its index, nor indexed without being saved.
         LookupError when the job is not this tenant's (or was deleted meanwhile): nothing is written."""

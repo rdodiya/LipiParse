@@ -41,7 +41,8 @@ class RetentionReport:
 def run_retention(now: datetime | None = None, *, store: Store | None = None, config: Config | None = None) -> RetentionReport:
     now = now or datetime.now(timezone.utc)
     config = config or load_config()
-    store = store or Store(str(Path(config.data_dir) / "core.db"), str(Path(config.data_dir) / "files"))
+    store = store or Store(str(Path(config.data_dir) / "core.db"), str(Path(config.data_dir) / "files"),
+                           file_key=config.file_key)
     report = RetentionReport(now.isoformat())
     # A job still `running` past the ceiling has no live worker on it (the worker's own start sweep missed it, e.g. the
     # worker never restarted): fail it, so it ends for the user and the rules below can delete it.
