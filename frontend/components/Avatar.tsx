@@ -16,9 +16,9 @@ export default function Avatar({ user, large }: { user: User; large?: boolean })
 }
 
 /** Photo (or initial) and email, as shown in the header, sidebar and menu. */
-export function Who({ user, className = 'who' }: { user: User; className?: string }) {
+export function Who({ user, className = 'who', title }: { user: User; className?: string; title?: string }) {
   return (
-    <span className={className}>
+    <span className={className} title={title}>
       <Avatar user={user} />
       <span>{user.email}</span>
     </span>

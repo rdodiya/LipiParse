@@ -206,7 +206,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 /* ---------- Field: label, input, select, checkbox ---------- */
 .field { display: grid; gap: 6px; min-width: 0; align-content: start; }
 .field > label, .label { font-size: 0.8125rem; font-weight: 500; }
-.input, .select, .field input:not([type=checkbox]):not([type=radio]), .field select, .field textarea {
+/* Search inputs are left out: `.search input` below styles them and keeps room for the icon (this rule is more specific and would reset the padding). */
+.input, .select, .field input:not([type=checkbox]):not([type=radio]):not([type=search]), .field select, .field textarea {
   min-height: 36px; width: 100%; padding: 0 12px; border: 1px solid var(--input); border-radius: calc(var(--radius) - 2px);
   background: var(--card); color: var(--foreground); box-shadow: var(--shadow-sm);
   transition: border-color var(--t-feedback) var(--ease), box-shadow var(--t-feedback) var(--ease);
@@ -226,7 +227,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .field-error { font-size: 0.8125rem; color: var(--destructive); display: flex; align-items: flex-start; }
 .search { position: relative; display: block; min-width: 0; }
 .search > .i { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: var(--muted-foreground); pointer-events: none; }
-.search input { min-height: 36px; width: 100%; padding: 0 12px 0 34px; border: 1px solid var(--input); border-radius: calc(var(--radius) - 2px); background: var(--card); box-shadow: var(--shadow-sm); }
+.search input { min-height: 36px; width: 100%; padding: 0 12px 0 34px; border: 1px solid var(--input); border-radius: calc(var(--radius) - 2px); background: var(--card); box-shadow: var(--shadow-sm); transition: border-color var(--t-feedback) var(--ease), box-shadow var(--t-feedback) var(--ease); }
 .search input:focus-visible { outline: none; border-color: var(--ring); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 25%, transparent); }
 .check { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; cursor: pointer; transition: scale var(--t-feedback) var(--ease); }
 .check input { width: 16px; height: 16px; margin: 0; accent-color: var(--primary); }
@@ -346,6 +347,21 @@ main:focus { outline: none; }
 .side-foot { margin-top: auto; padding: 12px 10px 4px; border-top: 1px solid var(--border); font-size: 0.8125rem; display: grid; gap: 4px; }
 .sign-out { display: inline-flex; align-items: center; gap: 8px; justify-self: start; padding: 6px 0; border: 0; background: none; color: var(--muted-foreground); font-weight: 500; cursor: pointer; transition: scale var(--t-feedback) var(--ease); }
 .sign-out:hover { color: var(--foreground); }
+/* Collapse toggle: one chevron that turns (transform only, 240ms) to point the way the sidebar will go. */
+.side-top { display: flex; justify-content: flex-end; margin-bottom: 8px; }
+.side-top .i { transition: transform var(--t-guide) var(--ease); }
+.side-top [aria-expanded="true"] .i { transform: rotate(180deg); }
+/* Collapsed: an icon rail. The words stay in the page, visually hidden, so every item keeps its name; the layout changes at once (no width animation). */
+@media (min-width: 1024px) {
+  .shell[data-side="collapsed"] { grid-template-columns: 56px minmax(0, 1fr); }
+  .shell[data-side="collapsed"] .side { padding-inline: 8px; }
+  .shell[data-side="collapsed"] .side :is(.side-text, .who > span:last-child) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .shell[data-side="collapsed"] .side-top { justify-content: center; }
+  .shell[data-side="collapsed"] .side-nav :is(a, .nav-off) { justify-content: center; padding: 0; }
+  .shell[data-side="collapsed"] .side-label { height: 1px; margin: 8px 6px; padding: 0; overflow: hidden; background: var(--border); color: transparent; } /* a hairline where "Tools" and "Account" were */
+  .shell[data-side="collapsed"] .side-foot { padding-inline: 0; }
+  .shell[data-side="collapsed"] .who, .shell[data-side="collapsed"] .sign-out { justify-self: center; justify-content: center; }
+}
 .shell-main { min-width: 0; padding: 32px 32px 96px; }
 /* Motion 7: a new page fades in over 240ms with a 10px rise. Only the page's own elements are new on a route change, so the sidebar and header stay still.
    Inside a job, the split view and the editor are the tabs: switching re-runs the entrance (the name flips between two identical keyframes to restart it). */
@@ -600,7 +616,7 @@ mark { background: var(--highlight); color: inherit; font-weight: 600; text-deco
 .cmp-pick > p { grid-column: 1 / -1; }
 .compare { display: grid; gap: 16px; margin-top: 20px; }
 .compare .table { min-width: 480px; }
-.settings { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; max-width: 1040px; }
+.settings { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; max-width: 1040px; } /* cards in a row stretch to the same height */
 .settings .span-2 { grid-column: 1 / -1; }
 .plans { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; max-width: 1040px; }
 .plans .span-2 { grid-column: span 2; }

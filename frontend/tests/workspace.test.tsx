@@ -72,7 +72,32 @@ describe('workspace shell', () => {
     expect(within(side).getByRole('link', { name: 'Settings' }).getAttribute('href')).toMatch(/\/workspace\/settings\/?$/);
     // no job yet: Current job is not a link
     expect(within(side).queryByRole('link', { name: 'Current job' })).toBeNull();
-    expect(within(side).getByText('Current job').getAttribute('aria-disabled')).toBe('true');
+    expect(within(side).getByText('Current job').closest('[aria-disabled]')!.getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('collapses to icons with names and tooltips, and remembers it', async () => {
+    localStorage.clear();
+    stubCore({ status: 'queued' });
+    const first = open();
+    const toggle = await screen.findByRole('button', { name: 'Sidebar' });
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    const side = screen.getByRole('navigation', { name: 'Workspace' });
+    expect(within(side).getByRole('link', { name: 'Settings' }).getAttribute('title')).toBeNull();
+
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(first.container.querySelector('.shell')!.getAttribute('data-side')).toBe('collapsed');
+    // the words stay in the page (visually hidden by CSS), so the names hold; each item also gets a tooltip
+    expect(within(side).getByRole('link', { name: 'Settings' }).getAttribute('title')).toBe('Settings');
+    expect(screen.getByRole('button', { name: 'Sign out' }).getAttribute('title')).toBe('Sign out');
+    expect(localStorage.getItem('lp-side')).toBe('collapsed');
+
+    first.unmount(); // a reload: the choice is read back
+    open();
+    expect((await screen.findByRole('button', { name: 'Sidebar' })).getAttribute('aria-expanded')).toBe('false');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sidebar' }));
+    expect(localStorage.getItem('lp-side')).toBe('expanded');
   });
 
   it('Current job links to the job opened by deep link', async () => {
