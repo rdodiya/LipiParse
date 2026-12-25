@@ -22,6 +22,12 @@ MAX_BYTES = 20 * 1024 * 1024  # module-side guard; the core enforces limits.maxF
 MAX_PAGES = 50
 TESSERACT_DPI = 150  # render DPI for OCR; OCRia-nano's own default is 250
 OCRIA_DPI = 250
+# An image's page is its pixels at its own dpi (150 when it says none), so 150 reads it at its own size: a screenshot's
+# text is then about 9 px tall, too small for Tesseract. Images are read at 250 dpi (about 1.7x, best on the context.md
+# test images), at most MAX_RENDER_PX on the long side and never below TESSERACT_DPI (a large photo stays as it was).
+IMAGE_DPI = 250
+MAX_RENDER_PX = 4000
+STRAY_SHARE = 0.1  # under this share of Devanagari/Gujarati among an OCRed page's letters, they are misread Latin
 OCR_WORKERS = 1  # LiteParse defaults to 4 concurrent OCR workers; one keeps memory flat
 SPLIT_GAP = 0.5  # of a text run's height: a wider gap between two of its words is a column gap, not a space
 FULL_PAGE = 0.5  # a picture over this share of its page's area is a scan or a background, not a logo
@@ -140,13 +146,24 @@ class LiteParseEngine:
     def page_count(self, data: bytes) -> int:
         return self._parse(data, ocr_enabled=False, target_pages="1").total_pages
 
+    def _dpi(self, data: bytes) -> float:
+        if self.backend == "ocria-nano":
+            return OCRIA_DPI
+        if b"%PDF" in data[:1024]:
+            return TESSERACT_DPI
+        page = self._parse(data, ocr_enabled=False, target_pages="1").pages[0]
+        return max(TESSERACT_DPI, min(IMAGE_DPI, 72 * MAX_RENDER_PX / max(page.width, page.height)))
+
     def extract(self, data: bytes, langs: list[str]) -> dict:
-        ocria = self.backend == "ocria-nano"
-        result = self._parse(
-            data, ocr_enabled=True, ocr_backend=self.backend, tessdata_path=self.tessdata,
-            ocr_language="+".join(LANGUAGES[l] for l in langs), dpi=OCRIA_DPI if ocria else TESSERACT_DPI,
-            emit_word_boxes=True,
-        )
+        ocr = dict(ocr_enabled=True, ocr_backend=self.backend, tessdata_path=self.tessdata, dpi=self._dpi(data), emit_word_boxes=True)
+        result = self._parse(data, ocr_language="+".join(LANGUAGES[l] for l in langs), **ocr)
+        # With hin and guj loaded, Tesseract reads some Latin as them (R as the Gujarati digit 2): a page that is almost all
+        # Latin is read again in English only. ponytail: page-level, so a few real Gujarati words on such a page become
+        # Latin; Tesseract already read them as Latin in the context.md test, so nothing is lost today.
+        read = [
+            self._parse(data, ocr_language="eng", target_pages=str(i), **ocr).pages[0] if stray_script(p.text_items) else p
+            for i, p in enumerate(result.pages, 1)
+        ]
         # A second native-text pass for the font codes only: asking for them changes how lines are cut into runs.
         # It also carries the pictures (extract_images). The main OCR pass must not.
         # ponytail: all embedded pictures (scanned pages too) are held in memory before pick_images filters them; stream
@@ -158,7 +175,7 @@ class LiteParseEngine:
         fixes = [{k: v for t in p.text_items for k, v in misreads(t).items()} for p in coded.pages]
         pages = [
             {"page": i, "width": p.width, "height": p.height, "blocks": [b for t in p.text_items if t.text.strip() for b in blocks(t, f)]}
-            for i, (p, f) in enumerate(zip(result.pages, fixes), 1)
+            for i, (p, f) in enumerate(zip(read, fixes), 1)
         ]
         images = [
             {"page": im.page, "bbox": [im.bbox.x, im.bbox.y, im.bbox.x + im.bbox.width, im.bbox.y + im.bbox.height],
@@ -166,6 +183,15 @@ class LiteParseEngine:
             for im in getattr(coded, "images", None) or []
         ]
         return {"pages": pages, "images": images}
+
+
+def stray_script(items) -> bool:
+    """Some Devanagari/Gujarati among an OCRed page's letters, but under STRAY_SHARE of them (Gujarati and mixed statement
+    pages measure over 0.2, misread Latin pages under 0.03). Native text (no confidence) is not OCR and not counted."""
+    text = "".join(t.text for t in items if t.confidence is not None)
+    indic = sum("\u0900" <= c <= "\u0aff" for c in text)
+    latin = sum(c.isascii() and c.isalpha() for c in text)
+    return 0 < indic < STRAY_SHARE * (indic + latin)
 
 
 LIGATURES = "ffi|ffl|ff|fi|fl|ft|ti|tt"  # what LiteParse may write in place of one character
