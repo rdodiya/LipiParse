@@ -25,7 +25,7 @@ const SAMPLE: [string, string, number, number, number][] = [
 ];
 const rows = () => SAMPLE.map(([date, narration, dr, cr, balance]) => ({ date, narration, debit: dr || null, credit: cr || null, balance }));
 const COLUMNS = ['date', 'narration', 'debit', 'credit', 'balance'].map((f) => ({ field: f, header: f[0].toUpperCase() + f.slice(1) }));
-const result = (revision: number, r = rows()): JobResult => ({ revision, edited_by_user: revision > 1, columns: COLUMNS, rows: r, checks: runChecks(r) });
+const result = (revision: number, r = rows()): JobResult => ({ revision, edited_by_user: revision > 1, columns: COLUMNS, rows: r, checks: runChecks(r, COLUMNS) });
 
 function Page({ jobId }: { jobId: string }) {
   return <ResultEditor editor={useResultEditor(jobId)} />;
@@ -59,12 +59,87 @@ describe('money and checks', () => {
   });
 
   it('runChecks flags row 7 of the sample and clears it when corrected', () => {
-    const bad = runChecks(rows());
+    const bad = runChecks(rows(), COLUMNS);
     expect(bad.filter((c) => !c.ok).map((c) => c.row)).toEqual([6, undefined]);
     expect(bad[0].message).toMatch(/^Row 7: balance does not match\. Read 2,13,630\.00/);
     const fixed = rows();
     fixed[6].balance = 213530;
-    expect(runChecks(fixed).every((c) => c.ok)).toBe(true);
+    expect(runChecks(fixed, COLUMNS).every((c) => c.ok)).toBe(true);
+  });
+});
+
+describe('running balance on extracted text', () => {
+  const cols = (...h: string[]) => h.map((x) => ({ field: x.toLowerCase().replace(/\W+/g, '_'), header: x }));
+  const DCB = cols('Date', 'Debit', 'Credit', 'Balance');
+  const mk = (...r: string[][]) => r.map(([date, debit, credit, balance]) => ({ date, debit, credit, balance }));
+  const flagged = (r: Record<string, string>[], c = DCB) => runChecks(r, c).filter((x) => !x.ok && x.row !== undefined).map((x) => x.row);
+
+  // 1,00,000.00 -> 98,750.00 (debit 1,250) -> 1,47,500.00 (credit 48,750)
+  const good = mk(['a', '-', '1,00,000.00 CR', '1,00,000.00 CR'], ['b', '1,250.00 DR', '-', '98,750.00 CR'], ['c', '', '48,750.00 CR', '1,47,500.00 CR']);
+
+  it('reads lakh grouping, CR/DR suffixes, dashes and blanks without flags', () => {
+    expect(flagged(good)).toEqual([]);
+    expect(runChecks(good, DCB).length).toBe(1);
+  });
+
+  it('flags a real mismatch once, and reads 2,13,530.00 as a number', () => {
+    const bad = mk(['a', '', '', '2,13,530.00'], ['b', '30.00', '', '2,13,500.00'], ['c', '100', '', '2,13,300.00'], ['d', '100', '', '2,13,300.00']);
+    expect(flagged(bad)).toEqual([2]);
+    expect(runChecks(bad, DCB)[0].message).toMatch(/Read 2,13,300\.00.*gives 2,13,400\.00/);
+  });
+
+  it('reads thousands grouping, currency symbols, minus and parentheses', () => {
+    const r = mk(['a', '', '', '$1,000.00'], ['b', '$250.50', '', '$749.50'], ['c', '', '100', '(1,000.00)']);
+    expect(flagged(r)).toEqual([2]); // 749.50 + 100 = 849.50, not -1000
+    const neg = mk(['a', '', '', '1,000.00'], ['b', '1,500.00', '', '-500.00'], ['c', '', '500', '₹ 0.00']);
+    expect(flagged(neg)).toEqual([]);
+  });
+
+  it('a DR balance is negative and a CR balance is positive', () => {
+    const r = mk(['a', '', '', '100.00 CR'], ['b', '300.00', '', '200.00 DR'], ['c', '', '250.00', '50.00 CR']);
+    expect(flagged(r)).toEqual([]);
+  });
+
+  it('flags nothing it cannot read with certainty, nor the next row', () => {
+    const r = mk(['a', '', '', '1,000.00'], ['b', 'abc', '', '999.00'], ['c', '', '', '5.00'], ['d', '1.00', '', '4.00']);
+    expect(flagged(r)).toEqual([]); // row 2 unreadable, row 3 (depends on it) skipped, row 4 checked against row 3
+    const blank = mk(['a', '', '', '1,000.00'], ['b', '1.00', '', ''], ['c', '1.00', '', '800.00'], ['d', '1.00', '', '799.00']);
+    expect(flagged(blank)).toEqual([]);
+  });
+
+  it('shows nothing when a comma is used as decimal', () => {
+    const r = mk(['a', '', '', '1.000,50'], ['b', '10,50', '', '990,00'], ['c', '', '', '5,00']);
+    expect(runChecks(r, DCB)).toEqual([]);
+  });
+
+  it('shows nothing when the columns are not unambiguous', () => {
+    const r = mk(['a', '', '', '10.00'], ['b', '1.00', '', '5.00'], ['c', '1.00', '', '3.00']);
+    expect(runChecks(r, cols('Date', 'Debit', 'Credit', 'Opening Balance', 'Closing Balance'))).toEqual([]);
+    expect(runChecks(r, cols('Date', 'Debit/Credit', 'Balance'))).toEqual([]);
+    expect(runChecks(r, cols('Date', 'Amount', 'Balance'))).toEqual([]);
+  });
+
+  it('accepts other casings and longer names', () => {
+    const c = cols('Date', 'DEBIT AMT.', 'credit amt.', 'Closing BALANCE');
+    const named = (...r: string[][]) => r.map(([d, x, y, z]) => ({ date: d, debit_amt_: x, credit_amt_: y, closing_balance: z }));
+    expect(flagged(named(['a', '', '', '100.00'], ['b', '10.00', '', '90.00'], ['c', '10.00', '', '80.00']), c)).toEqual([]);
+    const f = runChecks(named(['a', '', '', '100.00'], ['b', '10.00', '', '90.00'], ['c', '10.00', '', '70.00'], ['d', '10.00', '', '60.00']), c);
+    expect(f[0]).toMatchObject({ row: 2, field: 'closing_balance' });
+  });
+
+  it('handles a statement listed newest first', () => {
+    const rev = [...good].reverse();
+    expect(flagged(rev)).toEqual([]);
+    const five = mk(['1', '', '10', '110'], ['2', '', '10', '120'], ['3', '', '10', '135'], ['4', '', '10', '140'], ['5', '', '10', '150']);
+    expect(flagged(five)).toEqual([2]);
+    expect(flagged([...five].reverse())).toEqual([2]); // newest first; 135 should be 130
+  });
+
+  it('stays silent when the order cannot be decided or nothing agrees', () => {
+    const r = mk(['a', '', '', '10.00'], ['b', '', '', '10.00']);
+    expect(runChecks(r, DCB)).toEqual([]);
+    const junk = mk(['a', '1', '', '500'], ['b', '1', '', '90'], ['c', '1', '', '7'], ['d', '1', '', '3000']);
+    expect(runChecks(junk, DCB)).toEqual([]);
   });
 });
 
