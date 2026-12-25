@@ -9,20 +9,38 @@ document type's business rules. No extra dependencies beyond FastAPI and pydanti
 |---|---|
 | `app.py` | `create_app()`, routes `/health`, `/manifest`, `/parse`, `/validate`, error handlers |
 | `service.py` | `parse()`: the table reconstruction (pure) |
+| `details.py` | `find_details()`: the lines outside the table as label / value pairs (pure) |
 | `rules.py` | `validate()`: the validation rules, pure functions `(columns, rows) -> checks` |
 | `schemas.py` | pydantic models of the requests and responses |
 
 ## `POST /parse`
 
 Request: `{"ocr": <ocr ExtractResult>, "document_type": "table"}`. Only `pages[].page` and `pages[].blocks[].text|bbox`
-are used (`bbox` is `[x0, y0, x1, y1]`, origin top left). Response `{columns, rows}`:
+are used (`bbox` is `[x0, y0, x1, y1]`, origin top left). Response `{columns, rows, details}`:
 
 ```json
 {
   "columns": [{"field": "date", "header": "Date"}, {"field": "narration", "header": "Narration"}, {"field": "amount", "header": "Amount"}],
-  "rows": [{"date": "07/04/2026", "narration": "Salary credit", "amount": "2,13,530.00"}]
+  "rows": [{"date": "07/04/2026", "narration": "Salary credit", "amount": "2,13,530.00"}],
+  "details": [{"label": "Account Name", "value": "Mr. A B Example", "place": "before"}]
 }
 ```
+
+`details` are the lines the table did not use (customer name and address, account number, notes, a footer), each a `label`,
+a `value` (`""` when the line has none) and a `place` (`before` the table's first header line, else `after`; all `before`
+when there is no table). The table is found exactly as before; details never change `columns` or `rows`. The rules (see
+`details.py`):
+
+- A line printed on several pages is kept once, also when only its numbers differ (`Page 1 of 7`); the same line twice on
+  one page is kept twice. Repeated table headers are not details.
+- A value may be printed a few points off its label's line: lines whose centres are within 0.8 x the text height and whose
+  x ranges do not overlap are read as one (`PAIR_TOL`), while stacked lines (address lines 1 and 2) stay apart.
+- A `:` is a separator at the start or end of a cell, or when the character before it (spaces aside) is not a digit and
+  whitespace or the cell end follows it (`10:30`, `https://` are not). Separators are dropped; a block that is only `:` is one.
+- A piece of text before a separator is a label, the pieces after it up to the next label its value. A line with no separator
+  and two cells is one pair; any other line is one label-only detail.
+- A line starting at or right of the previous value (less one cell gap), below the label, within 2 x the text height under a
+  detail that has a value, continues that value (joined by one space), even if it contains a colon.
 
 How the table is rebuilt (geometry only, so Gujarati, Hindi and English behave the same):
 

@@ -1,4 +1,6 @@
 """Pydantic models of the module's requests and responses. Mirror contracts/document.yaml (the contract suite is the judge)."""
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 
@@ -50,9 +52,17 @@ class ParseRequest(BaseModel):
     document_type: str
 
 
+class Detail(BaseModel):
+    """A line outside the table: a label with its value ("" when the line has none), above or below the table."""
+    label: str
+    value: str
+    place: Literal["before", "after"]
+
+
 class ParseResult(BaseModel):
     columns: list[Column]
     rows: list[Row]
+    details: list[Detail] = []
 
 
 class ValidateRequest(BaseModel):

@@ -207,15 +207,17 @@ def find_header(pages: list[tuple[list[Line], float]]) -> tuple[int, int] | None
     return next((p, i) for p, i in multi if len(pages[p][0][i]) >= typical)
 
 
-def parse(ocr: Ocr) -> tuple[list[dict], list[dict]]:
-    """OCR pages -> (columns [{field, header}], rows [{field: str}]). No table found -> ([], [])."""
+def parse(ocr: Ocr) -> tuple[list[dict], list[dict], list[dict]]:
+    """OCR pages -> (columns [{field, header}], rows [{field: str}], details [{label, value, place}]). No table found ->
+    ([], [], the details of the whole file). The lines outside the table are split in details.py."""
+    from . import details  # here, not on top: details.py imports this module's constants
     if sum(len(p.blocks) for p in ocr.pages) > MAX_BLOCKS:
         raise ParseError("too_many_blocks", f"the OCR output has more than {MAX_BLOCKS} text blocks", 422)
     pages = [page_lines(p.blocks) for p in sorted(ocr.pages, key=lambda p: p.page)]
     pages = [(lines, h) for lines, h in pages if lines]
     found = find_header(pages)
     if found is None:
-        return [], []
+        return [], [], details.find_details(pages, set(), None)
     hp, hi = found
     lines, height = pages[hp]
     header_key = key(lines[hi])
@@ -224,11 +226,15 @@ def parse(ocr: Ocr) -> tuple[list[dict], list[dict]]:
     def stacked(j: int) -> bool:  # a line without digits just above or below the header is part of it
         return 0 <= j < len(lines) and abs(lines[j][0].y - lines[hi][0].y) <= STACKED * height and not any(
             ch.isdigit() for c in lines[j] for ch in c.text)
+    first_head = hi
     if stacked(hi - 1):
         heads.insert(0, lines[hi - 1])  # "Deposits/" over "Additions", "Ref/Cheque" over "No."
+        first_head = hi - 1
     if stacked(hi + 1):
         heads.append(lines[hi + 1])  # "Init." over "Br"
     head_keys = [key(line) for line in heads]
+    # (page, line) of every line the table uses, for the details: its header lines and their repeats, then the kept lines
+    consumed = {(p, i) for p in range(hp, len(pages)) for i, line in enumerate(pages[p][0]) if key(line) in head_keys}
 
     # Page furniture: a line printed at the same height on most pages, word for word ("Account Number: 0006950122"),
     # or digits aside when it has no money amount ("Page 2 of 5"; a row's 1,250.00 makes it unlike any other page's).
@@ -248,7 +254,7 @@ def parse(ocr: Ocr) -> tuple[list[dict], list[dict]]:
 
     # Rows under the header (or a repeat of it), up to another text line (the header of another table), shape the
     # columns; whatever follows the last of them under another header is not part of the table.
-    marked: list[tuple[int, Line, bool]] = []
+    marked: list[tuple[int, int, Line, bool]] = []  # (page, line index, line, still under the header)
     under = True
     for p in range(hp, len(pages)):
         lines = pages[p][0]
@@ -257,19 +263,20 @@ def parse(ocr: Ocr) -> tuple[list[dict], list[dict]]:
         if repeat is not None and not any(is_row(line) and has_money(line) for line in lines[:repeat]):
             start, under = repeat + 1, True  # a repeated header: the page's title lines above it go too
         page = []
-        for line in lines[start:]:
+        for i, line in enumerate(lines[start:], start):
             if key(line) == header_key:
                 under = True
             elif key(line) not in head_keys and not furniture(p, line):
                 # a text line above a page's first row is a page heading (a logo read differently), not another table
-                under = under and not (is_text(line) and any(is_row(prior) for _, prior, _ in page))
-                page.append((p, line, under))
-        if any(is_row(line) and has_money(line) for _, line, _ in page) or not any(is_row(line) for _, line, _ in marked):
+                under = under and not (is_text(line) and any(is_row(prior) for _, _, prior, _ in page))
+                page.append((p, i, line, under))
+        if any(is_row(line) and has_money(line) for _, _, line, _ in page) or not any(is_row(line) for _, _, line, _ in marked):
             marked += page  # a page without a single row (terms, a fee summary) once the table has begun is not part of it
-    owned = [line for _, line, mine in marked if mine and is_row(line)]
-    last = max((k for k, (_, line, mine) in enumerate(marked) if mine and is_row(line)), default=len(marked))
-    end = next((k for k in range(last, len(marked)) if not marked[k][2]), len(marked))
-    kept = [(p, line) for p, line, _ in marked[:end]]
+    owned = [line for _, _, line, mine in marked if mine and is_row(line)]
+    last = max((k for k, (_, _, line, mine) in enumerate(marked) if mine and is_row(line)), default=len(marked))
+    end = next((k for k in range(last, len(marked)) if not marked[k][3]), len(marked))
+    kept = [(p, line) for p, _, line, _ in marked[:end]]
+    consumed |= {(p, i) for p, i, _, _ in marked[:end]}
 
     median_height = statistics.median(h for _, h in pages)
     gap = CELL_GAP * median_height
@@ -279,7 +286,7 @@ def parse(ocr: Ocr) -> tuple[list[dict], list[dict]]:
     lone = [(x0, x1) for x0, x1, _ in head_parts if not any(x0 < b1 and x1 > b0 for b0, b1 in bs)]
     bs = sorted(bs + bands(lone, gap))
     if not bs:
-        return [], []
+        return [], [], details.find_details(pages, set(), None)
 
     headers = [""] * len(bs)
     for x0, x1, text in head_parts:
@@ -298,7 +305,7 @@ def parse(ocr: Ocr) -> tuple[list[dict], list[dict]]:
     fields = field_ids(headers)
     columns = [{"field": f, "header": h} for f, h in zip(fields, headers)]
     rows = join_wrapped(table, [(p, line[0].y) for p, line in kept], median_height)
-    return columns, [dict(zip(fields, cells)) for cells in rows]
+    return columns, [dict(zip(fields, cells)) for cells in rows], details.find_details(pages, consumed, (hp, first_head))
 
 
 def join_wrapped(table: list[list[str]], where: list[tuple[int, float]], height: float) -> list[list[str]]:
