@@ -35,6 +35,7 @@ describe('site header on public pages', () => {
   it('signed out: offers Sign in', () => {
     app();
     expect(screen.getAllByRole('link', { name: 'Sign in' }).length).toBeGreaterThan(0);
+    expect(screen.getByRole('link', { name: 'Upload a file' })).toBeTruthy();
   });
 
   it('signed in: shows the email and a photo, links to the workspace, and no Sign in', async () => {
@@ -45,6 +46,7 @@ describe('site header on public pages', () => {
     expect(me.textContent).toContain('asha@example.com');
     expect(me.querySelector('img')?.getAttribute('src')).toBe('https://lh3.googleusercontent.com/a/x');
     expect(screen.queryByRole('link', { name: 'Sign in' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Upload a file' })).toBeNull();
   });
 
   it('signed in without a photo: falls back to the initial', async () => {
@@ -69,5 +71,6 @@ describe('site header on public pages', () => {
     screen.getByRole('button', { name: 'Open menu' }).click();
     await waitFor(() => expect(screen.getByRole('button', { name: 'Sign out', hidden: true })).toBeTruthy());
     expect(screen.queryByRole('link', { name: 'Sign in', hidden: true })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Upload a file', hidden: true })).toBeNull();
   });
 });
