@@ -11,7 +11,9 @@ How a table is rebuilt (geometry only, so it is script-neutral: Gujarati, Hindi 
     Lines above the header are dropped, and so are repeated headers, a page's lines above a repeated header when no
     money row precedes it, and page furniture: a line printed at the same height on most pages (address block,
     "Page 2 of 15", an account number), and pages without a money row once the table has begun. The table ends at
-    another text line after its last row (a fee summary, a second table).
+    another text line after its last row (a fee summary, a second table). Under a page's last transaction (a dated line or one
+    with an amount), a line that starts in the first column or is more than WRAP x height below the line above it, and
+    all lines after it, are not rows (a footer): they are details.
  4. Columns are the horizontal bands where text lies in more than LOW of the table's rows, so left aligned text and
     right aligned numbers (whose left edges differ) land in the same band, and a summary or address line that crosses
     the gaps does not merge the columns. A header word over no band is a column of its own (a column empty in most
@@ -48,6 +50,11 @@ FURNITURE = 0.6  # share of the pages a line must repeat on, at the same height,
 # 118.00 DR / 2023. Dates are not.
 AMOUNT = re.compile(r"[-+(]?\s*(?:[$€£₹¥R]|rs\.?|inr)?\s*[-+]?(?:\d[\d,]*(?:\s\d{3})*(?:\.\d+)?|\.\d+)\)?"
                     r"(?:\s*\(?(?:cr|dr)\)?\.?)?-?", re.I)
+
+
+# A date as a row starts with it: 01/04/2026, 2026-04-01, 1 Apr 2026, Apr 1, 01-Apr.
+_MONTH = r"(?<![a-z])(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*"
+DATE = re.compile(rf"\W*(?:\d{{1,2}}[./-]\d{{1,2}}|\d{{4}}[./-]\d|\d{{1,2}}\W{{0,2}}{_MONTH}|{_MONTH}\W{{0,2}}\d{{1,2}})", re.I)
 
 
 class ParseError(Exception):
@@ -276,7 +283,7 @@ def parse(ocr: Ocr) -> tuple[list[dict], list[dict], list[dict]]:
     last = max((k for k, (_, _, line, mine) in enumerate(marked) if mine and is_row(line)), default=len(marked))
     end = next((k for k in range(last, len(marked)) if not marked[k][3]), len(marked))
     kept = [(p, line) for p, _, line, _ in marked[:end]]
-    consumed |= {(p, i) for p, i, _, _ in marked[:end]}
+    kept_at = [(p, i) for p, i, _, _ in marked[:end]]
 
     median_height = statistics.median(h for _, h in pages)
     gap = CELL_GAP * median_height
@@ -287,6 +294,28 @@ def parse(ocr: Ocr) -> tuple[list[dict], list[dict], list[dict]]:
     bs = sorted(bs + bands(lone, gap))
     if not bs:
         return [], [], details.find_details(pages, set(), None)
+
+    # Text under a page's last transaction that is not a wrapped line of it (a footer) is not a row: a detail.
+    def first_column(line: Line) -> list[Cell]:
+        return [c for c in line if c.x0 < bs[0][1]]  # starts in the first column (however far it runs on)
+
+    def dated(line: Line) -> bool:
+        return any(DATE.match(c.text) and len(c.text) <= 24 for c in first_column(line))
+    if any(dated(line) for _, line in kept):  # a table whose first column holds dates; other tables are left as they are
+        drop = set()
+        for p in {p for p, _ in kept}:
+            ks = [k for k, (q, _) in enumerate(kept) if q == p]
+            tail = max((j for j, k in enumerate(ks) if is_row(kept[k][1]) or dated(kept[k][1])), default=len(ks) - 1)
+            prev, stop = kept[ks[tail]][1][0].y, False
+            for k in ks[tail + 1:]:
+                line = kept[k][1]
+                stop = stop or bool(first_column(line)) or line[0].y - prev > WRAP * median_height
+                if stop:
+                    drop.add(k)
+                else:
+                    prev = line[0].y
+        kept, kept_at = [x for k, x in enumerate(kept) if k not in drop], [x for k, x in enumerate(kept_at) if k not in drop]
+    consumed |= set(kept_at)
 
     headers = [""] * len(bs)
     for x0, x1, text in head_parts:

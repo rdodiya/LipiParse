@@ -101,7 +101,12 @@ Nothing is logged from the document.
 - A table without a header row loses its first row to the header. A header OCR'd differently on a later page is not recognised as repeated and becomes a row.
 - Totals lines inside the table ("TOTALS AT END OF PAGE", "Ending balance") have amounts, so they stay rows (with an empty first column or their label in it).
 - Rows are found by the first column: a table whose first column is often empty (a date printed once per day) relies on the amount rule above, and a wrapped line in such a table can only be told apart by the gaps.
-- A footer printed on fewer than 60% of the pages, or in a different place on each page, can become a row.
+- Under a page's last transaction (a line with a date at the start of the first column, or with an amount), a line that starts
+  in the first column or sits more than 2 x the text height below the line above it is not a row: it and every line after it on
+  that page are details (`after`), so a footer stays out of the table. Only wrapped lines starting right of the first column,
+  within 2 x the text height of each other, join the last row. Dates are recognised as `01/04/2026`, `2026-04-01`, `1 Apr
+  2026`, `Apr 1`; a table whose first column has none of these keeps the older rule (a footer under it can become a row).
+- A footer printed in the middle of a page's rows, or a text line with an amount, stays a row.
 - A large gap inside one cell's text (for example a reference number, then a name) splits the cell and can add a column. Text beside the table (a sidebar) at the header's height can add a column.
 - One table per document (the best header onward); a statement with several accounts or sections with other columns (deposits, then withdrawals, then checks) is read with one set of columns and its section headings become rows.
 - Heights come from the median block on each page; pages scanned at very different scales in one file are not compared.
