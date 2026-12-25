@@ -112,11 +112,15 @@ def db_keys(file_key: str) -> list[str]:
     return [hmac.new(raw, b"lipiparse core.db", "sha256").hexdigest() for raw in raw_keys(file_key)]
 
 
-def connect(db_path: str, key: str) -> sqlcipher3.Connection:
-    """An open SQLCipher connection to `db_path` under the 64-hex raw `key`. The caller closes it."""
+def connect(db_path: str, key: str, timeout: float = 10, read_only: bool = False) -> sqlcipher3.Connection:
+    """An open SQLCipher connection to `db_path` under the 64-hex raw `key`. The caller closes it. `read_only` opens it
+    `mode=ro`, so closing it cannot checkpoint a WAL left by a killed writer."""
     if not DB_KEY.match(key):
         raise ValueError("the database key must be 64 lowercase hex characters")
-    db = sqlcipher3.connect(db_path, timeout=10, isolation_level=None)
+    if read_only:
+        db = sqlcipher3.connect(Path(db_path).resolve().as_uri() + "?mode=ro", uri=True, timeout=timeout, isolation_level=None)
+    else:
+        db = sqlcipher3.connect(db_path, timeout=timeout, isolation_level=None)
     try:
         db.execute("PRAGMA cipher_log_level = NONE")  # a wrong key would log to stderr
         db.execute(f"PRAGMA key = \"x'{key}'\"")  # PRAGMA cannot bind parameters; `key` is validated above
@@ -177,9 +181,11 @@ def open_key(db_path: str, keys: list[str]) -> str:
                                    "convert an unencrypted one: on a development machine, delete the data folder and start again")
     for key in keys:
         try:
-            with closing(connect(db_path, key)) as db:
+            with closing(connect(db_path, key, read_only=True)) as db:  # a refused open must not touch the files
                 db.execute("SELECT count(*) FROM sqlite_master").fetchone()
             return key
+        except sqlcipher3.OperationalError:  # "database is locked" and the like: not a key problem, and carries no key
+            raise
         except sqlcipher3.DatabaseError:
             continue
     raise DatabaseKeyError(f"FILE_KEY does not open {db_path}: wrong or replaced key, or the file is damaged")
