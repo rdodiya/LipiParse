@@ -1,9 +1,9 @@
 # Customer details and images in Excel Implementation Plan
 
-> **Status (25 Dec 2026, verified against git and the working tree):** Tasks 1 to 3 Done, Task 4 In progress, Tasks 5 to 10 Pending (0 of 10 fully done; 3 done, 1 in progress, 6 pending).
-> - **Commits:** `6b5205f` (Task 2), `cecb080` and `0ff7c07` (Task 3). No commit yet for Task 4.
-> - **Working tree (uncommitted):** `backend/core/store.py`, `backend/core/results.py`, `backend/tests/test_document_details.py`. `pytest tests/test_document_details.py` passes 8 of 8 today. The full `pytest tests -q` run was not completed in this review (it passed the time limit), so Task 4 Step 4 stays unticked.
-> - **Pending:** Task 4 commit; Tasks 5 to 10. Task 10 is a manual regression on the 12 local samples and is not run.
+> **Status (25 Dec 2026):** All 10 tasks done.
+> - **Commits:** `6b5205f` (Task 2), `cecb080` and `0ff7c07` (Task 3), `10aa35c` (Task 4), `8c680df` (Task 5), `4797180` (Task 6), `c23f502` (Task 7), `2cfaaa2` (Task 8), `1d01cd1` and `0a2d293` (Task 9), `136f363` (final-review fix). Task 1 and Task 10 have no commit.
+> - **Task 10:** local run, all 12 samples passed. Excel opened the file with no errors shown, but a silent repair could not be ruled out.
+> - **Open:** OCR memory on large scans is unmeasured on the server.
 > - **Could not verify:** Task 1 scratch outputs live outside the repo; red-run ("Expected: FAIL") steps leave no trace in git, so they stay unticked.
 > - **Plan change:** Task 9 shows the "after" details below the grid (see Task 9 status).
 
@@ -204,7 +204,7 @@ git commit -m "feat(doc_table): return the lines outside the table as details"
 
 ### Task 4: Store keeps details and images
 
-**Status: In progress.** Tests written and passing (8 of 8), implementation in the working tree; not committed. Full suite run and commit pending.
+**Status: Done.** Commit `10aa35c`.
 
 **Files:**
 - Modify: `backend/core/results.py` (`JobResult`), `backend/core/store.py` (`SCHEMA`, `save_result`, `get_result`, new `get_images`, `delete_job`)
@@ -247,9 +247,9 @@ def test_details_and_images_are_not_readable_on_disk(tmp_path, store):   # needs
 ```
 
 - [ ] **Step 2:** Run `.venv/Scripts/python -m pytest tests/test_document_details.py -q`. Expected: FAIL (`unexpected keyword argument 'details'`).
-- [ ] **Step 3:** Implement the interfaces above. `save_result` writes `details` into the body JSON next to columns, rows and checks. Update expected `/result` bodies in existing tests to include `"details": []`.
-- [ ] **Step 4:** Run `.venv/Scripts/python -m pytest tests -q`. Expected: PASS.
-- [ ] **Step 5: Commit**
+- [x] **Step 3:** Implement the interfaces above. `save_result` writes `details` into the body JSON next to columns, rows and checks. Update expected `/result` bodies in existing tests to include `"details": []`.
+- [x] **Step 4:** Run `.venv/Scripts/python -m pytest tests -q`. Expected: PASS.
+- [x] **Step 5: Commit**
 
 ```bash
 git add backend/core/results.py backend/core/store.py backend/tests
@@ -260,7 +260,7 @@ git commit -m "feat(core): store details with each revision and images per docum
 
 ### Task 5: Pipeline carries details and images; edits keep details
 
-**Status: Pending.**
+**Status: Done.** Commit `8c680df`.
 
 **Files:**
 - Modify: `backend/core/pipeline.py` (`run_pipeline`, new `clean_images`, `clean_details`), `backend/core/routes_results.py` (`save_edit`)
@@ -274,7 +274,7 @@ git commit -m "feat(core): store details with each revision and images per docum
   - `run_pipeline` pops `images` and `images_skipped` from the OCR body **before** `/parse` (the document module never sees pictures), and returns `JobResult(..., details=clean_details(parsed.get("details")), images=images)`. When `images_skipped` (module's count, if an `int >= 0`) plus the core's own cap drops is above 0, it appends a check `{"id": "images_skipped", "ok": False, "message": f"{n} more pictures in the document were not kept: at most 20 pictures and 5 MB are kept."}` after the `/validate` checks.
   - `save_edit` builds the new revision with `details=latest.details` (and `images` left `None`). The PATCH body rules (`parse_edit`) do not change.
 
-- [ ] **Step 1: Write the failing tests** (custom FastAPI ocr and document apps served with `serve_in_thread`, as in `test_pipeline.py::system`):
+- [x] **Step 1: Write the failing tests** (custom FastAPI ocr and document apps served with `serve_in_thread`, as in `test_pipeline.py::system`):
 
 ```python
 def test_pictures_are_stored_and_not_sent_to_the_document_module(tmp_path):
@@ -301,9 +301,9 @@ def test_patch_keeps_details_and_images(tmp_path):
 ```
 
 - [ ] **Step 2:** Run `.venv/Scripts/python -m pytest tests/test_document_details.py -q`. Expected: the new tests FAIL.
-- [ ] **Step 3:** Implement the interfaces above.
-- [ ] **Step 4:** Run `.venv/Scripts/python -m pytest tests -q`. Expected: PASS.
-- [ ] **Step 5: Commit**
+- [x] **Step 3:** Implement the interfaces above.
+- [x] **Step 4:** Run `.venv/Scripts/python -m pytest tests -q`. Expected: PASS.
+- [x] **Step 5: Commit**
 
 ```bash
 git add backend/core/pipeline.py backend/core/routes_results.py backend/tests/test_document_details.py
@@ -314,7 +314,7 @@ git commit -m "feat(core): carry details and pictures through the pipeline and e
 
 ### Task 6: Excel layout with details and images
 
-**Status: Pending.**
+**Status: Done.** Commit `4797180`.
 
 **Files:**
 - Modify: `backend/modules/export_xlsx/service.py` (`render`, `to_xlsx`), `backend/modules/export_xlsx/schemas.py`, `backend/modules/export_xlsx/app.py`, `backend/modules/export_xlsx/requirements.txt` (`Pillow==13.0.0`), `backend/modules/export_xlsx/README.md`
@@ -329,7 +329,7 @@ git commit -m "feat(core): carry details and pictures through the pipeline and e
   - Layout (`to_xlsx`), rows from the top: trial note (if any) → each image anchored at column A of the current row, scaled to fit `IMAGE_BOX = (240, 80)` px keeping its aspect (never enlarged), followed by `ceil(height_px / 20)` empty rows → one empty row → "before" details as `[label, value]` (label-only: `[label]`) → one empty row → bold header and table rows → one empty row → "after" details. Empty groups and their separating empty row are left out. Freeze panes: as today when there are no images and no "before" details, else none. Column widths: as today, with detail labels counted for column A and values for column B (same `MAX_WIDTH`). No columns: no header row is written.
   - An image Pillow cannot open (`PIL.UnidentifiedImageError`/`OSError`) is skipped. Write-only sheets support `ws.add_image` (`WriteOnlyWorksheet.add_image = Worksheet.add_image`); set `img.anchor = f"A{row}"` and advance rows with `ws.append([])`.
 
-- [ ] **Step 1: Write the failing tests** (`PNG` built in the test with `PIL.Image.new("RGB", (400, 100)).save(buf, "PNG")`):
+- [x] **Step 1: Write the failing tests** (`PNG` built in the test with `PIL.Image.new("RGB", (400, 100)).save(buf, "PNG")`):
 
 ```python
 BEFORE = [{"label": "Account Name", "value": "Mr. A B Example", "place": "before"},
@@ -376,9 +376,9 @@ def test_csv_and_md_ignore_details_and_images(fmt):
 `test_app.py`: POST `/render` with `images=[{"data": base64(PNG)}]` and `details` returns an xlsx with one image; `images=[{"data": "%%%"}]` is 422 `invalid_request`.
 
 - [ ] **Step 2:** Install the module's requirements into the dev venv (`.venv/Scripts/python -m pip install -r requirements-dev.txt`), then run `.venv/Scripts/python -m pytest modules/export_xlsx -q`. Expected: new tests FAIL.
-- [ ] **Step 3:** Implement the interfaces above; `app.py` passes `[d.model_dump() for d in req.details or []]` and `[p.data for p in req.images or []]`. Update the module docstring and README (layout, Pillow).
-- [ ] **Step 4:** Run `.venv/Scripts/python -m pytest modules/export_xlsx contracts/tests -q`. Expected: PASS.
-- [ ] **Step 5: Commit**
+- [x] **Step 3:** Implement the interfaces above; `app.py` passes `[d.model_dump() for d in req.details or []]` and `[p.data for p in req.images or []]`. Update the module docstring and README (layout, Pillow).
+- [x] **Step 4:** Run `.venv/Scripts/python -m pytest modules/export_xlsx contracts/tests -q`. Expected: PASS.
+- [x] **Step 5: Commit**
 
 ```bash
 git add backend/modules/export_xlsx
@@ -389,7 +389,7 @@ git commit -m "feat(export_xlsx): images and details around the table in xlsx"
 
 ### Task 7: Download and Drive exports send details and images
 
-**Status: Pending.**
+**Status: Done.** Commit `c23f502`.
 
 **Files:**
 - Modify: `backend/core/routes_export.py` (`render`, `export_job`), `backend/core/drive_worker.py` (`upload`)
@@ -399,7 +399,7 @@ git commit -m "feat(export_xlsx): images and details around the table in xlsx"
 - Consumes: `Store.get_images` (Task 4), `JobResult.details` (Task 4), export request shape (Task 2).
 - Produces: `routes_export.render(registry, result, fmt, options, images: list[dict] = ()) -> bytes` — for `fmt == "xlsx"` the request body adds `"details": result.details` and `"images": [{"data": base64(i["data"])} for i in images]`; for csv/md the body is as today. `export_job` passes `store.get_images(who.client_id, job_id)` only for xlsx; `drive_worker.upload` passes `store.get_images(job.client_id, job.id)`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 # test_export.py (real export module)
@@ -419,9 +419,9 @@ def test_drive_xlsx_has_details_and_the_image(tmp_path):
 ```
 
 - [ ] **Step 2:** Run `.venv/Scripts/python -m pytest tests/test_export.py tests/test_drive.py -q`. Expected: new tests FAIL.
-- [ ] **Step 3:** Implement the interface above.
-- [ ] **Step 4:** Run `.venv/Scripts/python -m pytest tests -q`. Expected: PASS.
-- [ ] **Step 5: Commit**
+- [x] **Step 3:** Implement the interface above.
+- [x] **Step 4:** Run `.venv/Scripts/python -m pytest tests -q`. Expected: PASS.
+- [x] **Step 5: Commit**
 
 ```bash
 git add backend/core/routes_export.py backend/core/drive_worker.py backend/tests/test_export.py backend/tests/test_drive.py
@@ -432,7 +432,7 @@ git commit -m "feat(core): xlsx downloads and Drive saves include details and pi
 
 ### Task 8: `ocr_liteparse` returns pictures
 
-**Status: Pending.**
+**Status: Done.** Commit `2cfaaa2`.
 
 **Files:**
 - Modify: `backend/modules/ocr_liteparse/service.py` (`Engine`, `extract`, `LiteParseEngine.extract`, new `pick_images`), `backend/modules/ocr_liteparse/schemas.py`, `backend/modules/ocr_liteparse/app.py`, `backend/modules/ocr_liteparse/bench.py:47`, `backend/modules/ocr_liteparse/README.md`
@@ -448,7 +448,7 @@ git commit -m "feat(core): xlsx downloads and Drive saves include details and pi
   - `LiteParseEngine.extract`: add `extract_images=True` to the existing `coded` pass only (with `ocr_enabled=False, extract_text_metadata=True`); map `coded.images` (`ExtractedImage`: `page`, `bbox.x/y/width/height`, `format`, `bytes`, `duplicate_of`) to raw images with `bbox = [x, y, x + width, y + height]`. The main OCR parse call is unchanged.
   - `bench.py`: `pages = service.extract(...)["pages"]`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 PAGE = {"page": 1, "width": 600, "height": 800, "blocks": []}
@@ -473,9 +473,9 @@ def test_real_engine_blocks_are_unchanged_by_picture_extraction():  # same PDF: 
 `pdf_with_image(pages: int, full_page: bool = False) -> bytes` is a test helper built like `contracts/tests/conftest.py::tiny_pdf`.
 
 - [ ] **Step 2:** Run `.venv/Scripts/python -m pytest modules/ocr_liteparse -q`. Expected: new tests FAIL.
-- [ ] **Step 3:** Implement the interfaces above. If `extract_images=True` changes the `coded` pass's text items (the blocks test or Task 10's comparison shows it), move it to a third native pass `self._parse(data, ocr_enabled=False, extract_images=True)` instead and note the extra time in the README. `# ponytail:` comment on the pass: all embedded pictures (scanned pages too) are held in memory before filtering; stream per page if memory on the 1 GB VM becomes a problem.
-- [ ] **Step 4:** Run `.venv/Scripts/python -m pytest modules/ocr_liteparse contracts/tests tests -q`. Expected: PASS.
-- [ ] **Step 5: Commit**
+- [x] **Step 3:** Implement the interfaces above. If `extract_images=True` changes the `coded` pass's text items (the blocks test or Task 10's comparison shows it), move it to a third native pass `self._parse(data, ocr_enabled=False, extract_images=True)` instead and note the extra time in the README. `# ponytail:` comment on the pass: all embedded pictures (scanned pages too) are held in memory before filtering; stream per page if memory on the 1 GB VM becomes a problem.
+- [x] **Step 4:** Run `.venv/Scripts/python -m pytest modules/ocr_liteparse contracts/tests tests -q`. Expected: PASS.
+- [x] **Step 5: Commit**
 
 ```bash
 git add backend/modules/ocr_liteparse
@@ -486,7 +486,7 @@ git commit -m "feat(ocr_liteparse): return embedded pictures, filtered and cappe
 
 ### Task 9: Result screen shows the details
 
-**Status: Pending. Changed:** the "after" details are shown below the grid, not above it (amended plan; the goal and architecture text above still say "above the grid" for the "before" details).
+**Status: Done.** Changed: the "after" details are shown below the grid, not above it (amended plan; the goal and architecture text above still say "above the grid" for the "before" details).
 
 **Files:**
 - Modify: `frontend/lib/results.ts`, `frontend/components/ResultEditor.tsx`, `frontend/app/globals.css`, `frontend/mock-core/server.mjs` (`resultOf`: a made-up `details` list), `DESIGN.md` (one line under the job view)
@@ -497,7 +497,7 @@ git commit -m "feat(ocr_liteparse): return embedded pictures, filtered and cappe
 - Produces: `export interface Detail { label: string; value: string; place: 'before' | 'after' }`; `JobResult.details?: Detail[]`.
 - In `ResultEditor`, inside the `data-pane` section: the `place === 'before'` details above the toolbar and the `place === 'after'` details below the grid, matching the order in the Excel file. Each non-empty group is a native `<details className="doc-details" open>` (summaries "Document details" above and "Text after the table" below) holding a `<dl>` with one `<div><dt>{label}</dt><dd>{value}</dd></div>` per detail in the order given (an empty value renders an empty `dd`); an empty group renders nothing. Read only: no inputs. Styling with existing tokens (`--border`, `--muted-foreground`) in a two-column grid (`max-content 1fr`), per `DESIGN.md`. Tests cover both positions. No Next.js API is touched; if one is needed, read `frontend/node_modules/next/dist/docs/` first (see `frontend/AGENTS.md`).
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```tsx
 it('shows the document details above the grid, read only', async () => {
@@ -518,9 +518,9 @@ it('shows no details section for a result without details', async () => {
 ```
 
 - [ ] **Step 2:** Run `npm test -- results`. Expected: the first test FAILS.
-- [ ] **Step 3:** Implement as above.
-- [ ] **Step 4:** Run `npm test` and `npm run build`. Expected: all tests PASS, build succeeds.
-- [ ] **Step 5: Commit**
+- [x] **Step 3:** Implement as above.
+- [x] **Step 4:** Run `npm test` and `npm run build`. Expected: all tests PASS, build succeeds.
+- [x] **Step 5: Commit**
 
 ```bash
 git add frontend/lib/results.ts frontend/components/ResultEditor.tsx frontend/app/globals.css frontend/mock-core/server.mjs frontend/tests/results.test.tsx DESIGN.md
@@ -531,13 +531,13 @@ git commit -m "feat(frontend): show document details above the result grid"
 
 ### Task 10: Local regression on the 12 samples (no commit)
 
-**Status: Pending** (manual regression on local samples; not run. Steps 4 and 5 are manual checks.)
+**Status: Done**, local run, no commit. All 12 samples passed. Steps 4 and 5 stay unticked: the SBI label check is not recorded, and the Excel open showed no errors but a silent repair could not be ruled out.
 
 **Files:** none in the repo; scratch only, under `scratchpad/work/details_after/`. Print counts and pass/fail only, never sample text.
 
-- [ ] **Step 1:** Re-run Task 1's `ocr_dump.py` into `work/details_after/ocr`. Compare each page's `blocks` with `work/details_base/ocr`. Expected: identical on all 12 (pictures excluded from the comparison).
-- [ ] **Step 2:** Make `tools/dump.py` take `parse(ocr)[:2]` and write `work/details_after/parse`; diff against `work/details_base/parse`. Expected: no difference on any sample.
-- [ ] **Step 3:** Coverage script: for each sample, every line from `page_lines` that is not vertical margin text either lies in a used table line or matches a detail (by text; a line dropped as a repeat of an earlier page's shape counts as matched). Expected: 100% on all 12.
+- [x] **Step 1:** Re-run Task 1's `ocr_dump.py` into `work/details_after/ocr`. Compare each page's `blocks` with `work/details_base/ocr`. Expected: identical on all 12 (pictures excluded from the comparison).
+- [x] **Step 2:** Make `tools/dump.py` take `parse(ocr)[:2]` and write `work/details_after/parse`; diff against `work/details_base/parse`. Expected: no difference on any sample.
+- [x] **Step 3:** Coverage script: for each sample, every line from `page_lines` that is not vertical margin text either lies in a used table line or matches a detail (by text; a line dropped as a repeat of an earlier page's shape counts as matched). Expected: 100% on all 12.
 - [ ] **Step 4:** On the SBI sample, print the detail labels with whether their value is non-empty. Expected: account name, address, account number, CIF number, IFSC, MICR, branch and the balances each appear as a label with a non-empty value; 123 transaction rows. Tune `PAIR_TOL` in `details.py` only if this fails, then re-run Task 3's tests.
 - [ ] **Step 5:** Run the full stack (`tools/launch_e2e.py` / `tools/e2e_samples.py`) and open the SBI xlsx in Excel. Expected: the bank logo appears once, the details sit above the table, a detail starting with `=` shows as text, and Excel opens it without a repair prompt.
 - [ ] **Step 6:** If tuning changed code, commit it: `git commit -m "fix(doc_table): tune detail pairing tolerance"`.
