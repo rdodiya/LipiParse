@@ -642,6 +642,13 @@ main:focus { outline: none; }
 .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 12px; border-bottom: 1px solid var(--border); }
 .toolbar .search { flex: 1 1 200px; max-width: 320px; }
 .toolbar .row { margin-left: auto; }
+.doc-details { padding: 10px 12px; border-bottom: 1px solid var(--border); font-size: 0.875rem; }
+.grid-scroll ~ .doc-details { border-top: 1px solid var(--border); border-bottom: 0; }
+.doc-details summary { cursor: pointer; font-weight: 500; font-size: 0.8125rem; color: var(--muted-foreground); }
+.doc-details dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 8px 0 0; }
+.doc-details dl > div { display: contents; }
+.doc-details dt { color: var(--muted-foreground); }
+.doc-details dd { margin: 0; min-width: 0; overflow-wrap: anywhere; white-space: pre-line; }
 .data-foot { display: grid; gap: 10px; padding: 12px; border-top: 1px solid var(--border); }
 .export-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .export-row > .muted { margin-right: auto; }

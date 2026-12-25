@@ -158,7 +158,7 @@ The original document (`--paper` #fffefa, ink #1f2321) stays a light page in bot
 
 ## Layout
 
-A sticky header, a 240px sidebar in the workspace, and a main column. Cards sit on a 16px gap; landing sections are separated by a rule and 64px. The job view puts the original (left) beside the data card (right), with Checks and Revisions cards below the data. Editor mode hides the original. Everything is on a 4px scale.
+A sticky header, a 240px sidebar in the workspace, and a main column. Cards sit on a 16px gap; landing sections are separated by a rule and 64px. The job view puts the original (left) beside the data card (right), with Checks and Revisions cards below the data. Editor mode hides the original. Document details read from the file sit in the data card as read-only label and value lists: "Document details" above the grid and "Text after the table" below it, each a collapsible group that is left out when empty. Everything is on a 4px scale.
 
 Under 1024px the sidebar and public nav move into a menu sheet opened from the header. Under 640px grids become one column, the header email is hidden (the avatar stays) and tables scroll inside their card rather than shrinking text below 12px. No page scrolls horizontally at 375px.
 

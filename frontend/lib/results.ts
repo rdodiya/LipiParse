@@ -3,12 +3,16 @@ import type { Api } from '@/lib/api';
 /** One check on the extracted data. `row` is a 0-based row index; `field` names the cell to ring (default `balance`). */
 export interface Check { id: string; ok: boolean; message: string; row?: number; field?: string }
 export type Cell = string | number | null;
+/** A label and value read from the document outside the table, with its place relative to the table (as in the Excel file). */
+export interface Detail { label: string; value: string; place: 'before' | 'after' }
 export interface JobResult {
   revision: number;
   edited_by_user: boolean;
   columns: { field: string; header: string }[];
   rows: Record<string, Cell>[];
   checks: Check[];
+  /** Absent on results made before details existed. */
+  details?: Detail[];
 }
 
 /** Latest revision, or a given one (revision 1 is the OCR output and is never overwritten). */

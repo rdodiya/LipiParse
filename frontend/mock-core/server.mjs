@@ -42,6 +42,13 @@ const COLUMNS = [
   { field: 'credit', header: 'Credit' },
   { field: 'balance', header: 'Balance' },
 ];
+// Made-up details around the table, as the backend returns them.
+const DETAILS = [
+  { label: 'Account Name', value: 'Mr. A B Example', place: 'before' },
+  { label: 'Address', value: '12 Some Road', place: 'before' },
+  { label: 'IFSC', value: 'ABCD0000000', place: 'before' },
+  { label: '', value: 'This is a computer generated statement.', place: 'after' },
+];
 const sampleRows = () =>
   SAMPLE.map(([date, narration, dr, cr, balance]) => ({ date, narration, debit: dr || null, credit: cr || null, balance }));
 
@@ -160,7 +167,7 @@ export function createMockCore({ origin, screens = ALL_SCREENS, plans = SAMPLE_P
 
   const resultOf = (job, rev) => {
     const r = job.revisions[rev - 1];
-    return { revision: rev, edited_by_user: rev > 1, columns: COLUMNS, rows: r.rows, checks: runChecks(r.rows) };
+    return { revision: rev, edited_by_user: rev > 1, columns: COLUMNS, rows: r.rows, checks: runChecks(r.rows), details: DETAILS };
   };
 
   async function readBody(req) {

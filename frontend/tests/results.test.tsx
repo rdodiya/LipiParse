@@ -185,6 +185,44 @@ describe('ResultEditor', () => {
     expect(fake.api.get).toHaveBeenCalledWith('/jobs/7/result', undefined);
   });
 
+  it('shows the document details above the grid, read only', async () => {
+    fake.api.get.mockResolvedValue({ ...result(1), details: [{ label: 'Account Name', value: 'Mr. A B Example', place: 'before' }] });
+    render(<Page jobId="7" />);
+    const group = await screen.findByRole('group');
+    expect(within(group).getByText('Account Name')).toBeTruthy();
+    expect(within(group).getByText('Mr. A B Example')).toBeTruthy();
+    expect(within(group).queryByRole('textbox')).toBeNull();
+    expect(screen.getByText('Document details')).toBeTruthy();
+    expect(screen.queryByText('Text after the table')).toBeNull();
+    // above the grid
+    expect(group.compareDocumentPosition(screen.getByRole('table')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('shows the text after the table below the grid, as plain text', async () => {
+    fake.api.get.mockResolvedValue({
+      ...result(1),
+      details: [
+        { label: 'Account Name', value: 'Mr. A B Example', place: 'before' },
+        { label: '', value: '<b>Closing note</b>', place: 'after' },
+      ],
+    });
+    render(<Page jobId="7" />);
+    const after = (await screen.findByText('Text after the table')).closest('details')!;
+    expect(within(after).getByText('<b>Closing note</b>')).toBeTruthy();
+    expect(after.querySelector('b')).toBeNull();
+    expect(within(after).queryByText('Account Name')).toBeNull();
+    expect(screen.getAllByRole('group')).toHaveLength(2);
+    expect(screen.getByRole('table').compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('shows no details section for a result without details', async () => {
+    fake.api.get.mockResolvedValue(result(1));
+    render(<Page jobId="7" />);
+    await screen.findByRole('textbox', { name: 'Balance, row 1' });
+    expect(screen.queryByText('Document details')).toBeNull();
+    expect(screen.queryByText('Text after the table')).toBeNull();
+  });
+
   it('editing row 7 balance clears its failure and marks the change unsaved', async () => {
     fake.api.get.mockResolvedValue(result(1));
     render(<Page jobId="7" />);
