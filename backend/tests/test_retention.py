@@ -129,3 +129,12 @@ def test_cli_runs_against_core_env(tmp_path):
                             timeout=60, env={**os.environ, "CORE_ENV": str(env)})
     assert result.returncode == 0, result.stderr
     assert "deleted 0" in result.stdout
+
+
+def test_cli_without_a_key_stops_cleanly(tmp_path):
+    env = tmp_path / "core.env"
+    env.write_text(f"DATA_DIR={tmp_path / 'data'}\n", encoding="utf-8")
+    r = subprocess.run([sys.executable, "-m", "core.retention"], cwd=BACKEND, capture_output=True, text=True, timeout=60,
+                       env={**{k: v for k, v in os.environ.items() if k != "FILE_KEY"}, "CORE_ENV": str(env)})
+    assert r.returncode == 1 and "FILE_KEY is not set" in r.stderr and "Traceback" not in r.stderr
+    assert not (tmp_path / "data" / "core.db").exists()
