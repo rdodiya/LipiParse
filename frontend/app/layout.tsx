@@ -9,7 +9,7 @@ import './globals.css';
 
 // Pages set their own title and description; the title becomes "Privacy | LipiParse" and so on.
 export const metadata: Metadata = {
-  title: { default: 'LipiParse: checked Excel from PDFs and scans', template: '%s | LipiParse' },
+  title: { default: 'LipiParse: Excel from PDFs and scans, beside the original', template: '%s | LipiParse' },
   description:
     'Upload a PDF or scan, see the original beside the extracted data, fix what OCR got wrong, then export to Excel, CSV or Markdown.',
   openGraph: { type: 'website', siteName: 'LipiParse' },
@@ -62,6 +62,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                   ))}
                 </nav>
                 <p>Files are kept for 30 days. Every stored file is encrypted.</p>
+                <p className="foot-made">Made with love by Indian Raj</p>
               </div>
             </footer>
           </PublicOnly>

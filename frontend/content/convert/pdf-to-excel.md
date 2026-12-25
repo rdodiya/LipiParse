@@ -1,13 +1,13 @@
 ---
 title: Convert PDF to Excel
-description: Turn a PDF or a scan into an Excel file you have checked against the original. Edit any cell, then export to Excel, CSV or Markdown.
+description: Turn a PDF or a scan into an Excel file you have compared with the original. Edit any cell, then export to Excel, CSV or Markdown.
 cta: Upload a file
 ctaHref: /workspace/
 ---
 
-## Checked, not guessed
+## Seen, not trusted blind
 
-Most converters hand you a spreadsheet and ask you to trust it. LipiParse shows the original beside the extracted rows, so you can see where each value came from. Rows that fail a check are marked and named.
+Most converters hand you a spreadsheet and ask you to trust it. LipiParse shows the original beside the extracted rows, so you can see where each value came from and fix what was read wrong.
 
 ## What it takes
 
@@ -22,4 +22,4 @@ Gujarati, Hindi and English text stays in its own script in the grid and in the 
 
 ## Related
 
-Bank statements get a running-balance check: see [bank statements to Excel](/bank-statements/). Your files are kept for 30 days: see [privacy](/privacy/).
+For bank statements, see [bank statements to Excel](/bank-statements/). Your files are kept for 30 days: see [privacy](/privacy/).

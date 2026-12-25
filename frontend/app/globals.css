@@ -403,6 +403,7 @@ main:focus { outline: none; }
 .foot .wrap { display: flex; flex-wrap: wrap; gap: 12px 24px; justify-content: space-between; align-items: center; }
 .foot nav { display: flex; flex-wrap: wrap; gap: 8px 20px; }
 .foot a { text-decoration: none; }
+.foot-made { flex-basis: 100%; }
 .foot a:hover { color: var(--foreground); text-decoration: underline; }
 .auth { min-height: calc(100vh - var(--header-h)); display: grid; place-items: center; padding: 40px 16px 96px; }
 .auth-inner { display: grid; justify-items: center; gap: 16px; width: min(420px, 100%); }
@@ -445,11 +446,77 @@ main:focus { outline: none; }
 .band-head { max-width: 640px; margin-bottom: 28px; }
 .band-head h2 { font-size: 1.75rem; letter-spacing: -0.02em; }
 .band-head p { color: var(--muted-foreground); margin-top: 8px; }
-.steps { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; counter-reset: s; }
-.steps li { counter-increment: s; padding: 20px; }
-.steps li::before { content: counter(s); display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; margin-bottom: 14px; background: var(--accent); color: var(--accent-foreground); font-weight: 600; font-size: 0.8125rem; }
-.steps h3 { font-size: 1rem; margin-bottom: 6px; }
-.steps p { color: var(--muted-foreground); font-size: 0.875rem; }
+/* How a job runs: text beside a crop of the app, sides alternating, a dashed connector from each picture to the next. */
+.flow { list-style: none; padding: 0; display: grid; }
+.band:has(.flow) { overflow-x: clip; } /* pictures waiting to slide in sit 32px off their side; never let that widen the page */
+.flow-step { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); column-gap: 64px; align-items: center; }
+.flow-step:nth-child(even) { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); }
+/* Explicit cells: text and picture always share row 1, the connector always takes row 2.
+   (With auto-placement, `order` on the text pushed it below the full-width connector.) */
+.flow-step > .flow-text { grid-row: 1; grid-column: 1; }
+.flow-step > .flow-fig { grid-row: 1; grid-column: 2; }
+.flow-step:nth-child(even) > .flow-text { grid-column: 2; }
+.flow-step:nth-child(even) > .flow-fig { grid-column: 1; }
+.flow-text { max-width: 440px; }
+.flow-step:nth-child(even) > .flow-text { justify-self: end; }
+.flow-n { display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--radius); margin-bottom: 16px; background: var(--primary); color: var(--primary-foreground); font-weight: 600; }
+.flow-text h3 { font-size: 1.375rem; letter-spacing: -0.01em; margin-bottom: 8px; }
+.flow-text p { color: var(--muted-foreground); }
+.flow-text .flow-proof { display: flex; align-items: center; margin-top: 14px; font-size: 0.875rem; font-weight: 500; color: var(--foreground); }
+.flow-fig { position: relative; padding: 18px 0; }
+.flow-fig.has-sub { padding-bottom: 124px; }
+.shot { border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); box-shadow: var(--shadow-lg); overflow: hidden; }
+.shot img { display: block; width: 100%; height: auto; }
+.shot-sm { max-width: 400px; margin-left: auto; } /* the upload box is small in the app; shown near its real size */
+.only-dark, [data-mode="dark"] .only-light { display: none !important; }
+[data-mode="dark"] .only-dark { display: block !important; }
+.shot-sub { position: absolute; left: -24px; bottom: 0; width: 58%; } /* overlaps only the last row, never row 7's corrected cell */
+.shot-badge { position: absolute; z-index: 1; top: 0; right: -14px; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--card); color: var(--primary); border: 1.5px solid var(--primary); box-shadow: var(--shadow); }
+.flow-step:nth-child(even) .shot-badge { right: auto; left: -14px; }
+.shot-badge .i { width: 20px; height: 20px; }
+.flow-link { grid-row: 2; grid-column: 1 / -1; display: block; width: 100%; height: 72px; margin: 4px 0; color: var(--input); }
+.xl { margin: 16px 0 0 auto; width: 82%; border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); box-shadow: var(--shadow-lg); overflow: hidden; font-size: 0.8125rem; }
+.xl-bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); background: var(--muted); font-weight: 500; }
+.xl-bar .i { color: var(--success); }
+.xl table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.xl th, .xl td { border: 1px solid var(--border); padding: 6px 8px; white-space: nowrap; text-align: left; }
+.xl th { background: var(--muted); color: var(--muted-foreground); font-weight: 500; font-size: 0.75rem; text-align: center; }
+.xl tbody th { width: 28px; }
+.xl td.num { text-align: right; }
+.xl .xl-head td { font-weight: 600; }
+
+/* A visible label on every drawn sample: "Sample data, not a real statement". */
+.sample-tag { display: inline-block; padding: 2px 10px; border: 1px dashed var(--input); border-radius: 999px; background: var(--card); color: var(--foreground); font-size: 0.75rem; font-weight: 500; white-space: nowrap; }
+/* From the page to rows: an invented bank statement page, each transaction outlined and numbered, landing as one row each in the table. */
+.p2r { display: grid; gap: 14px; }
+.p2r-panes { display: grid; grid-template-columns: minmax(0, 1fr) 40px minmax(0, 1.05fr); gap: 16px; align-items: center; }
+.p2r-page { background: var(--paper); color: var(--paper-ink); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-lg); padding: 22px 20px 24px; font-size: 0.75rem; line-height: 1.4; font-variant-numeric: tabular-nums; }
+.p2r-bank { display: flex; align-items: center; gap: 10px; padding-bottom: 10px; border-bottom: 1.5px solid var(--paper-ink); }
+.p2r-logo { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; border: 1.5px solid var(--paper-ink); font-weight: 700; font-size: 0.6875rem; }
+.p2r-title { font-weight: 600; font-size: 0.875rem; }
+.p2r-meta { color: var(--paper-muted); }
+.p2r-doc { margin-left: auto; font-weight: 600; }
+.p2r-cust { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 16px; margin: 10px 0 14px; padding: 8px 10px; border: 1px solid var(--paper-rule); border-radius: 4px; }
+.p2r-cust div { display: flex; gap: 6px; min-width: 0; }
+.p2r-cust dt { color: var(--paper-muted); flex: none; }
+.p2r-cust dd { margin: 0; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.p2r-cols, .p2r-open, .p2r-txn { display: grid; grid-template-columns: 62px minmax(0, 1fr) 62px 66px 72px; gap: 6px; }
+.p2r-txn > :nth-child(2) { white-space: nowrap; }
+.p2r-cols { padding: 5px 6px; background: var(--paper-rule); font-weight: 600; }
+.p2r-cols > :nth-child(n+3), .p2r-open > :nth-child(n+3), .p2r-txn > :nth-child(n+4) { text-align: right; }
+.p2r-open { padding: 6px; color: var(--paper-muted); border-bottom: 1px solid var(--paper-rule); }
+.p2r-txn { position: relative; margin: 8px 0; padding: 6px 6px 6px 10px; border-radius: 4px; box-shadow: inset 0 0 0 1.5px #0b7f78; }
+.p2r-line { display: block; }
+.p2r-tag { position: absolute; left: -7px; top: -7px; display: grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 999px; background: #0b6862; color: #fff; font-size: 0.625rem; font-weight: 600; }
+.p2r-arrow { width: 40px; height: 24px; color: var(--primary); }
+.p2r-sheet { overflow-x: auto; }
+.p2r-sheet .p2r-tag { position: static; display: inline-grid; }
+.p2r-sheet td.p2r-desc { white-space: normal; min-width: 0; overflow-wrap: anywhere; }
+.p2r-sheet .grid { font-size: 0.8125rem; }
+.p2r-sheet .grid :is(th, td) { padding: 8px 6px; }
+.p2r-sheet td { vertical-align: top; }
+.p2r figcaption { color: var(--muted-foreground); font-size: 0.875rem; max-width: 680px; }
+.xl-bar .grow { flex: 1; }
 .types { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 .types .card { padding: 20px; display: grid; gap: 8px; align-content: start; }
 .types h3 { font-size: 1rem; }
@@ -474,7 +541,7 @@ main:focus { outline: none; }
 .closing { text-align: center; display: grid; justify-items: center; gap: 18px; padding: 72px 0 80px; }
 .closing h2 { font-size: 1.75rem; }
 
-/* The landing's one authored moment: the hero copy and the demo arrive once, then row 7 corrects itself (Motion 10). */
+/* The landing's one authored moment: the hero copy and the demo arrive once, then row 7 is corrected as a user would (Motion 10). */
 .hero-copy { animation: arrive var(--t-settle) var(--ease) both; }
 .hero .demo { animation: arrive var(--t-settle) var(--ease) 120ms both; }
 @keyframes arrive { from { opacity: 0; transform: translateY(12px); } }
@@ -485,6 +552,22 @@ main:focus { outline: none; }
 [data-reveal] [data-r] { transition: opacity var(--t-guide) var(--ease), transform var(--t-guide) var(--ease); }
 [data-reveal] [data-r]:not([data-in], :focus-within, :target, :target *) { opacity: 0; transform: translateY(var(--dy, 16px)); }
 [data-reveal] [data-r][data-in] { transition-delay: var(--d, 0ms); }
+/* How a job runs (Motion 12): the picture slides in from its own side, then the connector draws towards the next picture. */
+[data-reveal] .flow-fig[data-r]:not([data-in], :focus-within) { transform: translateX(32px); }
+[data-reveal] .flow-step:nth-child(even) > .flow-fig[data-r]:not([data-in], :focus-within) { transform: translateX(-32px); }
+[data-reveal] .flow-link[data-r] { opacity: 1; transform: none; clip-path: inset(0); transition: clip-path var(--t-settle) var(--ease); }
+[data-reveal] .flow-link[data-r][data-in] { transition-delay: 240ms; }
+[data-reveal] .flow-link[data-r]:not([data-in]) { opacity: 1; transform: none; clip-path: inset(0 100% 0 0); }
+[data-reveal] .flow-link.is-rtl[data-r]:not([data-in]) { clip-path: inset(0 0 0 100%); }
+/* From the page to rows (Motion 12): transaction by transaction, its outline is drawn on the page, then its row slides in
+   from the page side and lands in the table. 450ms per transaction, in reading order. */
+.p2r-txn { transition: box-shadow var(--t-guide) var(--ease); }
+.p2r-txn > .p2r-tag, .p2r-sheet tbody tr { transition: opacity var(--t-guide) var(--ease), transform var(--t-settle) var(--ease); }
+[data-reveal] .p2r[data-in] .p2r-txn, [data-reveal] .p2r[data-in] .p2r-txn > .p2r-tag { transition-delay: calc(200ms + var(--i, 0) * 450ms); }
+[data-reveal] .p2r[data-in] .p2r-sheet tbody tr { transition-delay: calc(420ms + var(--i, 0) * 450ms); }
+[data-reveal] .p2r[data-r]:not([data-in]) .p2r-txn { box-shadow: inset 0 0 0 1.5px transparent; }
+[data-reveal] .p2r[data-r]:not([data-in]) .p2r-txn > .p2r-tag { opacity: 0; }
+[data-reveal] .p2r[data-r]:not([data-in]) .p2r-sheet tbody tr { opacity: 0; transform: translateX(-24px); }
 @media print { [data-r] { opacity: 1 !important; transform: none !important; transition: none !important; } }
 
 /* ---------- Upload ---------- */
@@ -584,7 +667,7 @@ main:focus { outline: none; }
 .grid tr.is-fail td { background: var(--fail-tint); transition-duration: var(--t-enter); }
 .grid tr.is-sel td { background: var(--highlight); transition-duration: var(--t-feedback); }
 .grid tbody tr:active td:not(.is-changed) { background: var(--highlight); }  /* a click on a row tints it at once, before the selection lands */
-.grid td.is-changed { background: var(--changed); transition: background-color var(--t-settle) var(--ease), box-shadow var(--t-guide) var(--ease); }
+.grid td.is-changed, .grid tr.is-sel td.is-changed { background: var(--changed); box-shadow: inset 0 0 0 1.5px var(--success); transition: background-color var(--t-settle) var(--ease), box-shadow var(--t-guide) var(--ease); }
 /* The pencil ring round the failing cell: appears with one 160ms fade, retracts over 240ms when the row agrees. */
 .grid td.cell-fail { box-shadow: inset 0 0 0 1.5px var(--destructive); border-radius: 8px; font-weight: 500; }
 .grid-empty { padding: 24px 16px; text-align: center; color: var(--muted-foreground); }
@@ -658,7 +741,17 @@ mark { background: var(--highlight); color: inherit; font-weight: 600; text-deco
   .menu-btn { display: inline-flex; }
   .shell-main { padding: 24px 20px 80px; }
   .hero { grid-template-columns: minmax(0, 1fr); gap: 40px; padding-top: 40px; }
-  .steps, .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .flow { gap: 56px; }
+  .flow-step, .flow-step:nth-child(even) { grid-template-columns: minmax(0, 1fr); row-gap: 24px; }
+  .flow-step > .flow-text, .flow-step:nth-child(even) > .flow-text { grid-row: 1; grid-column: 1; justify-self: start; }
+  .flow-step > .flow-fig, .flow-step:nth-child(even) > .flow-fig { grid-row: 2; grid-column: 1; }
+  .flow-text { max-width: 560px; }
+  .flow-link { display: none; }
+  .flow-fig.has-sub { padding-bottom: 18px; }
+  .shot-sub { position: static; width: 86%; margin: -16px -6px 0 auto; }
+  .p2r-panes { grid-template-columns: minmax(0, 1fr); }
+  .p2r-arrow { justify-self: center; rotate: 90deg; }
   .types, .firms { grid-template-columns: minmax(0, 1fr); }
   .content { grid-template-columns: minmax(0, 1fr); }
   .aside { position: static; }
@@ -671,7 +764,7 @@ mark { background: var(--highlight); color: inherit; font-weight: 600; text-deco
   .top-right .hide-sm, .user-chip > span:last-child { display: none; }
   .shell-main { padding: 20px 16px 80px; }
   .wrap { width: calc(100% - 32px); }
-  .steps, .facts, .scripts, .contact-form { grid-template-columns: minmax(0, 1fr); }
+  .facts, .scripts, .contact-form { grid-template-columns: minmax(0, 1fr); }
   .side-panels, .job.is-editor .side-panels { grid-template-columns: minmax(0, 1fr); }
   .filters, .filters-1, .cmp-pick { grid-template-columns: minmax(0, 1fr); }
   .party-new { grid-template-columns: minmax(0, 1fr) auto; }
@@ -685,6 +778,18 @@ mark { background: var(--highlight); color: inherit; font-weight: 600; text-deco
   .demo-body .doc-line { min-width: 0; grid-template-columns: 40px minmax(0, 1fr) 60px 70px; }
   .demo-body .doc-gap { display: none; }
   .band { padding: 48px 0; }
+  .xl { width: 100%; }
+  .xl :is(th, td):nth-child(4) { display: none; }
+  .xl-bar { flex-wrap: wrap; }
+  .shot-badge, .flow-step:nth-child(even) .shot-badge { left: auto; right: 6px; width: 40px; height: 40px; }
+  /* Page to rows on a phone: debit and credit are left out on both sides so date, description and balance stay readable. */
+  .p2r-page { padding: 18px 14px 20px; }
+  .p2r-cust { grid-template-columns: minmax(0, 1fr); }
+  .p2r-doc { display: none; }
+  .p2r-cols, .p2r-open, .p2r-txn { grid-template-columns: 62px minmax(0, 1fr) 72px; }
+  .p2r-cols > :is(:nth-child(3), :nth-child(4)), .p2r-open > :is(:nth-child(3), :nth-child(4)), .p2r-txn > :is(:nth-child(4), :nth-child(5)) { display: none; }
+  .p2r-sheet :is(th, td):is(:nth-child(1), :nth-child(4), :nth-child(5)) { display: none; }
+  .p2r-sheet td.p2r-desc { min-width: 0; }
 }
 
 @media (forced-colors: active) {
