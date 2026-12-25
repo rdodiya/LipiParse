@@ -60,7 +60,15 @@ CREATE TABLE IF NOT EXISTS results (
     created_at TEXT NOT NULL,
     PRIMARY KEY (job_id, revision)
 );
-CREATE TABLE IF NOT EXISTS queue_turns (client_id TEXT PRIMARY KEY, turn INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS images (
+    job_id TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    page INTEGER NOT NULL,
+    format TEXT NOT NULL,
+    data BLOB NOT NULL,
+    PRIMARY KEY (job_id, seq)
+);
+CREATE TABLE IF NOT EXISTS queue_turns(client_id TEXT PRIMARY KEY, turn INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS audit (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
     client_id TEXT NOT NULL,
@@ -323,6 +331,7 @@ class Store:
             deleted = db.execute("DELETE FROM jobs WHERE client_id = ? AND id = ?", (client_id, job_id)).rowcount
             if deleted:
                 db.execute("DELETE FROM results WHERE job_id = ?", (job_id,))
+                db.execute("DELETE FROM images WHERE job_id = ?", (job_id,))
                 db.execute("DELETE FROM search_index WHERE client_id = ? AND job_id = ?", (client_id, job_id))
         return bool(deleted)
 
@@ -579,8 +588,9 @@ class Store:
         """Insert one revision. A revision that exists is never overwritten (sqlcipher3.IntegrityError): the primary key
         is what lets exactly one of two saves on the same base win. With `search_rows` the job's search rows are
         replaced in the same transaction, so an edit is never saved without its index, nor indexed without being saved.
+        Likewise with `result.images` (not None) the job's pictures are replaced; None leaves them alone.
         LookupError when the job is not this tenant's (or was deleted meanwhile): nothing is written."""
-        body = json.dumps({"columns": result.columns, "rows": result.rows, "checks": result.checks})
+        body = json.dumps({"columns": result.columns, "rows": result.rows, "checks": result.checks, "details": result.details})
         with self._tx() as db:
             job = db.execute("SELECT user_id FROM jobs WHERE client_id = ? AND id = ?", (client_id, job_id)).fetchone()
             if not job:
@@ -589,6 +599,18 @@ class Store:
                        (job_id, result.revision, body, datetime.now(timezone.utc).isoformat()))
             if search_rows is not None:
                 self._replace_search_rows(db, client_id, job["user_id"], job_id, search_rows)
+            if result.images is not None:
+                db.execute("DELETE FROM images WHERE job_id = ?", (job_id,))
+                db.executemany("INSERT INTO images (job_id, seq, page, format, data) VALUES (?, ?, ?, ?, ?)",
+                               [(job_id, seq, i["page"], i["format"], i["data"]) for seq, i in enumerate(result.images)])
+
+    def get_images(self, client_id: str, job_id: str) -> list[dict]:
+        """The document's pictures `[{page, format, data}]` in order; [] when the job is not this tenant's or has none."""
+        if not self.get_job(client_id, job_id):
+            return []
+        with self._db() as db:
+            rows = db.execute("SELECT page, format, data FROM images WHERE job_id = ? ORDER BY seq", (job_id,)).fetchall()
+        return [{"page": r["page"], "format": r["format"], "data": bytes(r["data"])} for r in rows]
 
     def get_result(self, client_id: str, job_id: str, revision: int | None = None) -> JobResult | None:
         """The given revision, or the latest; None when the job is not this tenant's or has no such revision."""
