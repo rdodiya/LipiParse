@@ -44,7 +44,7 @@ def main(argv=None) -> None:
     for f in sorted(p for p in args.folder.iterdir() if p.is_file()):
         start = time.perf_counter()
         try:
-            pages = service.extract(f.read_bytes(), args.lang, engine)
+            pages = service.extract(f.read_bytes(), args.lang, engine)["pages"]
         except service.ExtractError as e:
             print(f"{f.name}: {e.code}")
             continue

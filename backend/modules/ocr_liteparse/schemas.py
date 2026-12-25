@@ -34,5 +34,14 @@ class Page(BaseModel):
     blocks: list[Block]
 
 
+class Image(BaseModel):
+    page: int = Field(ge=1)
+    bbox: list[float] = Field(min_length=4, max_length=4)  # [x0, y0, x1, y1] in page points, origin top left
+    format: str
+    data: str  # base64 of the picture bytes
+
+
 class ExtractResult(BaseModel):
     pages: list[Page] = Field(min_length=1)
+    images: list[Image] | None = None
+    images_skipped: int | None = Field(default=None, ge=0)

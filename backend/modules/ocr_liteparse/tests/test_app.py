@@ -1,4 +1,5 @@
 """Route tests of the ocr module, with a fake engine (no OCR needed), plus the contract suite against the real app."""
+import base64
 import subprocess
 import sys
 from pathlib import Path
@@ -17,15 +18,18 @@ TINY_PDF = _tiny_pdf.__wrapped__()
 
 
 class FakeEngine:
-    def __init__(self, pages=1):
-        self.pages, self.calls = pages, []
+    def __init__(self, pages=1, images=None):
+        self.pages, self.images, self.calls = pages, images, []
 
     def page_count(self, data: bytes) -> int:
         return self.pages
 
-    def extract(self, data: bytes, langs: list[str]) -> list[dict]:
+    def extract(self, data: bytes, langs: list[str]) -> dict:
         self.calls.append(langs)
-        return [{"page": 1, "width": 200, "height": 200, "blocks": [{"text": "Hello", "bbox": [20, 88, 60, 100], "confidence": 0.9}]}]
+        out = {"pages": [{"page": 1, "width": 200, "height": 200, "blocks": [{"text": "Hello", "bbox": [20, 88, 60, 100], "confidence": 0.9}]}]}
+        if self.images is not None:
+            out["images"] = self.images
+        return out
 
 
 def client(engine=None) -> TestClient:
@@ -89,7 +93,7 @@ def test_file_over_size_ceiling_is_file_too_large(monkeypatch):
 
 
 def test_real_engine_reads_text_layer_with_top_left_boxes():
-    pages = service.LiteParseEngine().extract(TINY_PDF, ["en"])
+    pages = service.LiteParseEngine().extract(TINY_PDF, ["en"])["pages"]
     assert [p["page"] for p in pages] == [1]
     assert (pages[0]["width"], pages[0]["height"]) == (200, 200)
     (block,) = pages[0]["blocks"]
@@ -143,9 +147,110 @@ def test_the_engine_restores_misread_words_without_taking_runs_from_the_metadata
     class Engine(service.LiteParseEngine):
         def _parse(self, data, **options):
             runs = [coded("qrtiym", "qr9ym")] if options.get("extract_text_metadata") else [run]
-            return SimpleNamespace(pages=[SimpleNamespace(width=595, height=842, text_items=runs)])
+            return SimpleNamespace(pages=[SimpleNamespace(width=595, height=842, text_items=runs)], images=[])
 
-    assert [b["text"] for b in Engine().extract(TINY_PDF, ["en"])[0]["blocks"]] == ["qr9ym", "20.00"]
+    assert [b["text"] for b in Engine().extract(TINY_PDF, ["en"])["pages"][0]["blocks"]] == ["qr9ym", "20.00"]
+
+
+PAGE = {"page": 1, "width": 600, "height": 800, "blocks": []}
+
+
+def raw(page=1, bbox=(40, 20, 140, 60), data=b"logo", dup=None):
+    return {"page": page, "bbox": list(bbox), "format": "png", "bytes": data, "duplicate_of": dup}
+
+
+def test_full_page_picture_is_left_out():
+    assert service.pick_images([raw(bbox=(0, 0, 600, 800))], [PAGE]) == ([], 0)
+
+
+def test_identical_pictures_are_returned_once():
+    imgs, _ = service.pick_images([raw(), raw(page=2), raw(page=3, dup="p1_1")], [PAGE, {**PAGE, "page": 2}, {**PAGE, "page": 3}])
+    assert len(imgs) == 1 and imgs[0]["page"] == 1 and base64.b64decode(imgs[0]["data"]) == b"logo"
+
+
+def test_pictures_come_in_reading_order():
+    low, high, right = raw(bbox=(40, 400, 140, 440), data=b"a"), raw(bbox=(40, 20, 140, 60), data=b"b"), raw(bbox=(300, 20, 400, 60), data=b"c")
+    imgs, _ = service.pick_images([low, right, high], [PAGE])
+    assert [base64.b64decode(i["data"]) for i in imgs] == [b"b", b"c", b"a"]
+
+
+def test_caps_skip_with_a_count():
+    imgs, skipped = service.pick_images([raw(data=bytes([i])) for i in range(25)], [PAGE])
+    assert (len(imgs), skipped) == (20, 5)
+    imgs, skipped = service.pick_images([raw(data=bytes([i]) * 3_000_000) for i in range(3)], [PAGE])
+    assert (len(imgs), skipped) == (1, 2)
+
+
+def test_route_returns_images_and_omits_empty_fields():
+    image = {"page": 1, "bbox": [40, 20, 140, 60], "format": "png", "bytes": b"logo", "duplicate_of": None}
+    body = client(FakeEngine(images=[image])).post("/extract", content=TINY_PDF).json()
+    assert body["images"] == [{"page": 1, "bbox": [40, 20, 140, 60], "format": "png", "data": base64.b64encode(b"logo").decode()}]
+    assert "images_skipped" not in body
+    for engine in (FakeEngine(), FakeEngine(images=[])):
+        body = client(engine).post("/extract", content=TINY_PDF).json()
+        assert "images" not in body and "images_skipped" not in body
+    many = [{**image, "bytes": bytes([i])} for i in range(25)]
+    body = client(FakeEngine(images=many)).post("/extract", content=TINY_PDF).json()
+    assert (len(body["images"]), body["images_skipped"]) == (20, 5)
+
+
+def test_a_picture_failure_never_fails_the_text():
+    class Broken(FakeEngine):
+        def extract(self, data, langs):
+            return {**super().extract(data, langs), "images": [{"page": 1}]}  # malformed raw picture
+
+    body = client(Broken()).post("/extract", content=TINY_PDF).json()
+    assert body["pages"][0]["blocks"][0]["text"] == "Hello" and "images" not in body
+
+
+def pdf_with_image(pages: int, full_page: bool = False) -> bytes:
+    """A PDF whose every page draws one shared 2x2 RGB image XObject, 60x30 pt (LiteParse ignores pictures smaller than about 25 pt; or the whole 200x200 page)."""
+    w, h = (200, 200) if full_page else (60, 30)
+    kids = " ".join(f"{6 + 2 * i} 0 R" for i in range(pages))
+    objs = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [%s] /Count %d >>" % (kids.encode(), pages),
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        b"<< /Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Length 12 >>\nstream\n"
+        + bytes([255, 0, 0, 0, 255, 0, 0, 0, 255, 200, 200, 0]) + b"\nendstream",
+        b"<< >>",  # 5: spare so page objects start at 6
+    ]
+    content = b"BT /F1 12 Tf 20 150 Td (Hello) Tj ET q %d 0 0 %d 20 20 cm /Im1 Do Q" % (w, h)
+    for i in range(pages):
+        objs.append(b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents %d 0 R /Resources << /Font << /F1 3 0 R >> /XObject << /Im1 4 0 R >> >> >>" % (7 + 2 * i))
+        objs.append(b"<< /Length %d >>\nstream\n" % len(content) + content + b"\nendstream")
+    out, offsets = b"%PDF-1.4\n", []
+    for i, body in enumerate(objs, 1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n" % i + body + b"\nendobj\n"
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1)
+    out += b"".join(b"%010d 00000 n \n" % o for o in offsets)
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, xref)
+    return out
+
+
+def test_real_engine_returns_an_embedded_picture_once():
+    body = client(service.LiteParseEngine()).post("/extract", content=pdf_with_image(2)).json()
+    assert len(body["images"]) == 1 and body["images"][0]["page"] == 1
+    x0, y0, x1, y1 = body["images"][0]["bbox"]
+    assert (x1 - x0, y1 - y0) == (pytest.approx(60), pytest.approx(30)) and 130 < y0 < 180
+    assert base64.b64decode(body["images"][0]["data"]) and "images_skipped" not in body
+
+
+def test_real_engine_leaves_out_a_full_page_picture():
+    body = client(service.LiteParseEngine()).post("/extract", content=pdf_with_image(1, full_page=True)).json()
+    assert "images" not in body
+
+
+def test_real_engine_blocks_are_unchanged_by_picture_extraction():
+    class NoImages(service.LiteParseEngine):
+        def _parse(self, data, **options):
+            options.pop("extract_images", None)
+            return super()._parse(data, **options)
+
+    pdf = pdf_with_image(2)
+    assert service.LiteParseEngine().extract(pdf, ["en"])["pages"] == NoImages().extract(pdf, ["en"])["pages"]
 
 
 def test_real_engine_counts_pages():
