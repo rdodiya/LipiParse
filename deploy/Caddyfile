@@ -13,10 +13,18 @@ api.example.invalid {
 	encode zstd gzip
 
 	# Upload ceiling. The client's limits.maxFileMb is 10, so 12MB covers the file plus the multipart envelope and the
-	# password field. Raise it together with maxFileMb in the client's public-config.json (the OCR module refuses
-	# anything over 20 MB, so never above 21MB). The core enforces maxFileMb itself; this only stops oversized bodies early.
+	# password field. Raise it together with maxFileMb in the client's public-config.json (keep it above maxFileMb, and at
+	# most 1MB above the ocr module's OCR_MAX_FILE_MB, 20 by default). The core enforces maxFileMb itself and counts the
+	# bytes of every request; this stops oversized bodies before they reach it.
 	request_body {
 		max_size 12MB
+	}
+
+	# Everything except an upload (POST /jobs) and a result edit (PATCH /jobs/<id>/result, up to 10MB) is a small JSON
+	# request. Keep this at or above the core's MAX_REQUEST_BODY_KB (128 by default) so the core's own message is shown.
+	@small not path /jobs /jobs/*/result
+	request_body @small {
+		max_size 128KB
 	}
 
 	# A JSON API: nothing here should be framed, sniffed, cached or run. NO CORS here: the core allows exactly one

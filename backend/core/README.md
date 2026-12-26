@@ -54,6 +54,7 @@ process environment, which wins.
 | `TRUSTED_PROXIES` | (empty) | Comma-separated peer addresses (for example `127.0.0.1` for Caddy on the same VM) whose `X-Forwarded-For` is believed. Empty: the peer address is the client's IP |
 | `DEMO_CLIENT_IDS` | (empty) | Comma-separated demo tenants: each user sees only their own jobs, parties and templates (another user's is `404`), and jobs are deleted after `DEMO_RETENTION_HOURS`. **A public demo must list its tenant here**, or strangers share one workspace (the installer refuses `ALLOWED_EMAIL_DOMAINS=*` without it) |
 | `DEMO_RETENTION_HOURS` | `720` (30 days) | Demo files' lifetime (PRD 5) |
+| `MAX_REQUEST_BODY_KB` | `128` | Largest JSON request body, in KB, counted while it arrives and checked before the body is parsed and before sign-in (`413 payload_too_large`). Uploads (`POST /jobs`) are capped at `limits.maxFileMb` of the public config plus 1 MB of multipart envelope (`413 file_too_large`) and a result edit (`PATCH /jobs/{id}/result`) at 10 MB; the upload limit is the one value that the core, the site's file check and the docs for Caddy and the ocr module follow |
 | `RETENTION_DAYS` | `30` | Every job's lifetime (PRD 10.1). The history-off grace is fixed at 7 days (`history.GRACE`) |
 | `DRIVE_ENABLED` | off | `1` turns Google Drive on (`drive: true` in `/public-config`). Then the four below are required: the core and the worker refuse to start without them or with a malformed key |
 | `DRIVE_CLIENT_ID` | (empty) | The Web OAuth client used for Drive (a separate client from sign-in is fine) |

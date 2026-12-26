@@ -6,6 +6,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from fastapi.responses import Response
 
+from .config import max_file_mb
 from .identity import AuthError, Caller, caller_from_header, client_ip
 from .pdf_unlock import PdfError, looks_like_pdf, open_pdf
 from .policy_client import Decision
@@ -96,8 +97,7 @@ router = APIRouter()
 def create_job(request: Request, file: UploadFile = File(...), party_id: str | None = Form(None),
                password: str | None = Form(None), template_id: str | None = Form(None),
                who: Caller = Depends(caller), store: Store = Depends(store_of)):
-    limits = request.app.state.config.public_config.get("limits", {})
-    max_bytes = int(limits.get("maxFileMb", 10)) * 1024 * 1024
+    max_bytes = max_file_mb(request.app.state.config) * 1024 * 1024
     data = file.file.read(max_bytes + 1)
     if len(data) > max_bytes:
         raise ApiError(413, "file_too_large", f"The file is larger than {max_bytes // (1024 * 1024)} MB.")

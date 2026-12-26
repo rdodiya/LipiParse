@@ -187,10 +187,11 @@ def test_unreadable_bodies_are_422_not_500(api, raw):
     assert r.status_code == 422 and r.json()["code"] == "invalid_request"
 
 
-def test_huge_body_is_422_without_being_stored(api):
+def test_huge_body_is_refused_without_being_stored(api):
     client, *_ = api
-    big = b'{"name": "x", "mapping": {"c1": "' + b"x" * 300_000 + b'"}}'
-    assert client.post("/templates", headers={**A, "Content-Type": "application/json"}, content=big).status_code == 422
+    for size, status in ((100_000, 422), (300_000, 413)):  # over the route's 64 KB: 422; over the core's JSON ceiling: 413
+        big = b'{"name": "x", "mapping": {"c1": "' + b"x" * size + b'"}}'
+        assert client.post("/templates", headers={**A, "Content-Type": "application/json"}, content=big).status_code == status
     assert client.get("/templates", headers=A).json() == []
 
 

@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
 from . import drive
+from .body_limit import BodyLimitMiddleware, BodyTooLarge
 from .config import Config, drive_problem, file_key_problem, load_config
 from .identity import CertsTransport
 from .jobs import ApiError, router as jobs_router
@@ -67,6 +68,11 @@ def create_app(config: Config | None = None) -> FastAPI:
     async def http_error(_: Request, e: HTTPException):
         return error(e.status_code, "not_found" if e.status_code == 404 else "http_error", str(e.detail))
 
+    @app.exception_handler(BodyTooLarge)
+    async def too_large(_: Request, e: BodyTooLarge):
+        return error(413, e.code, e.message)
+
+    app.add_middleware(BodyLimitMiddleware, config=config)  # added first, so it is innermost: its 413 still carries CORS headers
     app.add_middleware(CORSMiddleware, allow_origins=[config.cors_origin], allow_headers=["Authorization", "Content-Type"],
                        expose_headers=["Content-Disposition"], allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"])
 

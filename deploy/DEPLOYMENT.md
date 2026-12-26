@@ -144,6 +144,7 @@ refuses placeholders (`example`, `replace`, `changeme`, `.invalid`, `your-`) bef
 | `RETENTION_DAYS` | no, default 30 | Whole number, at least 1. Lifetime of every job. |
 | `DEMO_CLIENT_IDS` | open mode: yes | Set it to the same value as `DEFAULT_CLIENT_ID`. Then each user sees only their own jobs, parties and templates. Without it, strangers would share one workspace, and the installer refuses the bundle. Leave empty for a private firm. |
 | `DEMO_RETENTION_HOURS` | no, default 720 | Lifetime of files for tenants in `DEMO_CLIENT_IDS`: 720 hours is 30 days, the site's stated period. |
+| `MAX_REQUEST_BODY_KB` | no, default 128 | Whole number, at least 1. The largest JSON request body in KB, counted as the bytes arrive and checked before anything is parsed or sign-in is checked (`413 payload_too_large`). It does not apply to uploads (`limits.maxFileMb`, below) or saved edits (10 MB). |
 | `FILE_KEY` | **yes** | The encryption key, 1.5. |
 | `DRIVE_ENABLED`, `DRIVE_CLIENT_ID`, `DRIVE_CLIENT_SECRET`, `DRIVE_REDIRECT_URI`, `DRIVE_TOKEN_KEY` | only for Drive | Leave all commented out unless you completed the Google side. `DRIVE_REDIRECT_URI` is `<site-origin><base path>/workspace/settings/` and must be registered on a separate Web OAuth client. `DRIVE_TOKEN_KEY` is generated with `/opt/lipiparse/venv/bin/python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"` and must be backed up like `FILE_KEY`. Details: RUNBOOK, "Google Drive". |
 | `DEV_LOGIN` | never | Local development only. The installer refuses it. |
