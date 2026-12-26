@@ -14,7 +14,7 @@ ctaHref: /workspace/
 
 ## If something looks wrong
 
-Your changes are saved as a new revision called "Edited by you". The original OCR output is revision 1 and is never overwritten, so you can restore it at any time.
+Your changes are saved as a new revision called "Edited by you". The original reading is revision 1 and is never overwritten, so you can restore it at any time.
 
 ## Good to know
 

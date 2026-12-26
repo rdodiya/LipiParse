@@ -100,6 +100,25 @@ describe('landing page', () => {
     expect(text).not.toMatch(/\b(customers|rated|ratings|reviews|testimonials)\b|trusted by/i);
   });
 
+  it('says each retention fact once: the journey carries encryption and 30 days, the fact cards add only what is new', () => {
+    reducedMotion(false);
+    render(<Landing />);
+    expect([...document.querySelectorAll('.facts .big')].map((e) => e.textContent?.replace(/\s+/g, ' ').trim())).toEqual(['7-day grace', 'Saving to Google Drive Planned']);
+    const journey = document.querySelector('.vault')!.textContent ?? '';
+    expect(journey).toMatch(/search text/);
+    expect(journey).toMatch(/30 days/);
+    expect(document.body.textContent?.match(/Stored encrypted/g)).toHaveLength(1);
+  });
+
+  it('shows Debit and Credit as columns that a phone can drop, so the corrected Balance stays in view', () => {
+    reducedMotion(false);
+    render(<LandingDemo />);
+    const grid = screen.getByRole('table', { name: 'Sample extracted rows' });
+    const dropped = [...grid.querySelectorAll('.c-dc')].map((e) => e.textContent);
+    expect(dropped.slice(0, 2)).toEqual(['Debit', 'Credit']);
+    expect(grid.querySelectorAll('thead th:not(.c-dc)')).toHaveLength(4); // #, Date, Narration, Balance
+  });
+
   it('says Google Drive saving is planned and claims no working Drive', () => {
     reducedMotion(false);
     render(<Landing />);
@@ -127,7 +146,8 @@ describe('how a job runs (DESIGN.md Motion 12)', () => {
     expect(steps.map((li) => li.querySelector('h3')?.textContent)).toEqual([
       'Step 1: Upload', 'Step 2: Preview', 'Step 3: Edit and search', 'Step 4: Export',
     ]);
-    steps.forEach((li) => expect(li.querySelector('.flow-fig img[alt]:not([alt=""])')).toBeTruthy());
+    // Step 2 is drawn in HTML (readable at any width); the others are crops of the app.
+    steps.forEach((li, i) => expect(li.querySelector(i === 1 ? '.flow-fig [role="img"][aria-label]' : '.flow-fig img[alt]:not([alt=""])')).toBeTruthy());
     // A connector between steps, none after the last.
     expect(steps.map((li) => !!li.querySelector('.flow-link'))).toEqual([true, true, true, false]);
   });
@@ -136,7 +156,7 @@ describe('how a job runs (DESIGN.md Motion 12)', () => {
     reducedMotion(false);
     render(<Landing />);
     const imgs = [...document.querySelectorAll<HTMLImageElement>('.flow img')];
-    expect(imgs.length).toBe(10); // upload, review, edit, search, export: light and dark
+    expect(imgs.length).toBe(8); // upload, edit, search, export: light and dark (the preview step is drawn in HTML)
     for (const img of imgs) {
       expect(img.getAttribute('loading')).toBe('lazy');
       expect(Number(img.getAttribute('width'))).toBeGreaterThan(0);
@@ -146,7 +166,19 @@ describe('how a job runs (DESIGN.md Motion 12)', () => {
     expect(imgs.filter((i) => i.closest('picture')?.className === 'only-dark').length).toBe(imgs.length / 2);
     // Every wide crop has a narrower, legible crop for phones (the upload box is already small).
     const phone = [...document.querySelectorAll('picture.only-light source[media="(max-width: 640px)"]')].map((s) => s.getAttribute('srcset')?.match(/landing\/([a-z-]+)-light\.webp$/)?.[1]);
-    expect(phone).toEqual(['review-m', 'edit-m', 'search-m', 'export-m']);
+    expect(phone).toEqual(['edit-m', 'search-m', 'export-m']);
+  });
+
+  it('draws the preview step as text: the original line for row 7 above the rows, row 7 selected, labelled as sample data', () => {
+    reducedMotion(false);
+    render(<Landing />);
+    const fig = document.querySelector('.pv')!;
+    expect(fig.getAttribute('aria-label')).toMatch(/Sample data, not a real statement/);
+    expect(fig.querySelectorAll('.doc-line')).toHaveLength(3);
+    expect(fig.querySelector('.doc-line.is-line')?.textContent).toContain('Transfer / Oakwood Traders');
+    expect(fig.querySelector('.doc-line.is-line')?.textContent).toContain('33,530.00');
+    expect(fig.querySelector('tr.is-sel')?.textContent).toContain('33,630.00');
+    expect(fig.querySelectorAll('tbody tr')).toHaveLength(3);
   });
 
   it('the page figure marks four parts and the sheet lays them out in the order the Excel file is written, labelled as sample data', () => {
@@ -228,7 +260,7 @@ describe('the public site is for everyone, not one country', () => {
   it('states the three languages and offers more on request, with a link to contact', () => {
     reducedMotion(false);
     render(<Landing />);
-    const contact = screen.getByRole('link', { name: 'contact us right away' });
+    const contact = screen.getByRole('link', { name: 'contact us' });
     expect(contact.getAttribute('href')).toMatch(/#contact$/);
     expect(contact.closest('p')?.textContent).toMatch(/Gujarati, Hindi and English documents are supported today.*Need another language\?/);
   });

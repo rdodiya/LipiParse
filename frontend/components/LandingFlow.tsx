@@ -48,6 +48,46 @@ function Sheet() {
   );
 }
 
+/** Step 2, drawn in HTML so it stays readable at any width and follows the theme: three lines of an original statement,
+ * the one for row 7 marked, above the rows read from it with row 7 selected. Same made-up rows as the demo. Debit and Credit
+ * (class c-dc) are dropped on a phone. It claims no check: it only puts the line next to the row. */
+function Preview() {
+  type R = [string, string, string | null, string, string, string];
+  const rows: R[] = [
+    ['6', '12 Apr', 'gu', 'વીજળી બિલ', '255.00', '27,530.00'],
+    ['7', '15 Apr', null, 'Transfer / Oakwood Traders', '', '33,630.00'], // read as 33,630.00; the original line says 33,530.00
+    ['8', '18 Apr', 'gu', 'ચેક ક્લિયરિંગ 004512', '1,500.00', '32,030.00'],
+  ];
+  const lines: R[] = rows.map((r) => (r[0] === '7' ? [r[0], r[1], r[2], r[3], r[4], '33,530.00'] : r));
+  return (
+    <div className="pv card" role="img" aria-label={`The preview: three lines of the original statement, with the line for row 7 marked, above the rows read from them, with row 7 selected. ${SAMPLE_LABEL}.`}>
+      <div className="xl-bar pv-bar" aria-hidden="true"><span className="grow">Preview</span><span className="sample-tag">{SAMPLE_LABEL}</span></div>
+      <div className="pv-body" aria-hidden="true">
+        <p className="small muted">Original</p>
+        <div className="doc">
+          {lines.map(([n, d, lang, text, debit, bal]) => (
+            <div key={n} className={`doc-line${n === '7' ? ' is-line' : ''}`}>
+              <span>{d}</span><span lang={lang ?? undefined}>{text}</span><span className="num c-dc">{debit}</span><span className="num c-dc">{n === '7' ? '6,000.00' : ''}</span><span className="num">{bal}</span>
+            </div>
+          ))}
+        </div>
+        <p className="small muted">Rows read from it</p>
+        <table className="grid">
+          <thead><tr><th className="c-n">#</th><th>Date</th><th>Narration</th><th className="num c-dc">Debit</th><th className="num c-dc">Credit</th><th className="num">Balance</th></tr></thead>
+          <tbody>
+            {rows.map(([n, d, lang, text, debit, bal]) => (
+              <tr key={n} className={n === '7' ? 'is-sel' : undefined}>
+                <td className="c-n">{n}</td><td>{d}</td><td lang={lang ?? undefined}>{text}</td>
+                <td className="num c-dc">{debit}</td><td className="num c-dc">{n === '7' ? '6,000.00' : ''}</td><td className="num">{bal}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
 type Step = { title: string; icon: IconName; text: string; proof: string; fig: ReactNode };
 
 const STEPS: Step[] = [
@@ -61,9 +101,9 @@ const STEPS: Step[] = [
   {
     title: 'Preview',
     icon: 'eye',
-    text: 'Your original sits on the left, the extracted rows on the right, so you can read one against the other. Select a row to find its line.',
+    text: 'Your original sits beside the extracted rows, so you can read one against the other. Select a row to find its line.',
     proof: 'The original and the rows, side by side',
-    fig: <Shot name="review" w={1280} h={653} mobile={{ w: 884, h: 668 }} alt="The job page: the original statement on the left and the extracted rows on the right, with row 7 selected." />,
+    fig: <Preview />,
   },
   {
     title: 'Edit and search',
