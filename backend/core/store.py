@@ -506,9 +506,11 @@ class Store:
     # ---- search rows (core/search.py builds the text and the query) ----
 
     def replace_search_rows(self, client_id: str, user_id: str, job_id: str, rows: list[tuple[int | None, str]]) -> None:
-        """The job's search rows become `rows` [(row index or None for the job name, text)]."""
+        """The job's search rows become `rows` [(row index or None for the job name, text)]. A job deleted meanwhile
+        gets none: its text must not outlive it."""
         with self._tx() as db:
-            self._replace_search_rows(db, client_id, user_id, job_id, rows)
+            if db.execute("SELECT 1 FROM jobs WHERE client_id = ? AND id = ?", (client_id, job_id)).fetchone():
+                self._replace_search_rows(db, client_id, user_id, job_id, rows)
 
     @staticmethod
     def _replace_search_rows(db, client_id: str, user_id: str, job_id: str, rows: list[tuple[int | None, str]]) -> None:

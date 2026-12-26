@@ -49,7 +49,12 @@ def process(store: Store, registry: Registry, job: Job, **options) -> None:
             raise PipelineError("file_missing", "The uploaded file is no longer stored.")
         template = store.get_template(job.client_id, job.template_id) if job.template_id else None  # None: deleted since upload
         result = run_pipeline(job, build_steps(registry, names), data, document_type=doc_type, template=template, **options)
-        store.save_result(job.client_id, job.id, result)
+        try:
+            store.save_result(job.client_id, job.id, result)
+        except LookupError:  # deleted while it ran: nothing was written, no pages were used
+            log.info("job %s was deleted while it ran", job.id)
+            release_policy_hold(registry, job)
+            return
         try:
             reindex(store, job.client_id, job.id)
         except Exception as e:  # a search-index failure must not lose a saved result; the job is just not searchable
