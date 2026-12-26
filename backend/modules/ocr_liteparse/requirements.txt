@@ -4,3 +4,5 @@ uvicorn==0.58.0
 pydantic==2.14.4
 PyYAML==6.0.5
 liteparse==2.26.0   # Apache-2.0; wheels for Windows and Linux; bundles PDFium and Tesseract (no system packages)
+pillow==13.0.0   # reads an image's size from its header, so an oversized image is refused before it is decoded
+pypdf==7.4.2   # reads the size of a PDF's pictures from their dictionaries, nothing is decoded

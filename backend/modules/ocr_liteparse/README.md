@@ -12,7 +12,7 @@ repeats an earlier one (a logo on every page comes back once), or LiteParse skip
 20 pictures and 5 MB of raw bytes are returned, in reading order; the rest are counted in `images_skipped`. `images` and
 `images_skipped` are omitted when empty or 0. Formats are whatever the PDF holds (`png`, `jpg` seen). A failure reading
 pictures never fails the text: the pass is retried without them, and the text output is exactly what it was without pictures.
-All embedded pictures are held in memory before filtering (a PDF of many large scans can use noticeably more than text only).
+Pictures are asked for only when the pictures the PDF draws add up to at most `OCR_MAX_IMAGE_PIXELS` (counted from their headers); a PDF of many large scans returns none, and its text is read as usual.
 
 ## Engine
 
@@ -29,8 +29,15 @@ written answer before customers are charged. The engine sits behind the `Engine`
 |---|---|---|
 | `OCR_BACKEND` | `tesseract` | `tesseract` or `ocria-nano` (must be pulled first) |
 | `OCR_TESSDATA` | unset | Folder with `eng/hin/guj.traineddata`. Unset: Tesseract downloads them on first use (about 36 MB, needs network), so pre-seed this folder on the VM |
+| `OCR_MAX_FILE_MB` | `20` | Largest file, in MB. Keep it above `limits.maxFileMb` of every client that uses this module (the core refuses a larger upload first) |
+| `OCR_MAX_PAGE_PIXELS` | `24000000` | Most pixels of one page as it is rendered, and of an image file as it is decoded. A PDF page that would pass it is read at a lower resolution (down to 70 dpi, below that the file is refused); an image over it is refused from its header, before it is decoded (`page_too_large`). Measured with LiteParse 2.26.0: a 24 megapixel PNG peaks near 300 MB, 48 megapixels near 580 MB, a 12 megapixel photo near 190 MB, against `MemoryMax=320M` |
+| `OCR_MAX_IMAGE_PIXELS` | `40000000` | Most pixels of all the pictures a PDF draws, counted from their headers. Over it the pictures are not extracted and the text is read as usual (the response has no `images`) |
+| `OCR_MAX_TEXT_ITEMS` | `20000` | Most native text runs in one document, counted page by page before the word-box, font-code and picture passes (`too_much_text`). The `doc_table` module refuses 20,000 blocks too |
+| `OCR_MAX_TEXT_CHARS` | `1000000` | Most characters of native text in one document (`too_much_text`) |
 
-Limits (constants in `service.py`): 20 MB per file, 50 pages, 150 dpi OCR rendering (OCRia-nano: 250), one OCR worker.
+Fixed limits (constants in `service.py`): 50 pages, 150 dpi OCR rendering (OCRia-nano: 250), one OCR worker. Not bounded: a picture drawn
+inline in a page's content is not counted by `OCR_MAX_IMAGE_PIXELS`, and the pixels of a scanned page's embedded picture are decoded by the
+renderer whatever their number (a 35 megapixel colour scan inside a PDF peaked near 170 MB).
 
 ## Errors (all `retryable: false`)
 
@@ -39,7 +46,9 @@ Limits (constants in `service.py`): 20 MB per file, 50 pages, 150 dpi OCR render
 | `empty_file` | 400 | no bytes |
 | `corrupt_file` | 400 | not a PDF or image, or a PDF that cannot be read |
 | `unsupported_type` | 415 | a recognised but unsupported format (zip/Office, GIF, BMP, WebP, RTF) |
-| `file_too_large` | 413 | over 20 MB (checked from `Content-Length` before the body is read) |
+| `file_too_large` | 413 | over `OCR_MAX_FILE_MB` (checked from `Content-Length` before the body is read) |
+| `page_too_large` | 422 | an image over `OCR_MAX_PAGE_PIXELS`, or a PDF page too large to be read at 70 dpi or more within it |
+| `too_much_text` | 422 | more than `OCR_MAX_TEXT_ITEMS` runs or `OCR_MAX_TEXT_CHARS` characters of text |
 | `page_limit` | 422 | more than 50 pages (counted before any extraction) |
 | `password_required` | 422 | an encrypted PDF reached the module. The core opens locked PDFs at upload and sends the decrypted copy, so this is a fallback for a locked file the core could not read |
 | `invalid_request` | 422 | unknown `lang` |
