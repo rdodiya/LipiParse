@@ -4,6 +4,7 @@ delete, export or compare each other's jobs, parties or templates (always 404, n
 import pytest
 from fastapi.testclient import TestClient
 
+from tests.jobstate import finish
 from tests.keys import FILE_KEY
 from core.app import create_app
 from core.config import Config
@@ -29,7 +30,7 @@ def done_job(client, headers) -> str:
     store = client.app.state.store
     tenant = "demo" if headers in (D1, D2) else "firm"
     store.save_result(tenant, job["id"], JobResult(COLUMNS, [{"date": "01/04/2026", "amount": "1"}], []))
-    store.finish_job(job["id"], "done")
+    finish(store, job["id"], "done")
     return job["id"]
 
 
