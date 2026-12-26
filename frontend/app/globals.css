@@ -44,7 +44,8 @@
   --shadow-lg: 0 10px 30px -6px #0e1c1f29, 0 2px 6px #0e1c1f14;
   --radius: 0.5rem;
 
-  --font-sans-stack: "Inter", "Noto Sans Gujarati", "Noto Sans Devanagari", system-ui, sans-serif;
+  /* The three variables are set on <html> by next/font in app/layout.tsx (Inter, Noto Sans Gujarati, Noto Sans Devanagari). */
+  --font-sans-stack: var(--font-inter), var(--font-gujarati), var(--font-devanagari), system-ui, sans-serif;
   --font-mono-stack: ui-monospace, "SFMono-Regular", Consolas, monospace;
   --header-h: 60px;
   /* Motion: explain a change of state (DESIGN.md "Motion"). */
@@ -115,8 +116,8 @@ body {
   font: 400 0.9375rem/1.55 var(--font-sans-stack); color: var(--foreground); background: var(--background);
   -webkit-font-smoothing: antialiased; scrollbar-color: var(--input) var(--background);
 }
-:lang(gu) { font-family: "Noto Sans Gujarati", var(--font-sans-stack); }
-:lang(hi) { font-family: "Noto Sans Devanagari", var(--font-sans-stack); }
+:lang(gu) { font-family: var(--font-gujarati), var(--font-sans-stack); }
+:lang(hi) { font-family: var(--font-devanagari), var(--font-sans-stack); }
 h1, h2, h3, p, ul, ol, figure { margin: 0; }
 h1, h2, h3 { font-weight: 600; letter-spacing: -0.015em; line-height: 1.25; text-wrap: balance; }
 h1 { font-size: 1.5rem; }
