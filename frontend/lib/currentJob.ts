@@ -13,6 +13,11 @@ export function setCurrentJob(id: string) {
   window.dispatchEvent(new Event(EVENT));
 }
 
+export function clearCurrentJob() {
+  try { sessionStorage.removeItem(KEY); } catch { /* storage blocked: nothing was kept */ }
+  window.dispatchEvent(new Event(EVENT));
+}
+
 /** null on the server and first client render, then the stored id. */
 export const useCurrentJob = () =>
   useSyncExternalStore(

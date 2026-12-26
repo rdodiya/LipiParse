@@ -6,9 +6,9 @@ import Icon, { type IconName } from '@/components/Icon';
 
 const STEPS: { title: string; icon: IconName; text: string }[] = [
   { title: 'Upload', icon: 'upload', text: 'A PDF, a scan or a phone photo.' },
-  { title: 'Stored encrypted', icon: 'lock', text: 'The file, and the rows and text read from it, are locked on our server.' },
+  { title: 'Stored encrypted', icon: 'lock', text: 'The file, its rows, the text around the table, your edits and the search text.' },
   { title: 'Reviewed by you', icon: 'eye', text: 'Compare, fix any cell, then export.' },
-  { title: 'Deleted', icon: 'trash', text: 'At once from History, or after 30 days.' },
+  { title: 'Deleted', icon: 'trash', text: 'Files and results are deleted after 30 days, or at once from History.' },
 ];
 
 export default function FileJourney() {

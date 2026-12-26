@@ -21,8 +21,8 @@ export function buildCsp({ apiOrigin, dev }: { apiOrigin: string; dev: boolean }
   const directives: Record<string, string[]> = {
     'default-src': ["'self'"],
     'script-src': ["'self'", "'unsafe-inline'", `${GOOGLE_SIGN_IN}client`, ...(dev ? ["'unsafe-eval'"] : [])],
-    'style-src': ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com', `${GOOGLE_SIGN_IN}style`],
-    'font-src': ['https://fonts.gstatic.com'],
+    'style-src': ["'self'", "'unsafe-inline'", `${GOOGLE_SIGN_IN}style`],
+    'font-src': ["'self'"],
     'img-src': ["'self'", 'blob:', 'data:', `https://${GOOGLE_PHOTO_HOST}`],
     'connect-src': ["'self'", api, GOOGLE_SIGN_IN, ...(dev ? ['ws://localhost:*'] : [])],
     'frame-src': ['blob:', GOOGLE_SIGN_IN],

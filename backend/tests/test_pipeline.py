@@ -154,6 +154,40 @@ def test_unexpected_crash_fails_the_job_and_the_worker_survives(tmp_path, monkey
         assert "secret" not in failed.error_message  # no content in what the user or the log sees
 
 
+def _delete_after(monkeypatch, target, name):
+    """Wrap `target.name` so the job is deleted right after the call returns (a user's delete landing at that stage)."""
+    real = getattr(target, name)
+
+    def wrapped(*a, **k):
+        out = real(*a, **k)
+        wrapped.store.delete_job("tenant-a", wrapped.job_id)
+        return out
+
+    monkeypatch.setattr(target, name, wrapped)
+    return wrapped
+
+
+@pytest.mark.parametrize("stage", ["claimed", "input_read", "pipeline", "saved", "reading_result_to_index", "finished"])
+def test_delete_while_processing_ends_quietly_and_leaves_nothing(tmp_path, monkeypatch, caplog, stage):
+    with system(tmp_path) as (_, store, registry):
+        job = new_job(store)
+        hook = {"claimed": (store, "claim_next_job"), "input_read": (store, "read_input"), "pipeline": ("core.worker", "run_pipeline"),
+                "saved": (store, "save_result"), "reading_result_to_index": (store, "get_result"), "finished": (store, "finish_job")}[stage]
+        target = hook[0] if not isinstance(hook[0], str) else __import__(hook[0], fromlist=["x"])
+        wrapped = _delete_after(monkeypatch, target, hook[1])
+        wrapped.store, wrapped.job_id = store, job.id
+        with caplog.at_level("INFO"):
+            assert work(store, registry)[0] is True
+        assert "crashed" not in caplog.text
+        monkeypatch.undo()
+        with store._db() as db:
+            left = {t: db.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("jobs", "results", "images", "search_index")}
+        assert left == {"jobs": 0, "results": 0, "images": 0, "search_index": 0}
+        assert not [p for p in store.files_dir.rglob("*") if p.is_file()]
+        later = new_job(store)  # the worker is alive and the queue moves on
+        assert work(store, registry)[0] is True and store.get_job("tenant-a", later.id).status == "done"
+
+
 def test_result_endpoint_is_tenant_scoped_and_409_until_done(tmp_path):
     with system(tmp_path) as (client, store, registry):
         job = new_job(store)
@@ -187,3 +221,59 @@ def test_revision_1_is_never_overwritten(tmp_path):
     assert store.get_result("tenant-a", job.id).revision == 2
     assert store.get_result("tenant-a", job.id, revision=1).rows == [{"a": 1}]
     assert store.delete_job("tenant-a", job.id) and store.get_result("tenant-a", job.id) is None
+
+
+def test_a_module_that_comes_back_within_the_wait_does_not_fail_the_job(tmp_path):
+    with system(tmp_path) as (_, store, registry):
+        job = new_job(store)
+        up = registry.modules["ocr"]
+        registry.modules["ocr"] = "http://127.0.0.1:9"  # restarting
+        pauses = []
+
+        def sleep(seconds):
+            pauses.append(seconds)
+            registry.modules["ocr"] = up
+
+        assert run_once(store, registry, sleep=sleep, backoff=0.01) is True
+        assert pauses == [5] and store.get_job("tenant-a", job.id).status == "done"
+
+
+def test_a_module_that_stays_down_fails_the_job_after_about_two_minutes_with_one_release(tmp_path, monkeypatch):
+    released = []
+    monkeypatch.setattr("core.worker.release_policy_hold", lambda registry, job: released.append(job.id))
+    with system(tmp_path) as (_, store, registry):
+        job = new_job(store)
+        registry.modules["ocr"] = "http://127.0.0.1:9"
+        _, sleeps = work(store, registry)
+        failed = store.get_job("tenant-a", job.id)
+        assert failed.status == "failed" and failed.error_code == "module_unavailable" and "not reachable" in failed.error_message
+        assert 100 <= sum(sleeps) <= 120 and released == [job.id]
+
+
+def test_a_job_deleted_while_it_waits_for_a_module_is_dropped_with_one_release(tmp_path, monkeypatch):
+    released = []
+    monkeypatch.setattr("core.worker.release_policy_hold", lambda registry, job: released.append(job.id))
+    with system(tmp_path) as (_, store, registry):
+        job = new_job(store)
+        registry.modules["ocr"] = "http://127.0.0.1:9"
+        pauses = []
+
+        def sleep(seconds):
+            pauses.append(seconds)
+            store.delete_job("tenant-a", job.id)
+
+        run_once(store, registry, sleep=sleep, backoff=0.01)
+        assert pauses == [5] and store.get_job("tenant-a", job.id) is None and released == [job.id]
+
+
+def test_a_timeout_is_not_waited_for(tmp_path, monkeypatch):
+    import httpx
+
+    def slow(*args, **kwargs):
+        raise httpx.ReadTimeout("slow")
+
+    monkeypatch.setattr("core.pipeline.httpx.post", slow)
+    with system(tmp_path) as (_, store, registry):
+        job = new_job(store)
+        _, sleeps = work(store, registry)
+        assert store.get_job("tenant-a", job.id).error_code == "module_timeout" and sleeps == []

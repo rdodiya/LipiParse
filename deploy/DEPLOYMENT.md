@@ -58,8 +58,8 @@ Frontend (section 2):
 - `frontend/public/config.json`: `{"apiBase":"https://<api-host>","contactEmail":"<address>"}`.
 - Repository variable `NEXT_PUBLIC_API_ORIGIN` = `https://<api-host>` (2.1). Run the workflow after setting it (2.6).
 - `pages.yml` already builds for `/<repo name>`, which is right for github.io. Nothing to change for the base path.
-- `NEXT_PUBLIC_SITE_ORIGIN` is not passed by the workflow and defaults to `https://rdodiya.github.io`: correct for this
-  account, so no edit is needed now. It only has to change with the custom domain.
+- `pages.yml` passes `NEXT_PUBLIC_SITE_ORIGIN` as `https://<repository owner>.github.io`, which is right for this account.
+  It only has to change with the custom domain.
 - Google authorized JavaScript origin: `https://rdodiya.github.io`.
 
 Open sign-in means any Google account can create a workspace and upload documents. Add the abuse protection discussed in 4.3
@@ -249,7 +249,7 @@ certain internal names appear in the output.
 | `apiBase` | committed file `frontend/public/config.json` | Edit and commit: `{"apiBase":"https://<api-host>","contactEmail":"<address>"}` | The URL the browser calls. Must have the same origin as `NEXT_PUBLIC_API_ORIGIN`; `check:out` fails the build otherwise. |
 | `contactEmail` | same file | same | The address the landing page's contact form opens a `mailto:` to. The file is public, so this address is public. Empty means the form says enquiries are not set up. |
 | `NEXT_PUBLIC_BASE_PATH` | set **inside the workflow** | `pages.yml`, build and e2e steps | Hard-coded to `/<repo name>`. Correct for `https://<user>.github.io/<repo>/`. For a custom domain it must become empty (2.4). |
-| `NEXT_PUBLIC_SITE_ORIGIN` | read by `lib/site.ts`, **not passed by `pages.yml`** | edit the workflow to add `NEXT_PUBLIC_SITE_ORIGIN: ${{ vars.NEXT_PUBLIC_SITE_ORIGIN }}` (or a literal) to the build step | Origin used for canonical links, Open Graph URLs, `sitemap.xml` and the `Sitemap:` line in `robots.txt`. Unset, it defaults to the origin written in `lib/site.ts`. Check that default is yours. |
+| `NEXT_PUBLIC_SITE_ORIGIN` | read by `lib/site.ts`, set in the `pages.yml` build step | `https://${{ github.repository_owner }}.github.io` today; a literal (or a repository variable) for a custom domain | Origin used for canonical links, the absolute `og:image` URL, `sitemap.xml` and the `Sitemap:` line in `robots.txt`. Unset, it defaults to the origin written in `lib/site.ts`. |
 
 Note the trap in the build: with the variable unset and `config.json` still on `localhost`, the build **passes**
 `check:out` (both say localhost) and deploys a site that cannot reach your API. After the first deploy, check 2.7.
@@ -336,9 +336,10 @@ red `e2e` still publishes). Pushes that touch only `backend/` or `deploy/` do no
 - Hard-coded link lists do **not** follow the content folder: `PUBLIC_NAV` in `lib/site.ts`, `FOOT_LINKS` in
   `app/layout.tsx` and `RELATED` in `app/[...slug]/page.tsx`. If a page is renamed or removed, edit those too. GitHub Pages
   cannot do server-side redirects and the repository has no redirect mechanism, so a removed URL becomes the 404 page.
-- `npm run check:out` still requires `privacy/index.html` (with its encryption and 30-day wording), at least one
-  `convert/*/index.html` with a title, description and canonical, a sitemap that lists the privacy page, and a `robots.txt`
-  with a `Sitemap:` line. Removing the last convert page, or the privacy page, fails the build.
+- `npm run check:out` still requires `privacy/index.html` (with its encryption and 30-day wording) and `terms/index.html`, at
+  least one `convert/*/index.html` with a title, description and canonical, a sitemap that lists the privacy and terms pages,
+  and a `robots.txt` with a `Sitemap:` line. Removing the last convert page, or the privacy or terms page, fails the build.
+  `FOOT_LINKS` and `RELATED` also link the terms page.
 
 ### 3.2 robots.txt and the sitemap file: the project-path problem
 
@@ -374,18 +375,19 @@ Do this by hand; the repository has no verification mechanism.
 ### 3.5 Metadata, social preview, structured data
 
 Present in code: a title (template `%s | LipiParse`), a description, canonical, and Open Graph `type`, `title`,
-`description`, `url`, `siteName`, on the landing page and every content page. `<html lang="en">`.
+`description`, `url`, `siteName`, `image` (an absolute URL to `og.png`, 1200x630) with Twitter/X `summary_large_image` tags, on
+the landing page and every content page. A favicon (`icon.svg`, `icon-32.png`) and an apple touch icon, in `frontend/public/`.
+Sign-in, the workspace and the 404 page have their own titles and descriptions. `<html lang="en">`.
 
-Not present (each is a gap, see section 5): an Open Graph or social **image**, Twitter/X card tags, a favicon or app icon
-(there is none in `public/` or `app/`), **structured data** (no JSON-LD of any kind), `hreflang` or non-English pages (the
-Gujarati and Hindi support is for uploaded documents, the site itself is English only), a web app manifest. Until an image
-is added, a shared link shows text only.
+Not present (each is a gap, see section 5): **structured data** (no JSON-LD of any kind), `hreflang` or non-English pages (the
+Gujarati and Hindi support is for uploaded documents, the site itself is English only), a web app manifest.
 
 ### 3.6 Analytics
 
-None exists: no analytics script and no cookies. Because the CSP allows scripts only from the site and Google sign-in, any
-analytics service will be blocked until its origin is added in `lib/csp.ts` (and the service's own connect and script hosts
-for it). Decide before adding one; the privacy page and footer currently describe the data kept and would need updating.
+None exists: no analytics script and no cookies, and the privacy page says so. Because the CSP allows scripts only from the site
+and Google sign-in, any analytics service will be blocked until its origin is added in `lib/csp.ts` (and the service's own
+connect and script hosts for it). Decide before adding one; the privacy page ("Cookies, tracking and fonts", "Other companies")
+would need updating first.
 
 ---
 
@@ -404,11 +406,12 @@ project path.
 
 ### 4.2 Keeping the signed-in app out of search results
 
-What exists: the sign-in page and everything under `/workspace/` are disallowed in `robots.txt`, left out of the sitemap, and
-the workspace shows nothing without a token (the pages are empty shells; data comes from the API). What does not exist: a
-`noindex` meta tag on those pages. A disallowed URL can still appear in results if another site links to it. Adding
-`robots: { index: false }` to the metadata of `app/workspace/layout.tsx` and `app/login/page.tsx` would be the fix. A
-crawler only sees `noindex` if it may fetch the page, so remove those two `Disallow` lines when you add it. The API itself serves JSON only, behind `Content-Security-Policy: default-src 'none'`; adding
+What exists: the sign-in page and everything under `/workspace/` carry `<meta name="robots" content="noindex, nofollow">`
+(`app/login/layout.tsx`, `app/workspace/layout.tsx`; `check:out` requires it), are left out of the sitemap, are disallowed in
+`robots.txt`, and the workspace shows nothing without a token (the pages are empty shells; data comes from the API). On a
+project path `robots.txt` is ignored, so `noindex` is what does the work there. A crawler only sees `noindex` if it may fetch
+the page, so on the custom domain consider removing the two `Disallow` lines in `app/robots.ts` (and the matching assertion in
+`tests/seo.test.tsx`). The API itself serves JSON only, behind `Content-Security-Policy: default-src 'none'`; adding
 `X-Robots-Tag "noindex"` to its Caddy `header` block would keep it out of indexes.
 
 ### 4.3 What protects the API today
@@ -441,15 +444,16 @@ Collected from the sections above, so nothing is assumed:
 1. No automated backend deployment; the VM, DNS and Caddy steps are manual. The installer, units and Caddyfile have never
    been run on a real VM (RUNBOOK, "What has NOT been verified"). Google sign-in has not been exercised end to end.
 2. No backup script, schedule or tested restore; no key escrow beyond your own vault.
-3. `pages.yml` hard-codes the project base path and does not pass `NEXT_PUBLIC_SITE_ORIGIN`; a custom domain needs a workflow
-   edit. A deploy with defaults succeeds but points at `localhost` and the wrong origin.
+3. `pages.yml` hard-codes the project base path and derives `NEXT_PUBLIC_SITE_ORIGIN` from the repository owner; a custom domain
+   needs a workflow edit. A deploy with defaults succeeds but points at `localhost` until `config.json` is changed.
 4. `robots.txt` and the sitemap are served under the project path on `github.io`, where crawlers ignore robots.txt.
-5. No AI-crawler rules, no `noindex` on signed-in routes, no search-engine verification file or tag.
-6. No social image, Twitter/X card, favicon, structured data, manifest, `hreflang`, or analytics.
+5. No AI-crawler rules, no search-engine verification file or tag.
+6. No structured data, manifest or `hreflang`. No analytics (by choice; the privacy page says so).
 7. No rate limiting, WAF, CDN, fail2ban, monitoring or alerting (4.3).
 8. No redirect mechanism for renamed or removed pages; navigation lists are hard-coded in three files (3.1).
 9. OCR languages beyond English, Hindi and Gujarati need a code change as well as data files (1.6).
-10. No terms-of-service page; the privacy page is the only legal page. Not reviewed here for any jurisdiction.
+10. The terms and privacy pages are drafts written from the code, with no company name, address or governing law. Not reviewed
+    by a lawyer or for any jurisdiction (7, E).
 
 ---
 
@@ -461,3 +465,110 @@ Collected from the sections above, so nothing is assumed:
 4. GitHub: Pages source, variable, `config.json` (2.2, 2.3). Merge to `main`. The custom domain and its workflow edits (2.4) come later.
 5. Run RUNBOOK step 11 against the live site. Then Search Console and the checks in 3.3 and 3.4.
 6. Backups (1.9) and a test restore, before real users arrive.
+
+---
+
+## 7. Launch checklist (only what is done at or after deployment)
+
+Found by checking the built site and the code against a launch list. The site at `https://rdodiya.github.io/<repo>/` is already
+published by the workflow, but its `config.json` still says `localhost`, so it cannot reach any API yet. The code and content gaps
+the audit found are closed in the repository: a terms page and a rewritten privacy page (drafts, see E), a favicon, an apple
+touch icon and a social preview image, fonts served by the site itself (no request to Google Fonts), `noindex` on sign-in and the
+workspace, titles and descriptions for sign-in, workspace and 404, and no analytics (stated on the privacy page). What is left is
+what needs a deployment step or a decision, below. Placeholders as in the rest of this file.
+
+**A. Before you tell anyone (in this order)**
+
+1. API on HTTPS: DNS `A` record for `<api-host>`, Caddy block with that host (1.7). Check on your own machine:
+   `curl -sI http://<api-host>/public-config` answers a redirect to `https://`; `curl -sI https://<api-host>/public-config`
+   shows `strict-transport-security` and a valid certificate. (Caddy redirects port 80 itself; the Caddyfile has never been run, 1.7.)
+2. `frontend/public/config.json`: `{"apiBase":"https://<api-host>","contactEmail":"<role address>"}`. Use an address you are
+   happy to publish: the file is public and the built site shows it. Today it holds a personal address.
+3. Repository variable `NEXT_PUBLIC_API_ORIGIN` = `https://<api-host>`; then run the workflow (2.6). `check:out` accepts
+   `localhost` and `http://`, so it will not catch a forgotten step 2 or 3: read the live file.
+   `curl -s <site-origin><base path>/config.json`
+4. Google Cloud console: authorized JavaScript origin `<site-origin>` (1.3), consent screen **In production** (otherwise only
+   test users sign in). Put the site's privacy page (`<site-origin><base path>/privacy/`) and terms page (`.../terms/`) on the
+   consent screen. Google's rules for
+   the consent screen's home-page and privacy links, and whether a `github.io` project path is accepted there, are not in this
+   repository: check them in the console. A custom domain removes that doubt.
+5. Open sign-in abuse limits: the example bundle has **no `policy` module**, so open mode would be unlimited. Add the `policy:` line
+   to `modules.yaml` (`../second-example`). `policy_demo` allows 2 lifetime scans per user, 3 scans per IP address per UTC day
+   and 3 pages per scan (the table in section 0 omits the per-user limit). Neither it nor anything else limits request rate (4.3):
+   put a CDN or rate limiter in front of `<api-host>` before announcing widely, and install fail2ban on the VM.
+6. Monitoring: an outside uptime check on `https://<api-host>/status` (needs no sign-in) with an e-mail alert; one on the site.
+7. Backups and a test restore (1.9).
+
+**B. Right after the deploy (about 10 minutes)**
+
+```
+curl -sI http://<site-host><base path>/ | head -3                         # 301 to https (GitHub does this)
+curl -sI https://<site-host><base path>/ | grep -i strict-transport       # present (GitHub sets it)
+curl -s -o /dev/null -w '%{http_code}\n' https://<site-host><base path>/no-such-page/   # 404, and the page shows "Page not found"
+curl -s <site-origin><base path>/sitemap.xml | head                        # every <loc> starts with <site-origin><base path>
+curl -s <site-origin><base path>/privacy/ | grep -o '<link rel="canonical"[^>]*>'
+curl -s <site-origin><base path>/terms/ | grep -o '<title>[^<]*</title>'                    # Terms | LipiParse
+curl -s <site-origin><base path>/ | grep -oE '<(meta property="og:image"|link rel="(icon|apple-touch-icon)")[^>]*>'   # absolute og:image; icon hrefs under <base path>
+curl -sI <site-origin><base path>/og.png | head -1                                          # 200, and the same for /icon.svg, /icon-32.png, /apple-touch-icon.png
+curl -s <site-origin><base path>/login/ | grep -o '<meta name="robots"[^>]*>'              # noindex, nofollow (same for /workspace/)
+curl -s <site-origin><base path>/ | grep -c 'fonts.g'                                       # 0: nothing is fetched from Google Fonts
+curl -si https://<api-host>/public-config -H 'Origin: https://evil.example' | head -1   # 403
+```
+
+Then in a browser: no console errors, and in the Network tab no request to `fonts.googleapis.com` or `fonts.gstatic.com` (the
+only outside host is `accounts.google.com`, on the sign-in page). Sign in with a Google account that is not yours, upload a
+file, delete it from History. Run a Lighthouse pass (Chrome DevTools, mobile) on `/` and `/login/` and keep the scores as the baseline.
+
+**C. Search engines and previews (after the first good deploy)**
+
+1. Search Console (3.4): add the property, submit `<site-origin><base path>/sitemap.xml` (it lists the public pages only: the
+   landing page, the content pages, terms and privacy). On a project path `robots.txt` is ignored (3.2); `noindex` on sign-in
+   and the workspace is what keeps them out of results.
+2. Paste the landing page URL into a link-preview checker; check the title, description and the 1200x630 image. Previews are
+   cached by the sites that show them, so re-check after any change to `og.png`.
+
+**D. When the custom domain is added (2.4), also**
+
+1. Pages, Custom domain: enter it and tick **Enforce HTTPS** (wait for the certificate), then repeat B against `<new-origin>` with an
+   empty `<base path>`.
+2. `NEXT_PUBLIC_BASE_PATH` empty in `build` and `e2e`; `NEXT_PUBLIC_SITE_ORIGIN` = `<new-origin>` in the `build` step of `pages.yml`
+   (it is derived from the repository owner today). The icons and the preview image follow both.
+3. `CORS_ORIGIN`, the Google authorized origin, `DRIVE_REDIRECT_URI` if used: `<new-origin>`; restart the core. Do not leave the
+   old origin in either.
+4. `curl -s https://<new-host>/robots.txt` now shows your rules at the host root; resubmit the sitemap in Search Console
+   (a new property for the new origin). Consider dropping the `Disallow` lines for sign-in and the workspace in `app/robots.ts`
+   so crawlers may fetch those pages and see `noindex` (4.2).
+5. Edit the privacy page's "Other companies" entry for GitHub (the site is then served from wherever the domain points).
+
+**E. The terms and privacy pages (`frontend/content/terms.md`, `privacy.md`) are drafts**
+
+Every factual statement in the privacy page was checked against the backend code and the deployment files, so it says what the
+software does when set up as this guide sets it up. Three kinds of thing still need a person.
+
+*To supply or decide (the pages work without them, but a lawyer will usually want them):* a company or legal name for "we";
+a postal address; the governing law and where disputes are heard; an age limit; whether and when paid plans start (the terms say
+only that none is priced); a role address instead of a personal one (`config.json`, `content/terms.md`, `content/privacy.md`,
+the pages are plain text, so edit all three together); a retention period for the free-trial records (below).
+
+*For a lawyer to read, for the countries you serve:* the whole terms page (licence to process files, "we use them for nothing
+else", the limit on responsibility, the right to change the terms by changing the date, suspension); the privacy page's
+"Your files" sections if you serve people who have data-protection rights over their own or their clients' data (it names no
+legal basis, no right of access or erasure, no processor or controller roles, and no data location, on purpose).
+
+*Facts the pages state that depend on how the VM is set up; check each on the live system:*
+
+1. Retention is 30 days: `RETENTION_DAYS=30` and `DEMO_RETENTION_HOURS=720` in `core.env`, the public tenant listed in
+   `DEMO_CLIENT_IDS` (this is also what makes one person's jobs invisible to the next: "other people who sign in cannot see
+   them"), and the nightly timer running: `systemctl list-timers 'lipiparse-retention@*'`.
+2. Documents are read on the VM and sent nowhere else: every `modules.yaml` entry points at `127.0.0.1`.
+3. The access log is the one in `deploy/Caddyfile` (no query strings, no `Authorization` or `Cookie`, 5 files of 10 MiB), and
+   the units run `--no-access-log`.
+4. A `policy:` line is in `modules.yaml` (A.5). The privacy page says the free-trial record holds the account ID, the IP address,
+   the time and the pages used, and that deleting a job does not remove it. **Nothing deletes those rows.** Decide a period and
+   add a job for it, or accept that they stay, and say which on the page.
+5. Backups (1.9): a restored backup holds jobs that were deleted since. The privacy page does not mention backups because none is
+   defined yet. When one is, add a sentence with its retention.
+6. "A party name cannot be deleted in the app yet: write to us and we will remove it": there is no delete button for a party,
+   so you remove it by hand in `core.db`. Add the button, or change the sentence.
+7. "We do not store your email address": true of the core and of `policy_demo` and `policy_plans`. A different policy module
+   receives the email on each scan request, so check what any other one keeps.

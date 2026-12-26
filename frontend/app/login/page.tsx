@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useState } from 'react';
 import GoogleSignIn from '@/components/GoogleSignIn';
@@ -7,6 +8,7 @@ import Icon, { Logo } from '@/components/Icon';
 import Mark from '@/components/Mark';
 import { safeNext, useAuth } from '@/lib/auth';
 import { RequireConfig, useConfig } from '@/lib/configContext';
+import { hasDrafts } from '@/lib/drafts';
 
 function SignInOptions() {
   const config = useConfig();
@@ -43,6 +45,9 @@ function Login() {
   const router = useRouter();
   const next = safeNext(useSearchParams().get('next')) ?? '/workspace/';
   const { ready, token } = useAuth();
+  // Read after mount: the prerendered page has no edits to mention.
+  const [kept, setKept] = useState(false);
+  useEffect(() => setKept(hasDrafts()), []);
   // Covers both a fresh sign-in and arriving here already signed in.
   useEffect(() => {
     if (ready && token) router.replace(next);
@@ -55,9 +60,10 @@ function Login() {
           <div className="card-header">
             <Logo className="logo auth-logo" />
             <h1>Sign in</h1>
-            <p className="card-description">Use your Google account.</p>
+            <p className="card-description">Use your Google account</p>
           </div>
           <div className="card-content">
+            {kept && <p role="status">You have edits that are not saved. Sign in with the same Google account to get them back.</p>}
             <RequireConfig>
               <SignInOptions />
             </RequireConfig>
@@ -66,8 +72,8 @@ function Login() {
         <div className="keep">
           <Icon name="lock" />
           <p>
-            <span className="strong">What we keep.</span> Your Google email, and the files and results of your jobs for 30 days, stored encrypted.
-            You can delete any job at once from History.
+            <span className="strong">What we keep.</span> The files and results of your jobs for 30 days, stored encrypted, and the ID Google gives your account.
+            You can delete any job at once from History. Read the <Link className="link" href="/privacy/">privacy notes</Link> and the <Link className="link" href="/terms/">terms</Link>.
           </p>
         </div>
       </div>

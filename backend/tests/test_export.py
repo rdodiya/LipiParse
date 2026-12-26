@@ -14,6 +14,7 @@ from openpyxl import load_workbook
 from PIL import Image
 
 from contracts.stubs import create_stub, serve_in_thread
+from tests.jobstate import finish
 from tests.keys import FILE_KEY
 from core.app import create_app
 from core.config import Config
@@ -64,7 +65,7 @@ def png() -> bytes:
 def done_job(store, name="statement.pdf", tenant="tenant-a", rows=ROWS, details=(), images=None):
     job = store.create_job(tenant, "u@local", name, b"%PDF-1.4 test")
     store.save_result(tenant, job.id, JobResult(COLUMNS, rows, [], details=list(details), images=images))
-    store.finish_job(job.id, "done")
+    finish(store, job.id, "done")
     return job
 
 
@@ -125,7 +126,7 @@ def test_export_not_done_is_409_not_ready_and_failed_is_job_failed(tmp_path):
         r = client.get(f"/jobs/{queued.id}/export?format=csv", headers=A)
         assert r.status_code == 409 and r.json() == {"code": "not_ready", "message": r.json()["message"], "retryable": True}
         failed = store.create_job("tenant-a", "u@local", "f.pdf", b"%PDF")
-        store.finish_job(failed.id, "failed", "module_error", "ocr broke")
+        finish(store, failed.id, "failed", "module_error", "ocr broke")
         assert client.get(f"/jobs/{failed.id}/export?format=csv", headers=A).json()["code"] == "job_failed"
 
 

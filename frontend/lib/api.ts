@@ -47,7 +47,7 @@ export function createApi(cfg: { apiBase: string }, getToken: () => string | nul
       e.retryable ?? res.status >= 500,
       res.status,
     );
-    if (res.status === 401) onUnauthorized();
+    if (res.status === 401 && getToken() === token) onUnauthorized(); // a late 401 for an old token must not end a newer session
     throw err;
   }
 

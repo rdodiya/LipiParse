@@ -1,8 +1,21 @@
 import { cleanup, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+// next/font only works inside the Next build; the layout's metadata is all this file needs from it.
+vi.mock('next/font/google', () => {
+  const font = () => ({ variable: '--font-x', className: 'font-x' });
+  return { Inter: font, Noto_Sans_Gujarati: font, Noto_Sans_Devanagari: font };
+});
+
 import ContentPage, { dynamicParams, generateMetadata, generateStaticParams } from '@/app/[...slug]/page';
+import { metadata as rootMeta } from '@/app/layout';
+import { metadata as loginMeta } from '@/app/login/layout';
+import { metadata as notFoundMeta } from '@/app/not-found';
+import { metadata as landingMeta } from '@/app/page';
 import robots, { dynamic as robotsDynamic } from '@/app/robots';
 import sitemap, { dynamic as sitemapDynamic } from '@/app/sitemap';
+import { metadata as workspaceMeta } from '@/app/workspace/layout';
+import { OG_IMAGE } from '@/lib/site';
 
 afterEach(cleanup);
 const params = (...slug: string[]) => ({ params: Promise.resolve({ slug }) });
@@ -23,6 +36,39 @@ describe('sitemap and robots', () => {
     const rule = Array.isArray(r.rules) ? r.rules[0] : r.rules;
     expect(rule.disallow).toEqual(expect.arrayContaining([expect.stringMatching(/\/workspace\/$/)]));
     expect(r.sitemap).toMatch(/\/sitemap\.xml$/);
+  });
+});
+
+describe('titles, indexing and the social preview', () => {
+  it('sign-in and workspace have their own title and description and ask not to be indexed; 404 has a title', () => {
+    for (const [meta, title] of [[loginMeta, 'Sign in'], [workspaceMeta, 'Workspace'], [notFoundMeta, 'Page not found']] as const) {
+      expect(meta.title).toBe(title);
+      expect(meta.description).toBeTruthy();
+    }
+    expect(loginMeta.robots).toEqual({ index: false, follow: false });
+    expect(workspaceMeta.robots).toEqual({ index: false, follow: false });
+    expect(rootMeta.robots).toBeUndefined(); // the public pages stay indexable
+  });
+
+  it('lists terms and privacy in the sitemap, and only pages that may be indexed', () => {
+    const urls = sitemap().map((e) => e.url);
+    expect(urls).toEqual(expect.arrayContaining([expect.stringMatching(/\/terms\/$/), expect.stringMatching(/\/privacy\/$/)]));
+    expect(urls.some((u) => /\/(login|workspace)\//.test(u))).toBe(false);
+  });
+
+  it('points every page that sets its own Open Graph at the same absolute 1200x630 image', async () => {
+    expect(OG_IMAGE).toMatchObject({ width: 1200, height: 630 });
+    expect(OG_IMAGE.url).toMatch(/^https?:\/\/.+\/og\.png$/);
+    expect(rootMeta.openGraph).toMatchObject({ images: [OG_IMAGE] });
+    expect(rootMeta.twitter).toMatchObject({ card: 'summary_large_image', images: [OG_IMAGE] });
+    expect(landingMeta.openGraph).toMatchObject({ images: [OG_IMAGE] });
+    expect((await generateMetadata(params('terms'))).openGraph).toMatchObject({ images: [OG_IMAGE] });
+  });
+
+  it('has a favicon (svg and png) and an apple touch icon', () => {
+    const icons = rootMeta.icons as { icon: { url: string }[]; apple: string };
+    expect(icons.icon.map((i) => i.url)).toEqual(expect.arrayContaining([expect.stringMatching(/\/icon\.svg$/), expect.stringMatching(/\/icon-32\.png$/)]));
+    expect(icons.apple).toMatch(/\/apple-touch-icon\.png$/);
   });
 });
 
@@ -48,7 +94,36 @@ describe('content route', () => {
     const text = document.body.textContent ?? '';
     expect(text).toContain('kept for 30 days');
     expect(text).toContain('Your file, and everything read from it, is stored encrypted');
-    expect(text).toContain('sign-in token for your Google Drive is stored encrypted');
+    expect(text).not.toContain('sign-in token');
+  });
+
+  it('privacy page says saving to Google Drive is planned and does not work yet', async () => {
+    render(await ContentPage(params('privacy')));
+    const text = document.body.textContent ?? '';
+    expect(text).toMatch(/Saving to your own Google Drive is planned and is not available yet/);
+    expect(text).not.toMatch(/You can save originals|Copies already saved to your own Drive/);
+  });
+
+  it('terms and privacy name the contact address and keep to the public copy rules', async () => {
+    for (const slug of ['terms', 'privacy']) {
+      const { container } = render(await ContentPage(params(slug)));
+      const text = container.textContent ?? '';
+      expect(container.querySelector('a[href="mailto:rdodiya2601@gmail.com"]'), slug).toBeTruthy();
+      // no algorithm or engine names, no statement about what is not encrypted, no tax or country words, no totals claims, no company
+      expect(text, slug).not.toMatch(/\bAES\b|GCM|SQLCipher|Fernet|OCR|tesseract|ocria|llama|paddle/i);
+      expect(text, slug).not.toMatch(/not (yet )?encrypted|unencrypted|in the clear/i);
+      expect(text, slug).not.toMatch(/\bGST|India|rupee|balance|totals?\b|governing law|Pvt|Ltd|certified|ISO ?27001|SOC ?2/i);
+      cleanup();
+    }
+  });
+
+  it('terms page says the result must be reviewed, keeps files for 30 days and calls Drive planned', async () => {
+    render(await ContentPage(params('terms')));
+    expect(screen.getByRole('heading', { level: 1, name: 'Terms' })).toBeTruthy();
+    const text = document.body.textContent ?? '';
+    expect(text).toMatch(/responsible for reviewing the result against the original/);
+    expect(text).toMatch(/kept for 30 days/);
+    expect(text).toMatch(/Planned, such as saving to your own Google Drive, are not available/);
   });
 
   it('pricing page says plainly that plans and prices are not set yet, with no price figures', async () => {

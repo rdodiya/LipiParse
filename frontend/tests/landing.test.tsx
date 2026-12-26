@@ -82,7 +82,7 @@ describe('landing page', () => {
     // next/link adds the trailing slash itself in the real build (trailingSlash: true); compare without it.
     const href = (name: string) => screen.getAllByRole('link', { name }).map((a) => a.getAttribute('href')?.replace(/\/$/, ''));
     expect(href('Upload a file')).toContain('/workspace');
-    expect(href('See a sample')).toEqual(['/login']);
+    expect(screen.queryByRole('link', { name: 'See a sample' })).toBeNull();
     expect(document.querySelector('[lang="gu"]')).toBeTruthy();
     expect(document.querySelector('[lang="hi"]')).toBeTruthy();
   });
@@ -98,6 +98,34 @@ describe('landing page', () => {
     expect([...document.querySelectorAll('.vault > li h3')].map((h) => h.textContent)).toEqual(['Upload', 'Stored encrypted', 'Reviewed by you', 'Deleted']);
     expect(text).not.toMatch(/end-to-end|zero-knowledge|bank-grade|military|not even us|nobody can read/i);
     expect(text).not.toMatch(/\b(customers|rated|ratings|reviews|testimonials)\b|trusted by/i);
+  });
+
+  it('says each retention fact once: the journey carries encryption and 30 days, the fact cards add only what is new', () => {
+    reducedMotion(false);
+    render(<Landing />);
+    expect([...document.querySelectorAll('.facts .big')].map((e) => e.textContent?.replace(/\s+/g, ' ').trim())).toEqual(['7-day grace', 'Saving to Google Drive Planned']);
+    const journey = document.querySelector('.vault')!.textContent ?? '';
+    expect(journey).toMatch(/search text/);
+    expect(journey).toMatch(/30 days/);
+    expect(document.body.textContent?.match(/Stored encrypted/g)).toHaveLength(1);
+  });
+
+  it('shows Debit and Credit as columns that a phone can drop, so the corrected Balance stays in view', () => {
+    reducedMotion(false);
+    render(<LandingDemo />);
+    const grid = screen.getByRole('table', { name: 'Sample extracted rows' });
+    const dropped = [...grid.querySelectorAll('.c-dc')].map((e) => e.textContent);
+    expect(dropped.slice(0, 2)).toEqual(['Debit', 'Credit']);
+    expect(grid.querySelectorAll('thead th:not(.c-dc)')).toHaveLength(4); // #, Date, Narration, Balance
+  });
+
+  it('says Google Drive saving is planned and claims no working Drive', () => {
+    reducedMotion(false);
+    render(<Landing />);
+    const card = screen.getByText('Saving to Google Drive').closest('.card')!;
+    expect(card.textContent).toMatch(/Planned/);
+    expect(card.textContent).toMatch(/not available yet/i);
+    expect(document.body.textContent).not.toMatch(/sign-in token for your Google Drive|save results to this folder/i);
   });
 
   it('never names an engine, a model or an encryption algorithm, in text or in image descriptions', () => {
@@ -118,7 +146,8 @@ describe('how a job runs (DESIGN.md Motion 12)', () => {
     expect(steps.map((li) => li.querySelector('h3')?.textContent)).toEqual([
       'Step 1: Upload', 'Step 2: Preview', 'Step 3: Edit and search', 'Step 4: Export',
     ]);
-    steps.forEach((li) => expect(li.querySelector('.flow-fig img[alt]:not([alt=""])')).toBeTruthy());
+    // Step 2 is drawn in HTML (readable at any width); the others are crops of the app.
+    steps.forEach((li, i) => expect(li.querySelector(i === 1 ? '.flow-fig [role="img"][aria-label]' : '.flow-fig img[alt]:not([alt=""])')).toBeTruthy());
     // A connector between steps, none after the last.
     expect(steps.map((li) => !!li.querySelector('.flow-link'))).toEqual([true, true, true, false]);
   });
@@ -127,7 +156,7 @@ describe('how a job runs (DESIGN.md Motion 12)', () => {
     reducedMotion(false);
     render(<Landing />);
     const imgs = [...document.querySelectorAll<HTMLImageElement>('.flow img')];
-    expect(imgs.length).toBe(10); // upload, review, edit, search, export: light and dark
+    expect(imgs.length).toBe(8); // upload, edit, search, export: light and dark (the preview step is drawn in HTML)
     for (const img of imgs) {
       expect(img.getAttribute('loading')).toBe('lazy');
       expect(Number(img.getAttribute('width'))).toBeGreaterThan(0);
@@ -137,24 +166,53 @@ describe('how a job runs (DESIGN.md Motion 12)', () => {
     expect(imgs.filter((i) => i.closest('picture')?.className === 'only-dark').length).toBe(imgs.length / 2);
     // Every wide crop has a narrower, legible crop for phones (the upload box is already small).
     const phone = [...document.querySelectorAll('picture.only-light source[media="(max-width: 640px)"]')].map((s) => s.getAttribute('srcset')?.match(/landing\/([a-z-]+)-light\.webp$/)?.[1]);
-    expect(phone).toEqual(['review-m', 'edit-m', 'search-m', 'export-m']);
+    expect(phone).toEqual(['edit-m', 'search-m', 'export-m']);
   });
 
-  it('the page-to-rows figure lands every numbered transaction as one row, and is labelled as sample data', () => {
+  it('draws the preview step as text: the original line for row 7 above the rows, row 7 selected, labelled as sample data', () => {
     reducedMotion(false);
     render(<Landing />);
+    const fig = document.querySelector('.pv')!;
+    expect(fig.getAttribute('aria-label')).toMatch(/Sample data, not a real statement/);
+    expect(fig.querySelectorAll('.doc-line')).toHaveLength(3);
+    expect(fig.querySelector('.doc-line.is-line')?.textContent).toContain('Transfer / Oakwood Traders');
+    expect(fig.querySelector('.doc-line.is-line')?.textContent).toContain('33,530.00');
+    expect(fig.querySelector('tr.is-sel')?.textContent).toContain('33,630.00');
+    expect(fig.querySelectorAll('tbody tr')).toHaveLength(3);
+  });
+
+  it('the page figure marks four parts and the sheet lays them out in the order the Excel file is written, labelled as sample data', () => {
+    reducedMotion(false);
+    render(<Landing />);
+    expect(document.querySelector('#read')?.textContent).toBe('The whole page, not just the rows');
     const fig = document.querySelector('.p2r')!;
-    const txns = fig.querySelectorAll('.p2r-page .p2r-txn');
-    const rows = fig.querySelectorAll('.p2r-sheet tbody tr');
-    expect(txns.length).toBe(5);
-    expect(rows.length).toBe(txns.length);
-    // A description wrapped over three lines on the page is one cell in the table.
-    expect(txns[1].querySelectorAll('.p2r-line').length).toBe(3);
-    expect(rows[1].querySelector('.p2r-desc')?.textContent).toBe('TRANSFER CR-Oakwood Traders-Invoice 2231 April supply');
+    expect([...fig.querySelectorAll('.p2r-page .p2r-chip')].map((c) => c.textContent)).toEqual(['1 Picture', '2 Details above', '3 Table', '4 Text after']);
+    // The sheet: picture rows, empty row, details (bank name alone, then label | value), empty row, header and table rows, empty row, footer text.
+    const rows = [...fig.querySelectorAll('.p2r-sheet tbody tr')];
+    const text = (tr: Element) => [...tr.querySelectorAll('td:not(.p2r-gut):not(.p2r-pic)')].map((td) => td.textContent).filter(Boolean);
+    expect(rows.map((tr) => tr.querySelector('th')?.textContent)).toEqual(rows.map((_, i) => String(i + 1)));
+    expect(rows.map(text)).toEqual([
+      [], [], [], ['Harbor Sample Bank'], ['Account holder', 'Alex J. Morgan'], ['Account no.', 'XXXXXX7342'], ['Address', '12 Sample Street, Riverside'], [],
+      ['Date', 'Description', 'Debit', 'Credit', 'Balance'],
+      ['02-04-26', 'CARD 4821/Northwind Grocers/groceries', '1,250.00', '48,750.00'],
+      ['04-04-26', 'TRANSFER CR-Oakwood Traders-Invoice 2231 April supply', '6,000.00', '54,750.00'],
+      ['10-04-26', 'ભાડું દુકાન નં. 4/Rent April', '1,800.00', '52,950.00'],
+      ['15-04-26', 'TRANSFER/ग्राहक भुगतान/Order 7781', '2,730.00', '55,680.00'],
+      [], ['Computer-generated, no signature required.'],
+    ]);
+    expect(rows[0].querySelector('.p2r-pic .p2r-logo')).toBeTruthy(); // the picture sits in the first rows, before any text
+    // The gutter numbers match the chips and each spans its part's rows.
+    expect([...fig.querySelectorAll('.p2r-sheet .p2r-tag')].map((t) => [t.textContent, t.parentElement?.getAttribute('rowspan')])).toEqual([['1', '2'], ['2', '4'], ['3', '5'], ['4', '1']]);
     expect(fig.querySelector('.p2r-label')?.textContent).toBe('Sample data, not a real statement');
-    // The customer block is drawn but never shown as extracted.
-    expect(fig.querySelector('.p2r-sheet')?.textContent).not.toMatch(/Morgan|XXXXXX7342/);
+    expect(fig.querySelectorAll('.p2r-page .p2r-txn').length).toBe(4);
+    expect(fig.querySelectorAll('.p2r-page .p2r-txn')[1].querySelectorAll('.p2r-line').length).toBe(3); // a description wrapped over three lines
     expect(fig.querySelector('[lang="gu"]')).toBeTruthy();
+    expect(fig.querySelector('[lang="hi"]')).toBeTruthy();
+    // What the figure says about pictures and the editor matches the code: pictures only in the Excel file, no full-page scans, and a review.
+    const note = fig.querySelector('figcaption')?.textContent ?? '';
+    expect(note).toMatch(/Pictures are in the Excel file only/);
+    expect(note).toMatch(/full-page scans are not copied/);
+    expect(note).toMatch(/look them over before you export/);
   });
 });
 
@@ -202,7 +260,7 @@ describe('the public site is for everyone, not one country', () => {
   it('states the three languages and offers more on request, with a link to contact', () => {
     reducedMotion(false);
     render(<Landing />);
-    const contact = screen.getByRole('link', { name: 'contact us right away' });
+    const contact = screen.getByRole('link', { name: 'contact us' });
     expect(contact.getAttribute('href')).toMatch(/#contact$/);
     expect(contact.closest('p')?.textContent).toMatch(/Gujarati, Hindi and English documents are supported today.*Need another language\?/);
   });

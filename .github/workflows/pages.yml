@@ -53,6 +53,9 @@ jobs:
       - run: npm run build
         env:
           NEXT_PUBLIC_BASE_PATH: /${{ github.event.repository.name }}
+          # Where the site is served, for canonical links, the sitemap and the absolute og:image URL (lib/site.ts). On a custom
+          # domain: that origin here and an empty NEXT_PUBLIC_BASE_PATH above.
+          NEXT_PUBLIC_SITE_ORIGIN: https://${{ github.repository_owner }}.github.io
           # Origin of the core API, for the CSP's connect-src. Must match apiBase in public/config.json (check:out verifies).
           # Unset means http://localhost:8000.
           NEXT_PUBLIC_API_ORIGIN: ${{ vars.NEXT_PUBLIC_API_ORIGIN }}

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@/lib/api';
@@ -8,6 +8,7 @@ import { ApiError } from '@/lib/api';
 const fake = vi.hoisted(() => ({ api: { get: vi.fn(), post: vi.fn() } }));
 vi.mock('@/lib/auth', () => ({ useAuth: () => ({ api: fake.api }) }));
 
+import JobStatus from '@/components/JobStatus';
 import PasswordPrompt from '@/components/PasswordPrompt';
 import UploadBox from '@/components/UploadBox';
 import { useJobPoll, type Job } from '@/lib/useJobPoll';
@@ -59,6 +60,48 @@ describe('useJobPoll', () => {
     const calls = fake.api.get.mock.calls.length;
     await sleep(80);
     expect(fake.api.get.mock.calls.length).toBe(calls);
+  });
+});
+
+describe('JobStatus', () => {
+  it('a running job whose polling stops on an error shows the error and a Retry, not "Reading the document"', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(['job', '101'], job('running'));
+    fake.api.get.mockRejectedValueOnce(new ApiError('forbidden', 'Not allowed.', false, 403));
+    render(<QueryClientProvider client={client}><JobStatus jobId="101" /></QueryClientProvider>);
+    expect(await screen.findByText(/could not be checked/)).toBeTruthy();
+    expect(screen.queryByText('Reading the document')).toBeNull();
+
+    fake.api.get.mockResolvedValue(job('running'));
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('Reading the document')).toBeTruthy();
+  });
+});
+
+describe('one upload at a time', () => {
+  const limits = { maxPages: 3, maxFileMb: 10 };
+  const file = (name: string) => new File(['%PDF-1.4 x'], name, { type: 'application/pdf' });
+
+  it('a second drop while an upload is out starts nothing', async () => {
+    let finish: (j: Job) => void = () => {};
+    fake.api.post.mockReturnValue(new Promise<Job>((r) => (finish = r)));
+    render(<UploadBox limits={limits} onStarted={vi.fn()} />, { wrapper });
+    const zone = document.querySelector('label.drop')!;
+    fireEvent.drop(zone, { dataTransfer: { files: [file('a.pdf')] } });
+    await screen.findByText('Uploading');
+    fireEvent.drop(zone, { dataTransfer: { files: [file('b.pdf')] } });
+    expect(fake.api.post).toHaveBeenCalledTimes(1);
+    await act(async () => finish(job('queued')));
+  });
+
+  it('Cancel cannot be pressed while the password is being checked', async () => {
+    fake.api.post.mockRejectedValueOnce(new ApiError('password_required', 'locked', false, 422));
+    render(<UploadBox limits={limits} onStarted={vi.fn()} />, { wrapper });
+    fireEvent.change(document.querySelector('input[type=file]')!, { target: { files: [file('locked.pdf')] } });
+    fireEvent.change(await screen.findByLabelText('PDF password'), { target: { value: 'pw' } });
+    fake.api.post.mockReturnValue(new Promise(() => {}));
+    fireEvent.click(screen.getByRole('button', { name: 'Unlock and upload' }));
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Cancel' }) as HTMLButtonElement).disabled).toBe(true));
   });
 });
 

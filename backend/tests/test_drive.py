@@ -15,6 +15,7 @@ from PIL import Image
 
 from contracts.stubs import serve_in_thread
 from tests.dbdump import db_text
+from tests.jobstate import finish
 from tests.keys import FILE_KEY
 from core import drive, drive_worker
 from core.app import create_app
@@ -86,7 +87,7 @@ def system(tmp_path, **overrides):
 def done_job(store, tenant="tenant-a", user="a@local", name="statement.pdf", details=(), images=None):
     job = store.create_job(tenant, user, name, b"%PDF-1.4 original")
     store.save_result(tenant, job.id, JobResult(COLUMNS, ROWS, [], details=list(details), images=images))
-    store.finish_job(job.id, "done")
+    finish(store, job.id, "done")
     return job
 
 

@@ -7,9 +7,13 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { FORBIDDEN, checkOut } from './check-out.mjs';
 
 const CSP = "default-src 'self'; script-src 'self' 'unsafe-inline'; connect-src 'self' http://localhost:8000";
-const page = (title, csp = CSP) =>
+const HEAD_LINKS =
+  '<meta property="og:image" content="https://x.test/base/og.png"/><link rel="icon" href="/base/icon.svg" type="image/svg+xml"/>' +
+  '<link rel="icon" href="/base/icon-32.png" type="image/png" sizes="32x32"/><link rel="apple-touch-icon" href="/base/apple-touch-icon.png"/>';
+const page = (title, csp = CSP, extra = '') =>
   `<!DOCTYPE html><html><head><meta http-equiv="Content-Security-Policy" content="${csp.replaceAll("'", '&#x27;')}"/>` +
-  `<title>${title}</title><meta name="description" content="d"/><link rel="canonical" href="https://x.test/"/></head><body>${title}</body></html>`;
+  `<title>${title}</title><meta name="description" content="d"/><link rel="canonical" href="https://x.test/"/>${extra}</head><body>${title}</body></html>`;
+const NOINDEX = '<meta name="robots" content="noindex, nofollow"/>';
 
 const PRIVACY_OK = 'Privacy: kept for 30 days. Your file, and everything read from it, is stored encrypted.';
 
@@ -20,14 +24,18 @@ const put = (rel, body) => {
 };
 const site = () => {
   dir = mkdtempSync(join(tmpdir(), 'check-out-'));
-  put('index.html', page('Home'));
+  put('index.html', page('Home', CSP, HEAD_LINKS));
   put('404.html', page('Not found'));
   put('config.json', '{"apiBase":"http://localhost:8000"}');
   put('workspace/job/index.html', page('Job'));
-  put('sitemap.xml', '<urlset><url><loc>https://x.test/privacy/</loc></url></urlset>');
+  put('workspace/index.html', page('Workspace', CSP, NOINDEX));
+  put('login/index.html', page('Sign in', CSP, NOINDEX));
+  put('sitemap.xml', '<urlset><url><loc>https://x.test/privacy/</loc></url><url><loc>https://x.test/terms/</loc></url></urlset>');
   put('robots.txt', 'Sitemap: https://x.test/sitemap.xml');
   put('privacy/index.html', page(PRIVACY_OK));
+  put('terms/index.html', page('Terms'));
   put('convert/pdf-to-excel/index.html', page('Convert'));
+  for (const f of ['icon.svg', 'icon-32.png', 'apple-touch-icon.png', 'og.png']) put(f, 'x');
 };
 afterEach(() => dir && rmSync(dir, { recursive: true, force: true }));
 
@@ -53,6 +61,32 @@ describe('checkOut', () => {
     site();
     put('privacy/index.html', page(`${PRIVACY_OK} Extracted text is not yet encrypted.`));
     expect(checkOut(dir).join('\n')).toMatch(/not yet encrypted/);
+  });
+
+  it('fails when og:image is relative or the og image or an icon file is missing', () => {
+    site();
+    put('index.html', page('Home', CSP, HEAD_LINKS.replace('https://x.test/base/og.png', '/base/og.png')));
+    expect(checkOut(dir).join('\n')).toMatch(/og:image must be an absolute URL/);
+    site();
+    rmSync(join(dir, 'icon-32.png'));
+    expect(checkOut(dir).join('\n')).toMatch(/missing out\/icon-32\.png[\s\S]*icon-32\.png.*not in out/);
+  });
+
+  it('fails when sign-in or the workspace can be indexed, or the sitemap lists them or leaves out terms', () => {
+    site();
+    put('login/index.html', page('Sign in'));
+    expect(checkOut(dir).join('\n')).toMatch(/login\/index\.html: missing.*noindex/);
+    site();
+    put('sitemap.xml', '<urlset><url><loc>https://x.test/privacy/</loc></url><url><loc>https://x.test/login/</loc></url></urlset>');
+    const errors = checkOut(dir).join('\n');
+    expect(errors).toMatch(/must list the terms page/);
+    expect(errors).toMatch(/must not list sign-in or workspace/);
+  });
+
+  it('fails when any file names Google Fonts', () => {
+    site();
+    put('_next/static/chunks/a.css', '@import url(https://fonts.googleapis.com/css2?family=Inter);');
+    expect(checkOut(dir).join('\n')).toMatch(/forbidden text.*a\.css/);
   });
 
   it('fails when index.html or 404.html has no CSP meta tag', () => {

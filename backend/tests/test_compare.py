@@ -7,6 +7,7 @@ from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 
 from contracts.stubs import create_stub, serve_in_thread
+from tests.jobstate import finish
 from tests.keys import FILE_KEY
 from core.app import create_app
 from core.config import Config
@@ -65,7 +66,7 @@ def system(tmp_path, compare_url: str | None = "real", policy=None):
 def done_job(store, rows, columns=COLUMNS, tenant="tenant-a", name="ledger.pdf", checks=None):
     job = store.create_job(tenant, "u@local", name, b"%PDF-1.4 test")
     store.save_result(tenant, job.id, JobResult(columns, rows, checks or []))
-    store.finish_job(job.id, "done")
+    finish(store, job.id, "done")
     return job
 
 
@@ -117,7 +118,7 @@ def test_not_ready_and_failed_jobs_are_409(tmp_path):
         r = compare(client, ok, queued)
         assert r.status_code == 409 and r.json() == {"code": "not_ready", "message": r.json()["message"], "retryable": True}
         failed = store.create_job("tenant-a", "u@local", "f.pdf", b"%PDF")
-        store.finish_job(failed.id, "failed", "module_error", "ocr broke")
+        finish(store, failed.id, "failed", "module_error", "ocr broke")
         r = compare(client, failed, ok)
         assert r.status_code == 409 and r.json()["code"] == "job_failed" and r.json()["retryable"] is False
 

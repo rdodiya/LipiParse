@@ -19,9 +19,9 @@ describe('buildCsp', () => {
     expect(directive(csp, 'img-src')).toContain('data:');
   });
 
-  it('allows the Google Fonts hosts the layout links', () => {
-    expect(directive(csp, 'style-src')).toContain('https://fonts.googleapis.com');
-    expect(directive(csp, 'font-src')).toContain('https://fonts.gstatic.com');
+  it('loads fonts from the site itself, never from Google Fonts', () => {
+    expect(directive(csp, 'font-src')).toBe("font-src 'self'");
+    expect(csp).not.toMatch(/fonts\.g(oogleapis|static)\.com/);
   });
 
   it("needs 'unsafe-inline' for scripts (static export cannot use nonces) but never 'unsafe-eval' in production", () => {

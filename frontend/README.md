@@ -2,7 +2,7 @@
 
 A static website for LipiParse: upload a PDF or scan, follow its status, and (in later tasks) preview the original beside the extracted data, edit and search it, and export. It is built with Next.js `output: 'export'` into plain files in `out/`, served from GitHub Pages. There is no Node server at runtime. The browser talks only to the core API, over HTTPS, with `Authorization: Bearer <token>` (no cookies).
 
-Today the app has: landing page, Google sign-in (and a dev login), a guarded workspace with a sidebar, the upload page (upload box, locked-PDF password prompt, live job status, recent jobs), and the runtime config and API client. The job page (split view, editing, export), history with search and party filter, parties and settings are built, and so are the real landing page and the prerendered content pages (privacy, pricing, bank statements, invoices, audit ledger, how-to and convert pages), with a sitemap and robots.txt. See `docs/superpowers/plans/2026-12-19-lipiparse-frontend.md`.
+Today the app has: landing page, Google sign-in (and a dev login), a guarded workspace with a sidebar, the upload page (upload box, locked-PDF password prompt, live job status, recent jobs), and the runtime config and API client. The job page (split view, editing, export), history with search and party filter, parties and settings are built, and so are the real landing page and the prerendered content pages (privacy, terms, pricing, bank statements, invoices, audit ledger, how-to and convert pages), with a sitemap and robots.txt. See `docs/superpowers/plans/2026-12-19-lipiparse-frontend.md`.
 
 ## Stack
 
@@ -17,11 +17,12 @@ app/                    routes
   page.tsx, login/      public pages (landing with the Motion 10 demo, sign in)
   [...slug]/page.tsx    markdown content pages (generateStaticParams over content/, dynamicParams = false)
   sitemap.ts, robots.ts force-static; sitemap lists / and every content page
-  workspace/layout.tsx  client-side auth guard + sidebar shell (Upload, Current job, History and search, Settings)
+  workspace/layout.tsx  title and noindex; renders components/WorkspaceShell.tsx, the client-side auth guard + sidebar shell (Upload, Current job, History and search, Settings)
+  login/layout.tsx      title and noindex for the (client) sign-in page
   workspace/page.tsx    upload (with party picker) + recent jobs
   workspace/job/        job page: split view and export (one static route, id comes from ?id=)
   workspace/history/    history table, search, party filter
-  workspace/settings/   keep-history switch, Google Drive
+  workspace/settings/   keep-history switch, Google Drive (shown as Planned)
   workspace/templates/, compare/, plans/   optional screens, shown only when public-config.screens lists them
 content/                markdown pages with front matter (title, description, optional cta and ctaHref)
 components/             RequireScreen, SaveTemplate, TemplatePicker, LandingDemo, Markdown, PublicOnly, UploadBox, PartyPicker, PasswordPrompt, JobStatus, RecentJobs, FilePreview, ResultEditor, ResultGrid, ChecksPanel, Mark, ServiceDown, GoogleSignIn, HeaderControls
@@ -57,7 +58,7 @@ Run from `frontend/`.
 | `npm run dev` | Next dev server on http://localhost:3000 |
 | `npm run build` | Static export into `out/` |
 | `npm test` | Vitest, all unit and component tests |
-| `npm run check:out` | Fails unless `out/` has `index.html`, `404.html`, `config.json`, `workspace/job/index.html`, `sitemap.xml`, `robots.txt`, `privacy/index.html` (saying "kept for 30 days" and "Your file, and everything read from it, is stored encrypted", and never "not encrypted at rest" or "not yet encrypted"), a sitemap that lists the privacy page, `convert/*/index.html` with a title, description and canonical, `config.json` holds only `apiBase` and an optional `contactEmail` (empty or a plain address), every `.html` has the CSP meta tag (no `unsafe-eval`, and `connect-src` allows the `apiBase` origin), no file contains `client_secret`, a private-key header, `artifactory` or `navaera`, and the scripts `index.html` loads stay under 250 KB gzip |
+| `npm run check:out` | Fails unless `out/` has `index.html`, `404.html`, `config.json`, `workspace/job/index.html`, `sitemap.xml`, `robots.txt`, `privacy/index.html` (saying "kept for 30 days" and "Your file, and everything read from it, is stored encrypted", and never "not encrypted at rest" or "not yet encrypted"), `terms/index.html`, `login/index.html`, `workspace/index.html`, `icon.svg`, `icon-32.png`, `apple-touch-icon.png` and `og.png`, a sitemap that lists the privacy and terms pages and not sign-in or the workspace, `noindex` on sign-in and the workspace, an absolute `og:image` ending `/og.png` and icon links that name files in `out/`, `convert/*/index.html` with a title, description and canonical, `config.json` holds only `apiBase` and an optional `contactEmail` (empty or a plain address), every `.html` has the CSP meta tag (no `unsafe-eval`, and `connect-src` allows the `apiBase` origin), no file contains `client_secret`, a private-key header, `artifactory`, a Google Fonts host or `navaera`, and the scripts `index.html` loads stay under 250 KB gzip |
 | `npm run mock` | Mock core on http://localhost:8000, CORS allowed for http://localhost:3000 |
 | `npm run e2e` | Playwright against the built `out/` and the mock core (see End-to-end tests) |
 
@@ -71,7 +72,9 @@ NEXT_PUBLIC_BASE_PATH=/LipiParse npm run build && npm run check:out
 
 (On Windows shells without inline env, use `env NEXT_PUBLIC_BASE_PATH=/LipiParse npm run build`.)
 
-`NEXT_PUBLIC_SITE_ORIGIN` (default `https://rdodiya.github.io`, no trailing slash) is the origin used for canonical links, Open Graph URLs, `sitemap.xml` and `robots.txt`. Set it when the site moves to a custom domain, and leave `NEXT_PUBLIC_BASE_PATH` empty there.
+`NEXT_PUBLIC_SITE_ORIGIN` (default `https://rdodiya.github.io`, no trailing slash; `pages.yml` sets it from the repository owner) is the origin used for canonical links, the absolute `og:image` URL, `sitemap.xml` and `robots.txt`. Set it when the site moves to a custom domain, and leave `NEXT_PUBLIC_BASE_PATH` empty there.
+
+The favicon (`public/icon.svg`, `public/icon-32.png`), the apple touch icon (`public/apple-touch-icon.png`) and the social preview (`public/og.png`, 1200x630) are plain files drawn from the logo mark and the tokens in `globals.css`. `app/layout.tsx` links them with the base path in front, and `OG_IMAGE` in `lib/site.ts` gives the preview's absolute URL; a page that sets its own `openGraph` must repeat `images: [OG_IMAGE]`. Sign-in and the workspace set `noindex` in their layouts (on a project path `robots.txt` is ignored).
 
 ## Landing and content pages
 
@@ -143,7 +146,7 @@ Compose with `const editor = useResultEditor(jobId)` (`lib/useResultEditor.ts`) 
 - **Split view / Editor** toggle: Editor hides the original and moves checks to a 340px right column; the choice is kept in `localStorage` (`lp-job-view`). Under 1100px everything is one column: data, checks, original.
 - **Row to original**: selecting a row (click, focus or from the check list) highlights the original's matching line (text and CSV previews, matched on the row's longest text cell) and scrolls it into view over 240ms. A PDF or image cannot be searched, so there the row is only selected in the grid. `ResultEditor` takes `onSelectRow` and `footer` props for this.
 - **Export** (Excel, CSV, Markdown): `GET /jobs/{id}/export?format=xlsx|csv|md` through `api.blob`, then a download named `<file name>.<format>`. It always exports the latest saved revision, so unsaved edits are saved as a new revision first; if that save fails (for example a conflict) nothing is exported.
-- The sidebar's "Current job" link is set from this page's `?id=` by `app/workspace/layout.tsx` (`lib/currentJob.ts`).
+- The sidebar's "Current job" link is set from this page's `?id=` by `components/WorkspaceShell.tsx` (`lib/currentJob.ts`).
 
 ## History, search, parties and settings
 
@@ -151,7 +154,7 @@ Compose with `const editor = useResultEditor(jobId)` (`lib/useResultEditor.ts`) 
 - **History** (`/workspace/history/`): `GET /jobs` (or `GET /jobs?party_id=`), a ruled table of file (opens `/workspace/job/?id=`), party, date, status, with an "Edited by you" label when the job carries `edited_by_user`, and Preview, Download (the original, `GET /jobs/{id}/file`) and Delete (asks first, `DELETE /jobs/{id}`). While any job is queued or running the list re-checks every 3 s.
 - **Search**: the box debounces 300 ms, then one `GET /search?q=`. Hits show job name, party, row and the matched snippet with the word marked, and open the job. The core answers `row: null` when only the job's name matched; such a hit says "Job name" where a row hit says "row N". With a party chosen only that party's hits show. Empty and failed searches say what happened and what to do.
 - **Settings** (`/workspace/settings/`): `GET /me/settings` gives `{keep_history, drive_connected?}`. Turning keep history off opens the warning (kept 7 days, then deleted and not recoverable, switch back on within 7 days to cancel) and sends `PUT /me/settings {keep_history: false}` only after "Turn history off". Turning it on sends the PUT at once. The page also says files are kept 30 days and your file and everything read from it is stored encrypted.
-- **Google Drive** is shown only as far as the service offers it. `public-config` must include `"drive": true`; otherwise Settings says it is not available yet, and History has no Drive column. When it is on, Settings does the whole OAuth round trip (the core keeps the PKCE verifier and the single-use state; the frontend only carries them):
+- **Google Drive is Planned and switched off.** It has never run end to end. `driveLive()` in `lib/config.ts` is the one switch: unless the site is built with `NEXT_PUBLIC_DRIVE=1`, Settings shows a "Planned" card with no controls and History has no Drive column, whatever `public-config` says; the landing page and `content/privacy.md` say it is planned (rewrite them when switching it on). With the switch on, `public-config` must also include `"drive": true`, and Settings does the whole OAuth round trip (the core keeps the PKCE verifier and the single-use state; the frontend only carries them):
   1. **Connect** (also "Reconnect Drive" when `GET /me/settings` has `drive_reconnect_needed: true`): `POST /me/drive/connect` answers `{authorize_url}`. The page navigates there with `window.location.assign` only when it is `https://accounts.google.com/...` (parsed, so `accounts.google.com.evil.test` or `http:` are refused); anything else shows "Google Drive could not be connected" and nothing opens.
   2. **Return.** Google redirects to the core's `DRIVE_REDIRECT_URI`, which **must be the Settings page**: `https://<site>/<base path>/workspace/settings/` (for example `https://rdodiya.github.io/LipiParse/workspace/settings/`), and the same URI must be registered on the Google OAuth client. On load Settings reads `?code=&state=`, removes them from the address at once (`history.replaceState`, so a refresh or a copied link never replays the single-use code), sends `POST /me/drive/callback {code, state}` with the bearer token (kept in `sessionStorage`, so it survives the trip to Google in the same tab; a signed-out visitor goes through login and back with the query kept), refetches settings and says "Google Drive is connected." `?error=access_denied` says "Drive connection was cancelled" and sends nothing. An API error (`invalid_state`, `drive_error`, ...) shows the server's message with a "Try again" button that starts the connection over. `code` and `state` are never logged, shown or stored.
   3. **Disconnect**: `POST /me/drive/disconnect {delete_server_copies}` (the core also serves `DELETE /me/drive`, but a body on DELETE is dropped by some proxies, and `api.del` stays body-less). The checkbox "Also delete my files from this service" sends `true` after a confirmation ("cannot be recovered"), otherwise `false`; the answer's `deleted_jobs` is reported and the History list is refetched. Files already in the user's Drive are never touched.
@@ -179,8 +182,8 @@ GitHub Pages cannot set response headers, so the Content-Security-Policy is a `<
 | --- | --- | --- |
 | `default-src` | `'self'` | everything not listed below |
 | `script-src` | `'self'`, `'unsafe-inline'`, `https://accounts.google.com/gsi/client` | Next's inline bootstrap, the light/dark pre-paint script, Google sign-in |
-| `style-src` | `'self'`, `'unsafe-inline'`, `https://fonts.googleapis.com`, `https://accounts.google.com/gsi/style` | React `style` attributes, the Google Fonts `<link>`, Google's button |
-| `font-src` | `https://fonts.gstatic.com` | Google Fonts files |
+| `style-src` | `'self'`, `'unsafe-inline'`, `https://accounts.google.com/gsi/style` | React `style` attributes, Google's button |
+| `font-src` | `'self'` | The fonts `next/font` downloads at build time and serves from the site (Inter, Noto Sans Gujarati, Noto Sans Devanagari; `app/layout.tsx`) |
 | `img-src` | `'self'`, `blob:`, `data:`, `https://lh3.googleusercontent.com` | image preview from an object URL; the signed-in user's Google profile photo (that one host only, `lib/csp.ts` `GOOGLE_PHOTO_HOST`) |
 | `connect-src` | `'self'`, the API origin, `https://accounts.google.com/gsi/` | `config.json`, the core API, Google sign-in |
 | `frame-src` | `blob:`, `https://accounts.google.com/gsi/` | PDF preview iframe, Google's button |
@@ -189,7 +192,7 @@ GitHub Pages cannot set response headers, so the Content-Security-Policy is a `<
 - **Known limit: `script-src 'unsafe-inline'`.** A static host cannot issue per-request nonces and Next's export inlines small scripts, so inline scripts are allowed. This weakens the policy against injected inline script. The main defence there is that nothing renders HTML from user data (file names and cells are React text; Markdown is rendered without raw HTML; `e2e/security.spec.ts` pins the script-tag case). Tighten with script hashes if the build ever emits them.
 - **API origin.** The meta tag is fixed at build time, so the origin the site may call comes from `NEXT_PUBLIC_API_ORIGIN` (default `http://localhost:8000`, the same as `public/config.json`). To point the site at a real API, change both `public/config.json` `apiBase` and `NEXT_PUBLIC_API_ORIGIN` (in CI, the repository variable `NEXT_PUBLIC_API_ORIGIN`, read by the build step in `pages.yml`). `npm run check:out` fails when they disagree, so a mismatch is caught at build, not by users. Any HTTPS origin is fine; the value is reduced to its origin, and an invalid one fails the build.
 - **Dev server.** `next dev` adds `'unsafe-eval'` and `ws://localhost:*` (React debugging and hot reload). The production build never has them, and `check:out` rejects `unsafe-eval`.
-- **Google sign-in** is the only third party besides the fonts: `accounts.google.com`. If Google changes the hosts its button needs, loosen only `accounts.google.com`, nothing else.
+- **Google sign-in** is the only third party (the site's own fonts are served from the site): `accounts.google.com`. If Google changes the hosts its button needs, loosen only `accounts.google.com`, nothing else.
 - **No secrets.** `config.json` holds only `apiBase`; the Google client id is public and comes from `/public-config`. `check:out` fails on `client_secret`, a private-key header, the private registry host and client company names anywhere in `out/`. There is no `clients/` folder in this repository, so there is no client-value scan.
 - **No cookies, no document content in logs.** The bearer token is in `sessionStorage` only (an e2e test asserts no cookies and nothing token-like in `localStorage`); the app never logs file names, cells or results.
 - **404.** `app/not-found.tsx` becomes `404.html`; GitHub Pages serves it with status 404 for unknown paths, and `scripts/serve-out.mjs` does the same.
@@ -209,7 +212,7 @@ env PW_CHANNEL=msedge npm run e2e                      # no Chromium download: u
 - `job-flow.spec.ts`: dev login, upload, job done, fix row 7's balance so the check clears, save revision 2, export Excel; history and search; a failed job's message.
 - `session.spec.ts`: refresh and deep link on `/workspace/job/?id=`; a signed-out deep link returns to the same job after sign-in; an expired token (401) goes to login and back to the same page; the API down shows "Service unreachable" and Retry recovers; unknown address gives 404.
 - `security.spec.ts`: every page carries the CSP; a script-tag file name renders as text; during the job flow the browser contacts only the page, the API origin and Google; the token is not in a cookie or `localStorage`.
-- `fixtures.ts` makes every spec fail if the browser reports a CSP violation, blocks Google Fonts (runs need no internet), and on a failed test attaches the browser console, failed requests and DOM as `browser-log`.
+- `fixtures.ts` makes every spec fail if the browser reports a CSP violation, blocks Google Fonts (the site no longer calls them; the hosts test in `security.spec.ts` would catch a return), and on a failed test attaches the browser console, failed requests and DOM as `browser-log`.
 
 Local note (Windows): Next 16.5 writes its route-segment files in folders (`__next.workspace/__PAGE__.txt`) on Windows but as `__next.workspace.__PAGE__.txt` on Linux, which is what the browser asks for. The 404 made soft navigation flaky in local runs, so `serve-out.mjs` maps the request to the folder form when the file is missing. A Linux build (CI, Pages) is not affected.
 
