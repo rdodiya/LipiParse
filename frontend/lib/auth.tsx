@@ -1,9 +1,12 @@
 'use client';
 
+import { useQueryClient } from '@tanstack/react-query';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createApi, type Api } from '@/lib/api';
 import { useConfig } from '@/lib/configContext';
 import { GOOGLE_PHOTO_HOST } from '@/lib/csp';
+import { clearCurrentJob } from '@/lib/currentJob';
+import { clearDrafts, dropDraftsNotOf, hasDrafts } from '@/lib/drafts';
 
 const KEY = 'lp-token';
 
@@ -12,7 +15,10 @@ export interface Auth {
   ready: boolean;
   token: string | null;
   user: User | null;
+  /** Who is signed in (the Google `sub`), to tell users apart; null when signed out. */
+  subject: string | null;
   signIn(idToken: string): void;
+  /** The user's own sign-out: asks first when edits are unsaved, then drops them. An expired token takes a different path and keeps them. */
   signOut(): void;
   api: Api;
 }
@@ -43,16 +49,25 @@ export function safePicture(url: unknown): string | undefined {
 
 export interface User { email: string; picture?: string }
 
-/** Display only: the server verifies the token. Google ID tokens are JWTs with `email` and `picture` claims; `dev-token` is not. */
-export function userOf(token: string): User {
+function claimsOf(token: string): { email?: unknown; picture?: unknown; sub?: unknown } {
   try {
     const body = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
     const bytes = Uint8Array.from(atob(body), (c) => c.charCodeAt(0));
-    const claims = JSON.parse(new TextDecoder().decode(bytes)) as { email?: unknown; picture?: unknown };
-    if (typeof claims.email === 'string') return { email: claims.email, picture: safePicture(claims.picture) };
-  } catch { /* not a JWT */ }
-  return { email: 'dev user' };
+    return JSON.parse(new TextDecoder().decode(bytes));
+  } catch { return {}; /* not a JWT */ }
 }
+
+/** Display only: the server verifies the token. Google ID tokens are JWTs with `email` and `picture` claims; `dev-token` is not. */
+export function userOf(token: string): User {
+  const claims = claimsOf(token);
+  return typeof claims.email === 'string' ? { email: claims.email, picture: safePicture(claims.picture) } : { email: 'dev user' };
+}
+
+/** Who a token belongs to: the Google `sub`. A token without one stands for itself, so it can never match another person's. */
+export const subjectOf = (token: string): string => {
+  const { sub } = claimsOf(token);
+  return typeof sub === 'string' && sub ? sub : token;
+};
 
 const store = {
   get: () => { try { return sessionStorage.getItem(KEY); } catch { return null; } },
@@ -63,6 +78,7 @@ const store = {
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const config = useConfig();
+  const queryClient = useQueryClient();
   const [token, setToken] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const tokenRef = useRef<string | null>(null); // api reads the latest token synchronously
@@ -77,16 +93,44 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setReady(true);
   }, [set]);
 
-  const signOut = useCallback(() => set(null), [set]);
+  // Nothing the last session loaded may be seen by the next one in this tab.
+  const forget = useCallback(() => {
+    queryClient.clear();
+    clearCurrentJob();
+  }, [queryClient]);
+  const signIn = useCallback((t: string) => {
+    const subject = subjectOf(t);
+    dropDraftsNotOf(subject); // another person's unsaved edits are not handed on
+    if (tokenRef.current && subjectOf(tokenRef.current) !== subject) forget();
+    set(t);
+  }, [set, forget]);
+  const signOut = useCallback(() => {
+    if (hasDrafts() && !window.confirm('You have edits that are not saved. If you sign out, they are lost. Sign out anyway?')) return;
+    clearDrafts();
+    forget();
+    set(null);
+  }, [set, forget]);
   // A 401 means the token expired: clear it. The workspace guard then sends the user to login with the current path as `next`.
+  // Unsaved edits stay in memory, so the same user finds them after signing in again.
+  const expire = useCallback(() => {
+    forget();
+    set(null);
+  }, [set, forget]);
   const api = useMemo(
-    () => createApi({ apiBase: config?.apiBase ?? '' }, () => tokenRef.current, signOut),
-    [config?.apiBase, signOut],
+    () => createApi({ apiBase: config?.apiBase ?? '' }, () => tokenRef.current, expire),
+    [config?.apiBase, expire],
   );
 
+  // Edits live only in this page's memory: leaving (reload, closing the tab) would lose them.
+  useEffect(() => {
+    const warn = (e: BeforeUnloadEvent) => { if (hasDrafts()) e.preventDefault(); };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, []);
+
   const value = useMemo<Auth>(
-    () => ({ ready, token, user: token ? userOf(token) : null, signIn: set, signOut, api }),
-    [ready, token, set, signOut, api],
+    () => ({ ready, token, user: token ? userOf(token) : null, subject: token ? subjectOf(token) : null, signIn, signOut, api }),
+    [ready, token, signIn, signOut, api],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
