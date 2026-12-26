@@ -55,7 +55,7 @@ function Login() {
           <div className="card-header">
             <Logo className="logo auth-logo" />
             <h1>Sign in</h1>
-            <p className="card-description">Use your Google account.</p>
+            <p className="card-description">Use your Google account</p>
           </div>
           <div className="card-content">
             <RequireConfig>

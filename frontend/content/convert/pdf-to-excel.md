@@ -13,7 +13,7 @@ Most converters hand you a spreadsheet and ask you to trust it. LipiParse shows 
 
 - **Input.** Digital PDF, scanned PDF, JPG or PNG. Locked PDFs ask for the password once and never store it.
 - **Preview.** The original on one side, the extracted table on the other. Select a row to find its line in the original.
-- **Edit.** Fix any cell. The original OCR output is never overwritten: your changes are saved as a new revision, and you can restore the original.
+- **Edit.** Fix any cell. The original reading is never overwritten: your changes are saved as a new revision, and you can restore the original.
 - **Output.** Excel (.xlsx), CSV or Markdown, from the latest revision.
 
 ## Languages

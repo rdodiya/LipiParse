@@ -25,7 +25,7 @@ export function validateEnquiry(e: Enquiry): EnquiryErrors {
   if (!e.name.trim()) errors.name = 'Enter your name.';
   if (!e.email.trim()) errors.email = 'Enter your email address, so we can reply.';
   else if (!isEmail(e.email)) errors.email = 'Enter an email address like name@example.com.';
-  if (e.phone.trim() && !PHONE.test(e.phone.trim())) errors.phone = 'Enter a phone number with digits only, for example +91 98765 43210, or leave it empty.';
+  if (e.phone.trim() && !PHONE.test(e.phone.trim())) errors.phone = 'Enter a phone number with digits only, for example +44 20 7946 0958, or leave it empty.';
   if (!e.message.trim()) errors.message = 'Tell us what you need, for example which documents and how many clients.';
   else if (e.message.length > MESSAGE_MAX) errors.message = `Keep the message under ${MESSAGE_MAX} characters.`;
   return errors;

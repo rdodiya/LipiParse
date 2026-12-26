@@ -8,6 +8,7 @@ import { formatMoney } from '@/lib/results';
 // Rows 6 to 8 of the sample statement; row 7's balance was read as 33,630.00, the original line says 33,530.00.
 // The visitor compares the row with the original line, and the demo shows the correction the user would make:
 // the cell takes the Changed tint and the edit is saved as a new revision. Nothing here claims the app spots the slip.
+// On a phone Debit and Credit (class c-dc) are left out, as in the page figure, so the corrected Balance stays on screen.
 const FIRST = 6;
 const WRONG = 33630;
 const RIGHT = 33530;
@@ -38,8 +39,10 @@ export default function LandingDemo() {
     <div className="card demo" aria-label="Live sample">
       <div className="demo-bar">
         <span className="dots" aria-hidden="true"><span /><span /><span /></span>
-        <span className="strong small grow">Sample bank statement</span>
-        <span className="badge badge-outline">Sample data, not a real statement</span>
+        <div className="demo-title grow">
+          <span className="strong small">Sample bank statement</span>
+          <span className="badge badge-outline">Sample data, not a real statement</span>
+        </div>
       </div>
       <div className="demo-body">
         <div>
@@ -62,8 +65,8 @@ export default function LandingDemo() {
                 <th className="c-n">#</th>
                 <th>Date</th>
                 <th>Narration</th>
-                <th className="num">Debit</th>
-                <th className="num">Credit</th>
+                <th className="num c-dc">Debit</th>
+                <th className="num c-dc">Credit</th>
                 <th className="num">Balance</th>
               </tr>
             </thead>
@@ -73,8 +76,8 @@ export default function LandingDemo() {
                   <td className="c-n">{FIRST + i}</td>
                   <td>{r.date}</td>
                   <td lang={r.lang}>{r.narration}</td>
-                  <td className="num">{formatMoney(r.debit)}</td>
-                  <td className="num">{formatMoney(r.credit)}</td>
+                  <td className="num c-dc">{formatMoney(r.debit)}</td>
+                  <td className="num c-dc">{formatMoney(r.credit)}</td>
                   <td className={i === EDITED && fixed ? 'num is-changed' : 'num'}>{formatMoney(r.balance)}</td>
                 </tr>
               ))}

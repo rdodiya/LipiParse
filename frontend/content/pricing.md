@@ -5,9 +5,9 @@ cta: Start the free trial
 ctaHref: /login/
 ---
 
-## Plans and prices are not set yet
+## What is planned
 
-We have not decided what LipiParse will cost, so no prices are shown here. This is what is planned.
+We have not decided what LipiParse will cost, so no prices are shown here.
 
 - **Free trial.** Capped by pages. Sign in with Google to use it.
 - **Page packs.** Buy pages and use them any time. Planned, for after the first subscribers.

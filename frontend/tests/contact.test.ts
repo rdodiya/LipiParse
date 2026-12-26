@@ -13,12 +13,12 @@ const enquiry = (over: Partial<Enquiry> = {}): Enquiry => ({
 
 describe('buildMailto', () => {
   it('addresses the configured email and percent-encodes subject and body', () => {
-    const url = buildMailto('hello@example.org', enquiry({ phone: '+91 98765 43210', pages: '500 to 2,000' }));
+    const url = buildMailto('hello@example.org', enquiry({ phone: '+44 20 7946 0958', pages: '500 to 2,000' }));
     expect(url.startsWith('mailto:hello@example.org?subject=')).toBe(true);
     const q = new URLSearchParams(url.slice(url.indexOf('?') + 1));
     expect(q.get('subject')).toBe('LipiParse enquiry from Shah & Co, Chartered Accountants');
     expect(q.get('body')).toBe(
-      'Firm: Shah & Co, Chartered Accountants\r\nName: Asha Shah\r\nEmail: asha@example.com\r\nPhone: +91 98765 43210\r\n' +
+      'Firm: Shah & Co, Chartered Accountants\r\nName: Asha Shah\r\nEmail: asha@example.com\r\nPhone: +44 20 7946 0958\r\n' +
         'Pages per month: 500 to 2,000\r\n\r\nBank statements for 40 clients.\r\nMostly Gujarati.',
     );
     // nothing in the user's text can add a header or a recipient: &, ?, = and # are encoded, and spaces are %20, not +
