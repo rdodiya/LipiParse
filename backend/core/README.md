@@ -496,6 +496,8 @@ one report (both policies here do). A pipeline without a `document` step fails w
   seconds (default 0.5). Any other error fails the job at once with the module's own `code` and `message`.
 - **Module down, slow or unreadable:** the job fails (`module_unavailable`, `module_timeout`, `module_error`,
   `module_refused`) with a message naming the module. The uploaded file is never touched, so nothing is lost.
+  A module that cannot be connected to is waited for (up to 120 s); a connection lost after the file was sent is retried
+  once (a restart), and a second loss fails the job with `module_crashed` (the file may be what stops the module).
 - **A crash inside the worker** fails that one job (`internal_error`, generic message) and the loop carries on.
 - **Logs** carry job ids, codes and exception types, never document content or module messages.
 - The pipeline used is the first one in `modules.yaml`: uploads carry no document type yet.
