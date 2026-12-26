@@ -223,7 +223,7 @@ sudo systemctl restart lipiparse-module@ocr_liteparse
 ## 7. Caddy
 
 Edit `deploy/Caddyfile`: replace `api.example.invalid` with `<api-host>`, the ACME email, and the port with the client's
-`CORE_PORT` (add a site block per client). Keep `max_size` above `limits.maxFileMb` and at most 21MB.
+`CORE_PORT` (add a site block per client). Keep `max_size` above `limits.maxFileMb` and at most 1MB above `OCR_MAX_FILE_MB` (DEPLOYMENT.md, "Size and processing limits").
 
 ```
 sudo cp deploy/Caddyfile /etc/caddy/Caddyfile

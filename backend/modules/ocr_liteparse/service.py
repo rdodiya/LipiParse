@@ -6,6 +6,8 @@ Tesseract by default, or OCRia-nano-1.5 when OCR_BACKEND=ocria-nano and the mode
 """
 import base64
 import hashlib
+import io
+import math
 import os
 import re
 from pathlib import Path
@@ -17,9 +19,20 @@ from .schemas import Manifest
 
 MANIFEST_PATH = Path(__file__).with_name("manifest.yaml")
 
-# Resource ceilings for a 1 GB VM. Over them the request is refused with a clear, non-retryable error.
-MAX_BYTES = 20 * 1024 * 1024  # module-side guard; the core enforces limits.maxFileMb first
+# Resource ceilings for a 1 GB VM. Over them the request is refused with a clear, non-retryable error. All of them are
+# settings of the module's environment (deploy/modules/ocr_liteparse.conf); the defaults are sized for MemoryMax=320M.
+MAX_BYTES = int(os.environ.get("OCR_MAX_FILE_MB", 20)) * 1024 * 1024  # module-side guard; the core enforces limits.maxFileMb first: keep this above it
 MAX_PAGES = 50
+# Pixels of one page as it is rendered, and of an image file as it is decoded. Measured with LiteParse 2.26.0 on Windows:
+# a 24 megapixel PNG peaks near 300 MB, 48 megapixels near 580 MB, so 24 million is the most 320M can hold; a 12 megapixel
+# photo peaks near 190 MB. A larger page is read at a lower resolution (down to MIN_DPI), a larger image is refused.
+MAX_PAGE_PIXELS = int(os.environ.get("OCR_MAX_PAGE_PIXELS", 24_000_000))
+MIN_DPI = 70  # LiteParse itself raises anything lower to this
+# Pixels of all the pictures a PDF draws, from their headers: over this the pictures are not extracted (the text still is).
+MAX_IMAGE_PIXELS = int(os.environ.get("OCR_MAX_IMAGE_PIXELS", 40_000_000))
+# Native text of one document: runs and characters. 20,000 runs is the doc_table module's block limit too.
+MAX_TEXT_ITEMS = int(os.environ.get("OCR_MAX_TEXT_ITEMS", 20_000))
+MAX_TEXT_CHARS = int(os.environ.get("OCR_MAX_TEXT_CHARS", 1_000_000))
 TESSERACT_DPI = 150  # render DPI for OCR; OCRia-nano's own default is 250
 OCRIA_DPI = 250
 # An image's page is its pixels at its own dpi (150 when it says none), so 150 reads it at its own size: a screenshot's
@@ -47,6 +60,61 @@ class ExtractError(Exception):
     def __init__(self, code: str, message: str, status: int):
         super().__init__(message)
         self.code, self.message, self.status = code, message, status
+
+
+def unreadable(e: Exception) -> ExtractError:
+    if "password" in str(e).lower():
+        return ExtractError("password_required", "the PDF is password-protected", 422)
+    return ExtractError("corrupt_file", "the file is not a readable PDF or image", 400)
+
+
+def too_large() -> ExtractError:
+    return ExtractError("page_too_large", f"A page or image in this file is too large to read (the limit is about {MAX_PAGE_PIXELS // 1_000_000} megapixels). "
+                                          "Use a smaller scan or photo, or save it at a lower resolution.", 422)
+
+
+def check_image_pixels(data: bytes) -> None:
+    """Refuse an image file (PNG, JPEG, TIFF) whose pixels, all frames together, pass MAX_PAGE_PIXELS, from its header:
+    the library decodes all of an image at its first parse, and a 20,000 x 20,000 scan is a 90 KB file."""
+    if b"%PDF" in data[:1024]:
+        return
+    from PIL import Image
+
+    Image.MAX_IMAGE_PIXELS = None  # this check is the limit; Pillow's own would only warn first
+    pixels = 0
+    try:
+        with Image.open(io.BytesIO(data)) as image:
+            for frame in range(min(getattr(image, "n_frames", 1), MAX_PAGES + 1)):
+                image.seek(frame)
+                pixels += image.width * image.height
+    except Exception:  # not an image Pillow reads: the library says what is wrong with it
+        return
+    if pixels > MAX_PAGE_PIXELS:
+        raise too_large()
+
+
+def embedded_pixels(data: bytes) -> int | None:
+    """Pixels of every picture the PDF's pages draw (a picture drawn on each page counts on each), read from the picture
+    dictionaries: nothing is decoded. Pictures inside form XObjects are counted down to three levels; pictures inline in a
+    page's content are not. None when the file cannot be read."""
+    from pypdf import PdfReader
+
+    def count(resources, depth: int) -> int:
+        xobjects = (resources.get_object() if resources is not None else {}).get("/XObject")
+        total = 0
+        for ref in (xobjects.get_object().values() if xobjects is not None else ()):
+            x = ref.get_object()
+            if x.get("/Subtype") == "/Image":
+                total += int(x.get("/Width", 0)) * int(x.get("/Height", 0))
+            elif x.get("/Subtype") == "/Form" and depth < 3:
+                total += count(x.get("/Resources"), depth + 1)
+        return total
+
+    try:
+        reader = PdfReader(io.BytesIO(data), strict=False)
+        return sum(count(page.get("/Resources"), 0) for page in reader.pages[:MAX_PAGES])
+    except Exception:
+        return None
 
 
 class Engine(Protocol):
@@ -139,23 +207,50 @@ class LiteParseEngine:
         try:
             return LiteParse(quiet=True, max_pages=MAX_PAGES, num_workers=OCR_WORKERS, **options).parse(data)
         except ParseError as e:
-            if "password" in str(e).lower():
-                raise ExtractError("password_required", "the PDF is password-protected", 422) from None
-            raise ExtractError("corrupt_file", "the file is not a readable PDF or image", 400) from None
+            raise unreadable(e) from None
 
     def page_count(self, data: bytes) -> int:
+        check_image_pixels(data)  # first: the very first parse of an image decodes all of it
         return self._parse(data, ocr_enabled=False, target_pages="1").total_pages
 
-    def _dpi(self, data: bytes) -> float:
-        if self.backend == "ocria-nano":
-            return OCRIA_DPI
+    def _dpi(self, data: bytes, areas: list[float] | None = None) -> float:
+        """The render resolution: the engine's own, lowered when a page would pass MAX_PAGE_PIXELS (a page that would need
+        less than MIN_DPI to fit is refused)."""
         if b"%PDF" in data[:1024]:
-            return TESSERACT_DPI
-        page = self._parse(data, ocr_enabled=False, target_pages="1").pages[0]
-        return max(TESSERACT_DPI, min(IMAGE_DPI, 72 * MAX_RENDER_PX / max(page.width, page.height)))
+            base, areas = OCRIA_DPI if self.backend == "ocria-nano" else TESSERACT_DPI, areas or self.text_check(data)
+        else:
+            page = self._parse(data, ocr_enabled=False, target_pages="1").pages[0]
+            base = OCRIA_DPI if self.backend == "ocria-nano" else max(TESSERACT_DPI, min(IMAGE_DPI, 72 * MAX_RENDER_PX / max(page.width, page.height)))
+            areas = [page.width * page.height]
+        fit = 72 * math.sqrt(MAX_PAGE_PIXELS / max(max(areas, default=0), 1))
+        if fit < MIN_DPI:
+            raise too_large()
+        return min(base, fit)
+
+    def text_check(self, data: bytes) -> list[float]:
+        """Count the native text of a PDF one page at a time (nothing but the page being counted is held), refusing a
+        document over MAX_TEXT_ITEMS runs or MAX_TEXT_CHARS characters before the passes that multiply it (word boxes, font
+        codes, pictures). Returns every page's area in points squared."""
+        from liteparse import LiteParse, ParseError
+
+        items = chars = 0
+        areas = []
+        try:
+            for batch in LiteParse(quiet=True, max_pages=MAX_PAGES, ocr_enabled=False).parse_batches(data, 1):
+                for page in batch.result.pages:
+                    areas.append(page.width * page.height)
+                    items += len(page.text_items)
+                    chars += sum(len(t.text) for t in page.text_items)
+                if items > MAX_TEXT_ITEMS or chars > MAX_TEXT_CHARS:
+                    raise ExtractError("too_much_text", "This file holds more text than can be read. Split the document into smaller parts.", 422)
+        except ParseError as e:
+            raise unreadable(e) from None
+        return areas
 
     def extract(self, data: bytes, langs: list[str]) -> dict:
-        ocr = dict(ocr_enabled=True, ocr_backend=self.backend, tessdata_path=self.tessdata, dpi=self._dpi(data), emit_word_boxes=True)
+        is_pdf = b"%PDF" in data[:1024]
+        areas = self.text_check(data) if is_pdf else None  # before every pass that multiplies the text; also the page sizes
+        ocr = dict(ocr_enabled=True, ocr_backend=self.backend, tessdata_path=self.tessdata, dpi=self._dpi(data, areas), emit_word_boxes=True)
         result = self._parse(data, ocr_language="+".join(LANGUAGES[l] for l in langs), **ocr)
         # With hin and guj loaded, Tesseract reads some Latin as them (R as the Gujarati digit 2): a page that is almost all
         # Latin is read again in English only. ponytail: page-level, so a few real Gujarati words on such a page become
@@ -166,10 +261,11 @@ class LiteParseEngine:
         ]
         # A second native-text pass for the font codes only: asking for them changes how lines are cut into runs.
         # It also carries the pictures (extract_images). The main OCR pass must not.
-        # ponytail: all embedded pictures (scanned pages too) are held in memory before pick_images filters them; stream
-        # per page if memory on the 1 GB VM becomes a problem.
+        # Pictures are decoded in memory before pick_images filters them, so they are asked for only when the pictures the PDF
+        # draws (counted from their headers) are within MAX_IMAGE_PIXELS; a heavily scanned file simply returns none.
+        pixels = embedded_pixels(data) if is_pdf else None  # None: not a PDF, or one that cannot be counted: no pictures
         try:
-            coded = self._parse(data, ocr_enabled=False, extract_text_metadata=True, extract_images=True)
+            coded = self._parse(data, ocr_enabled=False, extract_text_metadata=True, extract_images=pixels is not None and pixels <= MAX_IMAGE_PIXELS)
         except Exception:  # a picture is never worth failing the text: read the codes again without pictures
             coded = self._parse(data, ocr_enabled=False, extract_text_metadata=True)
         fixes = [{k: v for t in p.text_items for k, v in misreads(t).items()} for p in coded.pages]
