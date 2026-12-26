@@ -221,3 +221,59 @@ def test_revision_1_is_never_overwritten(tmp_path):
     assert store.get_result("tenant-a", job.id).revision == 2
     assert store.get_result("tenant-a", job.id, revision=1).rows == [{"a": 1}]
     assert store.delete_job("tenant-a", job.id) and store.get_result("tenant-a", job.id) is None
+
+
+def test_a_module_that_comes_back_within_the_wait_does_not_fail_the_job(tmp_path):
+    with system(tmp_path) as (_, store, registry):
+        job = new_job(store)
+        up = registry.modules["ocr"]
+        registry.modules["ocr"] = "http://127.0.0.1:9"  # restarting
+        pauses = []
+
+        def sleep(seconds):
+            pauses.append(seconds)
+            registry.modules["ocr"] = up
+
+        assert run_once(store, registry, sleep=sleep, backoff=0.01) is True
+        assert pauses == [5] and store.get_job("tenant-a", job.id).status == "done"
+
+
+def test_a_module_that_stays_down_fails_the_job_after_about_two_minutes_with_one_release(tmp_path, monkeypatch):
+    released = []
+    monkeypatch.setattr("core.worker.release_policy_hold", lambda registry, job: released.append(job.id))
+    with system(tmp_path) as (_, store, registry):
+        job = new_job(store)
+        registry.modules["ocr"] = "http://127.0.0.1:9"
+        _, sleeps = work(store, registry)
+        failed = store.get_job("tenant-a", job.id)
+        assert failed.status == "failed" and failed.error_code == "module_unavailable" and "not reachable" in failed.error_message
+        assert 100 <= sum(sleeps) <= 120 and released == [job.id]
+
+
+def test_a_job_deleted_while_it_waits_for_a_module_is_dropped_with_one_release(tmp_path, monkeypatch):
+    released = []
+    monkeypatch.setattr("core.worker.release_policy_hold", lambda registry, job: released.append(job.id))
+    with system(tmp_path) as (_, store, registry):
+        job = new_job(store)
+        registry.modules["ocr"] = "http://127.0.0.1:9"
+        pauses = []
+
+        def sleep(seconds):
+            pauses.append(seconds)
+            store.delete_job("tenant-a", job.id)
+
+        run_once(store, registry, sleep=sleep, backoff=0.01)
+        assert pauses == [5] and store.get_job("tenant-a", job.id) is None and released == [job.id]
+
+
+def test_a_timeout_is_not_waited_for(tmp_path, monkeypatch):
+    import httpx
+
+    def slow(*args, **kwargs):
+        raise httpx.ReadTimeout("slow")
+
+    monkeypatch.setattr("core.pipeline.httpx.post", slow)
+    with system(tmp_path) as (_, store, registry):
+        job = new_job(store)
+        _, sleeps = work(store, registry)
+        assert store.get_job("tenant-a", job.id).error_code == "module_timeout" and sleeps == []

@@ -133,3 +133,33 @@ def test_worker_start_fails_jobs_left_running_and_releases_their_hold(tmp_path):
         {"caller": {"client_id": "demo", "user_id": "u1@local"}, "action": "scan", "pages": 0, "job_id": stuck.id}]
     assert audit == [{"client_id": "demo", "job_id": stuck.id, "event": "worker_restarted", "reason": None,
                       "at": now.isoformat()}]
+
+
+def test_worker_start_finishes_a_job_whose_result_was_saved_and_reports_its_pages_once(tmp_path):
+    from core.results import JobResult
+    from core.worker import recover_running_jobs
+    app, seen = policy_stub()
+    with serve_in_thread(app) as url, core(tmp_path, {"policy": url}) as client:
+        store, registry = client.app.state.store, client.app.state.registry
+        saved = store.create_job("demo", "u1@local", "a.pdf", b"%PDF-1.4 x")
+        lost = store.create_job("demo", "u1@local", "b.pdf", b"%PDF-1.4 x")
+        assert store.claim_next_job().id == saved.id and store.claim_next_job().id == lost.id
+        store.save_result("demo", saved.id, JobResult([], [], [], pages=3))  # the worker died before finish_job
+        assert sorted(j.id for j in recover_running_jobs(store, registry)) == sorted([saved.id, lost.id])
+        job = store.get_job("demo", saved.id)
+        assert (job.status, job.error_code, job.error_message) == ("done", None, None)
+        assert store.get_result("demo", saved.id) is not None
+        assert store.get_job("demo", lost.id).status == "failed"
+        assert recover_running_jobs(store, registry) == []
+    assert {u["job_id"]: u["pages"] for u in seen["usage"]} == {saved.id: 3, lost.id: 0} and len(seen["usage"]) == 2
+
+
+def test_finish_job_only_moves_a_running_job(tmp_path):
+    with core(tmp_path, {}) as client:
+        store = client.app.state.store
+        job = store.create_job("demo", "u1@local", "a.pdf", b"%PDF-1.4 x")
+        assert store.finish_job(job.id, "done") is False  # still queued
+        store.claim_next_job()
+        assert store.finish_job(job.id, "failed", "module_error", "x") is True
+        assert store.finish_job(job.id, "done") is False  # failed stays failed
+        assert store.get_job("demo", job.id).status == "failed"

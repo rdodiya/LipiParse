@@ -567,22 +567,28 @@ class Store:
                 raise
         return replace(Job.of(row), status="running") if row else None
 
-    def finish_job(self, job_id: str, status: str, error_code: str | None = None, error_message: str | None = None) -> None:
-        """Worker only (cross-tenant, like `claim_next_job`): mark a running job `done` or `failed`. The file stays."""
+    def finish_job(self, job_id: str, status: str, error_code: str | None = None, error_message: str | None = None) -> bool:
+        """Worker only (cross-tenant, like `claim_next_job`): mark a running job `done` or `failed`. The file stays.
+        Only a `running` job moves: False when it was deleted, or already finished or failed by recovery."""
         if status not in ("done", "failed"):
             raise ValueError(f"cannot finish a job as {status!r}")
         with self._db() as db:
-            db.execute("UPDATE jobs SET status = ?, error_code = ?, error_message = ? WHERE id = ?",
-                       (status, error_code, error_message, job_id))
+            return db.execute("UPDATE jobs SET status = ?, error_code = ?, error_message = ? WHERE id = ? AND status = 'running'",
+                              (status, error_code, error_message, job_id)).rowcount > 0
 
     def fail_running_jobs(self, created_before: str | None = None,
                           message: str = "Reading this file was cut off by a restart of the service. Upload it again.") -> list[Job]:
         """Worker start and retention only (cross-tenant): jobs left `running` by a worker that died (restart, reboot,
-        OOM kill) become `failed` with `worker_restarted`; with `created_before`, only jobs created before that ISO time."""
-        with self._db() as db:
-            rows = db.execute("UPDATE jobs SET status = 'failed', error_code = 'worker_restarted', error_message = ? "
-                              "WHERE status = 'running' AND (? IS NULL OR created_at < ?) RETURNING *",
-                              (message, created_before, created_before)).fetchall()
+        OOM kill) become `failed` with `worker_restarted`; with `created_before`, only jobs created before that ISO time.
+        A job that already has a saved result (the worker died between `save_result` and `finish_job`) becomes `done`
+        instead, so its result stays openable. Returns both kinds; tell them apart by `status`."""
+        old = "status = 'running' AND (? IS NULL OR created_at < ?)"
+        with self._tx() as db:
+            rows = db.execute(f"UPDATE jobs SET status = 'done' WHERE {old} "
+                              "AND EXISTS (SELECT 1 FROM results WHERE job_id = jobs.id) RETURNING *",
+                              (created_before, created_before)).fetchall()
+            rows += db.execute(f"UPDATE jobs SET status = 'failed', error_code = 'worker_restarted', error_message = ? "
+                               f"WHERE {old} RETURNING *", (message, created_before, created_before)).fetchall()
         return sorted((Job.of(r) for r in rows), key=lambda j: j.created_at)
 
     def save_result(self, client_id: str, job_id: str, result: JobResult,
@@ -592,7 +598,9 @@ class Store:
         replaced in the same transaction, so an edit is never saved without its index, nor indexed without being saved.
         Likewise with `result.images` (not None) the job's pictures are replaced; None leaves them alone.
         LookupError when the job is not this tenant's (or was deleted meanwhile): nothing is written."""
-        body = json.dumps({"columns": result.columns, "rows": result.rows, "checks": result.checks, "details": result.details})
+        # `pages` rides in the body only so a worker that dies before reporting usage can still report it on restart.
+        body = json.dumps({"columns": result.columns, "rows": result.rows, "checks": result.checks, "details": result.details,
+                           "pages": result.pages})
         with self._tx() as db:
             job = db.execute("SELECT user_id FROM jobs WHERE client_id = ? AND id = ?", (client_id, job_id)).fetchone()
             if not job:

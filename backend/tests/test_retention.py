@@ -37,7 +37,8 @@ def test_demo_files_default_to_720_hours(store):
 
 def job_aged(store, tenant, age: timedelta, status="done", name="SECRET-NAME.pdf"):
     job = store.create_job(tenant, "u@x", name, b"SECRET-BYTES")
-    store.save_result(tenant, job.id, JobResult([{"field": "a", "header": "SECRET-HEADER"}], [{"a": "SECRET-CELL"}], []))
+    if status != "running":  # a running job has no result yet (one that does is finished `done` by recovery)
+        store.save_result(tenant, job.id, JobResult([{"field": "a", "header": "SECRET-HEADER"}], [{"a": "SECRET-CELL"}], []))
     with store._db() as db:
         db.execute("UPDATE jobs SET created_at = ?, status = ? WHERE id = ?", ((NOW - age).isoformat(), status, job.id))
     return job

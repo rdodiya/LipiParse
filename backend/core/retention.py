@@ -51,6 +51,7 @@ def run_retention(now: datetime | None = None, *, store: Store | None = None, co
     # A job still `running` past the ceiling has no live worker on it (the worker's own start sweep missed it, e.g. the
     # worker never restarted): fail it, so it ends for the user and the rules below can delete it.
     for job in store.fail_running_jobs((now - timedelta(hours=STUCK_RUNNING_HOURS)).isoformat()):
+        # (a job with a saved result comes back `done`, not failed; no policy here, so its usage is not reported)
         store.add_audit(job.client_id, job.id, "worker_restarted", "stuck_running", now.isoformat())
     candidates = [(c, j, "demo_expired") for c, j in
                   store.expired_jobs((now - timedelta(hours=config.demo_retention_hours)).isoformat(), config.demo_client_ids)]
