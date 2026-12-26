@@ -44,7 +44,8 @@
   --shadow-lg: 0 10px 30px -6px #0e1c1f29, 0 2px 6px #0e1c1f14;
   --radius: 0.5rem;
 
-  --font-sans-stack: "Inter", "Noto Sans Gujarati", "Noto Sans Devanagari", system-ui, sans-serif;
+  /* The three variables are set on <html> by next/font in app/layout.tsx (Inter, Noto Sans Gujarati, Noto Sans Devanagari). */
+  --font-sans-stack: var(--font-inter), var(--font-gujarati), var(--font-devanagari), system-ui, sans-serif;
   --font-mono-stack: ui-monospace, "SFMono-Regular", Consolas, monospace;
   --header-h: 60px;
   /* Motion: explain a change of state (DESIGN.md "Motion"). */
@@ -115,8 +116,8 @@ body {
   font: 400 0.9375rem/1.55 var(--font-sans-stack); color: var(--foreground); background: var(--background);
   -webkit-font-smoothing: antialiased; scrollbar-color: var(--input) var(--background);
 }
-:lang(gu) { font-family: "Noto Sans Gujarati", var(--font-sans-stack); }
-:lang(hi) { font-family: "Noto Sans Devanagari", var(--font-sans-stack); }
+:lang(gu) { font-family: var(--font-gujarati), var(--font-sans-stack); }
+:lang(hi) { font-family: var(--font-devanagari), var(--font-sans-stack); }
 h1, h2, h3, p, ul, ol, figure { margin: 0; }
 h1, h2, h3 { font-weight: 600; letter-spacing: -0.015em; line-height: 1.25; text-wrap: balance; }
 h1 { font-size: 1.5rem; }
@@ -434,7 +435,7 @@ main:focus { outline: none; }
 
 /* ---------- Landing ---------- */
 .hero { padding: 64px 0 56px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 56px; align-items: center; }
-.hero h1 { font-size: clamp(2.25rem, 4.6vw, 3.5rem); line-height: 1.06; letter-spacing: -0.03em; font-weight: 650; }
+.hero h1 { font-size: clamp(2.25rem, 4.6vw, 3.5rem); line-height: 1.06; letter-spacing: -0.02em; font-weight: 600; }
 .hero h1 em { font-style: normal; background: linear-gradient(transparent 62%, var(--highlight) 62%); }
 .hero .lead { margin-top: 18px; }
 .cta-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
@@ -446,6 +447,7 @@ main:focus { outline: none; }
 .demo-bar .dots { display: flex; gap: 6px; }
 .demo-bar .dots span { width: 10px; height: 10px; border-radius: 50%; background: var(--input); }
 .demo-bar .grow { flex: 1; }
+.demo-title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; }
 .demo-body { padding: 16px; display: grid; gap: 14px; }
 .demo-body .doc { max-height: none; padding: 10px 12px; }
 .demo-body .doc-line { border: 0; }
@@ -479,6 +481,14 @@ main:focus { outline: none; }
 .shot-sm { max-width: 400px; margin-left: auto; } /* the upload box is small in the app; shown near its real size */
 .only-dark, [data-mode="dark"] .only-light { display: none !important; }
 [data-mode="dark"] .only-dark { display: block !important; }
+/* Step 2 figure: the original line and the rows, drawn at reading size. */
+.pv { overflow: hidden; box-shadow: var(--shadow-lg); }
+.pv-body { padding: 14px 16px 16px; display: grid; gap: 8px; }
+.pv .doc { max-height: none; overflow: visible; padding: 8px 12px; font-size: 0.8125rem; }
+.pv .doc-line { grid-template-columns: 64px minmax(0, 1fr) 72px 72px 82px; padding: 6px 6px; }
+.pv .doc-line.is-line { box-shadow: inset 0 0 0 1.5px var(--ring); border-radius: 4px; border-bottom-color: transparent; font-weight: 500; }
+.pv .grid { font-size: 0.875rem; }
+.pv .grid td:nth-child(3) { white-space: normal; overflow-wrap: anywhere; }
 .shot-sub { position: absolute; left: -24px; bottom: 0; width: 58%; } /* overlaps only the last row, never row 7's corrected cell */
 .shot-badge { position: absolute; z-index: 1; top: 0; right: -14px; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--card); color: var(--primary); border: 1.5px solid var(--primary); box-shadow: var(--shadow); }
 .flow-step:nth-child(even) .shot-badge { right: auto; left: -14px; }
@@ -487,51 +497,64 @@ main:focus { outline: none; }
 .xl { margin: 16px 0 0 auto; width: 82%; border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); box-shadow: var(--shadow-lg); overflow: hidden; font-size: 0.8125rem; }
 .xl-bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); background: var(--muted); font-weight: 500; }
 .xl-bar .i { color: var(--success); }
-.xl table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-.xl th, .xl td { border: 1px solid var(--border); padding: 6px 8px; white-space: nowrap; text-align: left; }
-.xl th { background: var(--muted); color: var(--muted-foreground); font-weight: 500; font-size: 0.75rem; text-align: center; }
-.xl tbody th { width: 28px; }
-.xl td.num { text-align: right; }
-.xl .xl-head td { font-weight: 600; }
+:is(.xl, .p2r-sheet) table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+:is(.xl, .p2r-sheet) :is(th, td) { border: 1px solid var(--border); padding: 6px 8px; white-space: nowrap; text-align: left; }
+:is(.xl, .p2r-sheet) th { background: var(--muted); color: var(--muted-foreground); font-weight: 500; font-size: 0.75rem; text-align: center; }
+:is(.xl, .p2r-sheet) tbody th { width: 28px; }
+:is(.xl, .p2r-sheet) td.num { text-align: right; }
+:is(.xl, .p2r-sheet) .xl-head td { font-weight: 600; }
 
 /* A visible label on every drawn sample: "Sample data, not a real statement". */
 .sample-tag { display: inline-block; padding: 2px 10px; border: 1px dashed var(--input); border-radius: 999px; background: var(--card); color: var(--foreground); font-size: 0.75rem; font-weight: 500; white-space: nowrap; }
-/* From the page to rows: an invented bank statement page, each transaction outlined and numbered, landing as one row each in the table. */
+/* The whole page, not just the rows: an invented bank statement page in four numbered parts (picture, details above, table, text after),
+   and the Excel sheet that lays the same four parts out in that order, one empty row between them. */
 .p2r { display: grid; gap: 14px; }
 .p2r-panes { display: grid; grid-template-columns: minmax(0, 1fr) 40px minmax(0, 1.05fr); gap: 16px; align-items: center; }
-.p2r-page { background: var(--paper); color: var(--paper-ink); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-lg); padding: 22px 20px 24px; font-size: 0.75rem; line-height: 1.4; font-variant-numeric: tabular-nums; }
-.p2r-bank { display: flex; align-items: center; gap: 10px; padding-bottom: 10px; border-bottom: 1.5px solid var(--paper-ink); }
-.p2r-logo { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; border: 1.5px solid var(--paper-ink); font-weight: 700; font-size: 0.6875rem; }
+.p2r-page { background: var(--paper); color: var(--paper-ink); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-lg); padding: 14px 20px 18px; font-size: 0.75rem; line-height: 1.4; font-variant-numeric: tabular-nums; }
+.p2r-zone { position: relative; margin: 20px 0 0; padding: 12px 10px 10px; border-radius: 4px; box-shadow: inset 0 0 0 1.5px #0b7f78; }
+.p2r-zone.is-pic { width: fit-content; padding: 12px 14px 10px; }
+.p2r-chip { position: absolute; left: 8px; top: -9px; padding: 1px 9px; border-radius: 999px; background: #0b6862; color: #fff; font-size: 0.6875rem; font-weight: 600; line-height: 1.5; white-space: nowrap; }
+.p2r-logo { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; border: 1.5px solid var(--paper-ink); font-weight: 700; font-size: 0.6875rem; line-height: 1; }
 .p2r-title { font-weight: 600; font-size: 0.875rem; }
-.p2r-meta { color: var(--paper-muted); }
-.p2r-doc { margin-left: auto; font-weight: 600; }
-.p2r-cust { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 16px; margin: 10px 0 14px; padding: 8px 10px; border: 1px solid var(--paper-rule); border-radius: 4px; }
-.p2r-cust div { display: flex; gap: 6px; min-width: 0; }
-.p2r-cust dt { color: var(--paper-muted); flex: none; }
-.p2r-cust dd { margin: 0; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.p2r-cols, .p2r-open, .p2r-txn { display: grid; grid-template-columns: 62px minmax(0, 1fr) 62px 66px 72px; gap: 6px; }
-.p2r-txn > :nth-child(2) { white-space: nowrap; }
+.p2r-cust { display: grid; gap: 2px; margin: 6px 0 0; }
+.p2r-cust div { display: flex; gap: 8px; min-width: 0; }
+.p2r-cust dt { color: var(--paper-muted); flex: none; min-width: 7.5em; }
+.p2r-cust dd { margin: 0; font-weight: 500; overflow-wrap: anywhere; }
+.p2r-cols, .p2r-txn { display: grid; grid-template-columns: 62px minmax(0, 1fr) 62px 66px 72px; gap: 6px; }
 .p2r-cols { padding: 5px 6px; background: var(--paper-rule); font-weight: 600; }
-.p2r-cols > :nth-child(n+3), .p2r-open > :nth-child(n+3), .p2r-txn > :nth-child(n+4) { text-align: right; }
-.p2r-open { padding: 6px; color: var(--paper-muted); border-bottom: 1px solid var(--paper-rule); }
-.p2r-txn { position: relative; margin: 8px 0; padding: 6px 6px 6px 10px; border-radius: 4px; box-shadow: inset 0 0 0 1.5px #0b7f78; }
+.p2r-txn { padding: 6px; border-bottom: 1px solid var(--paper-rule); }
+.p2r-txn:last-child { border-bottom: 0; }
+.p2r-txn > :first-child { white-space: nowrap; }
+.p2r-cols > :nth-child(n+3), .p2r-txn > :nth-child(n+3) { text-align: right; }
 .p2r-line { display: block; }
-.p2r-tag { position: absolute; left: -7px; top: -7px; display: grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 999px; background: #0b6862; color: #fff; font-size: 0.625rem; font-weight: 600; }
+.p2r-foot { color: var(--paper-muted); font-style: italic; }
 .p2r-arrow { width: 40px; height: 24px; color: var(--primary); }
 .p2r-sheet { overflow-x: auto; }
-.p2r-sheet .p2r-tag { position: static; display: inline-grid; }
-.p2r-sheet td.p2r-desc { white-space: normal; min-width: 0; overflow-wrap: anywhere; }
-.p2r-sheet .grid { font-size: 0.8125rem; }
-.p2r-sheet .grid :is(th, td) { padding: 8px 6px; }
-.p2r-sheet td { vertical-align: top; }
-.p2r figcaption { color: var(--muted-foreground); font-size: 0.875rem; max-width: 680px; }
+.p2r-sheet .xl-bar { background: var(--muted); }
+.p2r-sheet table { font-size: 0.8125rem; }
+.p2r-sheet :is(th, td) { padding: 5px 6px; vertical-align: top; }
+.p2r-sheet td.p2r-wrap { white-space: normal; min-width: 0; overflow-wrap: anywhere; }
+.p2r-sheet .p2r-gut { width: 30px; padding: 4px 2px; background: var(--accent); text-align: center; }
+.p2r-sheet .p2r-pic { vertical-align: middle; }
+.p2r-sheet .p2r-tag { display: inline-grid; place-items: center; min-width: 20px; height: 20px; border-radius: 999px; background: #0b6862; color: #fff; font-size: 0.6875rem; font-weight: 600; }
+.p2r figcaption { display: grid; gap: 6px; color: var(--muted-foreground); font-size: 0.875rem; }
 .xl-bar .grow { flex: 1; }
 .types { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 .types .card { padding: 20px; display: grid; gap: 8px; align-content: start; }
 .types h3 { font-size: 1rem; }
 .types p { color: var(--muted-foreground); font-size: 0.875rem; }
-.scripts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
-.scripts .card { padding: 24px; }
+.card h3, .type-list h3, .vault-t h3 { letter-spacing: 0; }
+/* Document types: a ruled list, not cards (name and status, what it reads, the link). */
+.type-list { list-style: none; padding: 0; border-top: 1px solid var(--border); }
+.type-list li { display: grid; grid-template-columns: minmax(0, 11rem) auto minmax(0, 1fr) auto; gap: 8px 24px; align-items: baseline; padding: 18px 0; border-bottom: 1px solid var(--border); }
+.type-list h3 { font-size: 1.0625rem; }
+.type-list p { font-size: 0.875rem; color: var(--muted-foreground); }
+.type-list li > p:first-of-type { min-width: 7rem; }
+/* Scripts: one wide strip with three words side by side. */
+.scripts { display: block; }
+.scripts .card { padding: 24px 28px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.scripts .card > div { padding-inline: 24px; border-left: 1px solid var(--border); }
+.scripts .card > div:first-child { padding-left: 0; border-left: 0; }
 .scripts .word { font-size: clamp(2rem, 4vw, 2.75rem); font-weight: 500; line-height: 1.3; }
 .scripts .cap { color: var(--muted-foreground); font-size: 0.8125rem; margin-top: 6px; }
 /* Where your files live: a four-step strip (upload, stored encrypted, reviewed, deleted). Static; the lock step is filled. */
@@ -542,7 +565,7 @@ main:focus { outline: none; }
 .vault .is-lock .vault-ic { background: var(--primary); color: var(--primary-foreground); }
 .vault-t h3 { font-size: 1rem; margin: 12px 0 4px; }
 .vault-t p { color: var(--muted-foreground); font-size: 0.875rem; max-width: 24ch; }
-.facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .facts .card { padding: 20px; }
 .facts .big { font-size: 1.5rem; font-weight: 600; letter-spacing: -0.02em; margin-bottom: 4px; }
 .facts .big.mono { font-size: 1.25rem; }
@@ -576,14 +599,14 @@ main:focus { outline: none; }
 [data-reveal] .flow-link[data-r][data-in] { transition-delay: 240ms; }
 [data-reveal] .flow-link[data-r]:not([data-in]) { opacity: 1; transform: none; clip-path: inset(0 100% 0 0); }
 [data-reveal] .flow-link.is-rtl[data-r]:not([data-in]) { clip-path: inset(0 0 0 100%); }
-/* From the page to rows (Motion 12): transaction by transaction, its outline is drawn on the page, then its row slides in
-   from the page side and lands in the table. 450ms per transaction, in reading order. */
-.p2r-txn { transition: box-shadow var(--t-guide) var(--ease); }
-.p2r-txn > .p2r-tag, .p2r-sheet tbody tr { transition: opacity var(--t-guide) var(--ease), transform var(--t-settle) var(--ease); }
-[data-reveal] .p2r[data-in] .p2r-txn, [data-reveal] .p2r[data-in] .p2r-txn > .p2r-tag { transition-delay: calc(200ms + var(--i, 0) * 450ms); }
+/* The page to the sheet (Motion 12): part by part, its outline and number are drawn on the page, then its rows slide in
+   from the page side and land in the sheet. 450ms per part, in the order the Excel file is written. */
+.p2r-zone { transition: box-shadow var(--t-guide) var(--ease); }
+.p2r-chip, .p2r-sheet tbody tr { transition: opacity var(--t-guide) var(--ease), transform var(--t-settle) var(--ease); }
+[data-reveal] .p2r[data-in] .p2r-zone, [data-reveal] .p2r[data-in] .p2r-chip { transition-delay: calc(200ms + var(--i, 0) * 450ms); }
 [data-reveal] .p2r[data-in] .p2r-sheet tbody tr { transition-delay: calc(420ms + var(--i, 0) * 450ms); }
-[data-reveal] .p2r[data-r]:not([data-in]) .p2r-txn { box-shadow: inset 0 0 0 1.5px transparent; }
-[data-reveal] .p2r[data-r]:not([data-in]) .p2r-txn > .p2r-tag { opacity: 0; }
+[data-reveal] .p2r[data-r]:not([data-in]) .p2r-zone { box-shadow: inset 0 0 0 1.5px transparent; }
+[data-reveal] .p2r[data-r]:not([data-in]) .p2r-chip { opacity: 0; }
 [data-reveal] .p2r[data-r]:not([data-in]) .p2r-sheet tbody tr { opacity: 0; transform: translateX(-24px); }
 @media print { [data-r] { opacity: 1 !important; transform: none !important; transition: none !important; } }
 
@@ -695,6 +718,15 @@ main:focus { outline: none; }
 .grid td.is-changed, .grid tr.is-sel td.is-changed { background: var(--changed); box-shadow: inset 0 0 0 1.5px var(--success); transition: background-color var(--t-settle) var(--ease), box-shadow var(--t-guide) var(--ease); }
 /* The pencil ring round the failing cell: appears with one 160ms fade, retracts over 240ms when the row agrees. */
 .grid td.cell-fail { box-shadow: inset 0 0 0 1.5px var(--destructive); border-radius: 8px; font-weight: 500; }
+/* Find matches: a tint plus a ring, so not colour alone; the current one has a thicker ring and is also marked aria-current. */
+.grid td.find-hit, .grid tr.is-sel td.find-hit { background: color-mix(in srgb, var(--ring) 16%, var(--card)); box-shadow: inset 0 0 0 1px var(--ring); }
+.grid td.find-cur, .grid tr.is-sel td.find-cur { background: color-mix(in srgb, var(--ring) 30%, var(--card)); box-shadow: inset 0 0 0 2.5px var(--ring); }
+.find-panel { display: grid; gap: 8px; padding: 12px; border-bottom: 1px solid var(--border); background: var(--muted); }
+.find-fields { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: end; }
+.find-fields .field { flex: 1 1 150px; }
+.find-case { display: flex; align-items: center; gap: 6px; min-height: 36px; font-size: 0.875rem; }
+.find-status { font-size: 0.875rem; min-height: 1.4em; overflow-wrap: anywhere; }
+.find-scope { font-size: 0.8125rem; color: var(--muted-foreground); }
 .grid-empty { padding: 24px 16px; text-align: center; color: var(--muted-foreground); }
 
 .checks { list-style: none; padding: 0; display: grid; gap: 4px; }
@@ -782,6 +814,9 @@ mark { background: var(--highlight); color: inherit; font-weight: 600; text-deco
   .p2r-panes { grid-template-columns: minmax(0, 1fr); }
   .p2r-arrow { justify-self: center; rotate: 90deg; }
   .types, .firms { grid-template-columns: minmax(0, 1fr); }
+  .type-list li { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 16px; }
+  .type-list li > p:nth-of-type(n+2) { grid-column: 1 / -1; }
+  .type-list p:empty { display: none; }
   .content { grid-template-columns: minmax(0, 1fr); }
   .aside { position: static; }
   .settings, .plans { grid-template-columns: minmax(0, 1fr); }
@@ -793,7 +828,18 @@ mark { background: var(--highlight); color: inherit; font-weight: 600; text-deco
   .top-right .hide-sm, .user-chip > span:last-child { display: none; }
   .shell-main { padding: 20px 16px 80px; }
   .wrap { width: calc(100% - 32px); }
-  .facts, .scripts, .contact-form { grid-template-columns: minmax(0, 1fr); }
+  .facts, .contact-form { grid-template-columns: minmax(0, 1fr); }
+  .scripts .card { grid-template-columns: minmax(0, 1fr); padding: 8px 20px; }
+  .scripts .card > div, .scripts .card > div:first-child { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 14px 0; border-left: 0; border-top: 1px solid var(--border); }
+  .scripts .card > div:first-child { border-top: 0; }
+  .scripts .word { font-size: 1.75rem; }
+  .demo-grid .c-dc, .pv .c-dc { display: none; }
+  .demo-grid :is(th, td) { padding-inline: 6px; }
+  .demo-grid td:nth-child(3) { white-space: normal; overflow-wrap: anywhere; }
+  .pv .doc-line { min-width: 0; grid-template-columns: 56px minmax(0, 1fr) 78px; }
+  .pv .grid { font-size: 0.8125rem; }
+  .pv .grid td:not(:has(input)), .pv .grid th { padding-inline: 6px; }
+  .demo-bar { align-items: flex-start; }
   .side-panels, .job.is-editor .side-panels { grid-template-columns: minmax(0, 1fr); }
   .filters, .filters-1, .cmp-pick { grid-template-columns: minmax(0, 1fr); }
   .party-new { grid-template-columns: minmax(0, 1fr) auto; }
@@ -807,19 +853,33 @@ mark { background: var(--highlight); color: inherit; font-weight: 600; text-deco
   .demo-body .doc-line { min-width: 0; grid-template-columns: 40px minmax(0, 1fr) 60px 70px; }
   .demo-body .doc-gap { display: none; }
   .band { padding: 48px 0; }
+  /* Root cause of the one-letter file names: the other columns never wrap and the link may break anywhere, so the table's
+     auto layout gives the File column one character and still overflows. On a phone each row is a block instead: the name
+     and its actions on top, then party, date and status on one wrapping line. No sideways scroll. */
+  .table.stack, .table.stack tbody { display: block; }
+  .table.stack thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .table.stack tr { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 12px; border-bottom: 1px solid var(--border); }
+  .table.stack tbody tr:last-child { border-bottom: 0; }
+  .table.stack tr::after { content: ""; flex-basis: 100%; height: 0; order: 3; }
+  .table.stack td { padding: 0; border-bottom: 0; order: 4; }
+  .table.stack td:first-child { order: 1; flex: 1 1 0; min-width: 0; }
+  .table.stack td.row-acts { order: 2; flex: none; }
   .xl { width: 100%; }
   .xl :is(th, td):nth-child(4) { display: none; }
   .xl-bar { flex-wrap: wrap; }
-  .shot-badge, .flow-step:nth-child(even) .shot-badge { left: auto; right: 6px; width: 40px; height: 40px; }
-  .flow-fig { margin-inline: 0; }
-  /* Page to rows on a phone: debit and credit are left out on both sides so date, description and balance stay readable. */
-  .p2r-page { padding: 18px 14px 20px; }
-  .p2r-cust { grid-template-columns: minmax(0, 1fr); }
-  .p2r-doc { display: none; }
-  .p2r-cols, .p2r-open, .p2r-txn { grid-template-columns: 62px minmax(0, 1fr) 72px; }
-  .p2r-cols > :is(:nth-child(3), :nth-child(4)), .p2r-open > :is(:nth-child(3), :nth-child(4)), .p2r-txn > :is(:nth-child(4), :nth-child(5)) { display: none; }
-  .p2r-sheet :is(th, td):is(:nth-child(1), :nth-child(4), :nth-child(5)) { display: none; }
-  .p2r-sheet td.p2r-desc { min-width: 0; }
+  /* The step badge sits above the crop, in the strip the figure's top padding leaves, so it never covers a column header. */
+  .shot-badge, .flow-step:nth-child(even) .shot-badge { left: auto; right: 6px; top: 0; width: 40px; height: 40px; }
+  .flow-fig { margin-inline: 0; padding-top: 48px; }
+  /* The page to the sheet on a phone: debit and credit are left out on both sides so date, description and balance stay readable. */
+  .p2r-page { padding: 12px 14px 16px; }
+  .p2r-cols, .p2r-txn { grid-template-columns: 62px minmax(0, 1fr) 72px; }
+  .p2r-cols > :is(:nth-child(3), :nth-child(4)), .p2r-txn > :is(:nth-child(3), :nth-child(4)) { display: none; }
+  .p2r-sheet .c-dc { display: none; }
+  .p2r-sheet table { font-size: 0.75rem; }
+  .p2r-sheet :is(th, td) { padding: 4px 3px; }
+  .p2r-sheet .p2r-gut { width: 24px; padding: 4px 1px; }
+  .p2r-sheet tbody th { width: 20px; }
+  .p2r-sheet .p2r-tag { min-width: 18px; height: 18px; font-size: 0.625rem; }
 }
 
 @media (forced-colors: active) {

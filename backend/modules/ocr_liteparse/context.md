@@ -49,6 +49,28 @@ Reading quality on the synthetic scans (character similarity of the OCR text aga
 
 Hence `?lang=` always adds English as the primary language.
 
+## Screenshots and stray Gujarati/Devanagari in Latin text (2026-12-25)
+
+An uploaded screenshot of an English statement came back with the Gujarati digit 2 (U+0AE8) in place of "R" in 9
+amounts and balances, one Devanagari 2, plus dropped R's and minus signs. Two causes, both measured with the module:
+
+- **Scale.** An image's page is its pixels at its own dpi (Windows screenshots say 144, none means 150), so 150 dpi read
+  it at its own size: body text about 9 px tall. Test images below, token hits summed over the set, by render dpi:
+  150: 400, 200: 451, **250: 463**, 300: 460 (300 lost Gujarati at the larger size). Images now use 250 dpi
+  (`IMAGE_DPI`, long side at most `MAX_RENDER_PX`, never under 150); PDFs stay at 150.
+- **Languages.** With no hint the module reads `eng+hin+guj`; on small Latin text Tesseract takes some words from guj/hin
+  (R as the Gujarati digit 2, "R5" as Gujarati letters). It still did at 300 dpi; `eng` alone never did. Share of
+  Devanagari/Gujarati among an OCRed page's letters after the `eng+hin+guj` read: misread Latin pages 0.002 to 0.023,
+  Gujarati/Hindi pages 0.92 to 1.00, mixed Gujarati/Hindi + English pages 0.22 to 0.25. A page under `STRAY_SHARE` (0.1)
+  is read again in English only. An English page with one Gujarati name had share 0: Tesseract read the name as Latin
+  with or without the change.
+
+Test images (generated locally with PIL and Windows Nirmala UI / Arial, not committed): invented statement tables in
+English, Gujarati, Hindi, mixed, and English with one Gujarati name, at 13 and 26 px, plus a screenshot-like render of
+a sample PDF. Before/after through `service.extract`: truth tokens found 517 -> 578, Gujarati/Hindi tokens found
+68 -> 78, wrong-script tokens 24 -> 11. Sample PDFs (12): only one page changed (a scanned Latin page with one stray
+character): its transaction ids, all misread before, were read right in 9 of 22.
+
 ## Gaps, not measured
 
 - OCRia-nano-1.5: not pulled (licence, above). No time, memory or accuracy numbers for it.

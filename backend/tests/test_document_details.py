@@ -3,6 +3,7 @@ import pytest
 
 from core.results import JobResult
 from core.store import Store
+from tests.jobstate import finish
 from tests.keys import FILE_KEY
 
 COLUMNS = [{"field": "a", "header": "A"}]
@@ -191,7 +192,7 @@ def test_patch_keeps_details_and_images(tmp_path):
     with real_system(tmp_path) as (client, store):
         job = store.create_job("tenant-a", "a@local", "s.pdf", PDF)
         store.save_result("tenant-a", job.id, JobResult(COLUMNS, ROWS, [], details=DETAILS, images=[IMAGE]))
-        store.finish_job(job.id, "done")
+        finish(store, job.id, "done")
         r = client.patch(f"/jobs/{job.id}/result", json={"base_revision": 1, "rows": [{"a": "y"}]}, headers=A)
         body = r.json()
         assert r.status_code == 200 and body["revision"] == 2 and body["details"] == DETAILS

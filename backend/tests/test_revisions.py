@@ -11,6 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from contracts.stubs import serve_in_thread
+from tests.jobstate import finish
 from tests.keys import FILE_KEY
 from core import results
 from core.app import create_app
@@ -51,7 +52,7 @@ def system(tmp_path, document=None, pipelines=True):
 def done_job(store, tenant="tenant-a", user="a@local", name="statement.pdf", rows=ROWS):
     job = store.create_job(tenant, user, name, PDF)
     store.save_result(tenant, job.id, JobResult(COLUMNS, rows, [{"id": "original", "ok": True, "message": "from OCR"}]))
-    store.finish_job(job.id, "done")
+    finish(store, job.id, "done")
     reindex(store, tenant, job.id)
     return job
 
@@ -186,7 +187,7 @@ def test_patch_before_done_is_409_not_ready_and_failed_is_job_failed(tmp_path):
         r = client.patch(f"/jobs/{queued.id}/result", json={"base_revision": 1, "rows": []}, headers=A)
         assert r.status_code == 409 and r.json() == {"code": "not_ready", "message": r.json()["message"], "retryable": True}
         failed = store.create_job("tenant-a", "a@local", "f.pdf", PDF)
-        store.finish_job(failed.id, "failed", "module_error", "ocr broke")
+        finish(store, failed.id, "failed", "module_error", "ocr broke")
         r = client.patch(f"/jobs/{failed.id}/result", json={"base_revision": 1, "rows": []}, headers=A)
         assert r.status_code == 409 and r.json()["code"] == "job_failed" and r.json()["retryable"] is False
 

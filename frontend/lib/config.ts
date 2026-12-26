@@ -23,6 +23,13 @@ export interface Plans {
   annual?: { price: number };
 }
 
+/**
+ * The one switch for Google Drive. Saving to Drive has never run end to end, so the site shows it as Planned and offers no
+ * control, whatever `public-config.drive` says. Build with NEXT_PUBLIC_DRIVE=1 to turn the Drive screens back on (then also
+ * rewrite the Planned copy on the landing page and in content/privacy.md).
+ */
+export const driveLive = () => process.env.NEXT_PUBLIC_DRIVE === '1';
+
 const unreachable = () => new ApiError('service_unreachable', 'The service could not be reached.', true, 0);
 
 /** Reads `${basePath}/config.json` (only {apiBase}), then `GET {apiBase}/public-config`, and merges them. */

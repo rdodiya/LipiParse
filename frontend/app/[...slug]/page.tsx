@@ -4,7 +4,7 @@ import { notFound } from 'next/navigation';
 import Icon from '@/components/Icon';
 import Markdown from '@/components/Markdown';
 import { allPages, getPage } from '@/lib/content';
-import { absUrl } from '@/lib/site';
+import { OG_IMAGE, absUrl } from '@/lib/site';
 
 // Static export: only the markdown files under content/ exist as pages; anything else is the 404 page.
 export const dynamicParams = false;
@@ -15,6 +15,7 @@ const RELATED = [
   { href: '/how-to/bank-statement-to-excel/', label: 'How to convert a bank statement' },
   { href: '/convert/pdf-to-excel/', label: 'Convert PDF to Excel' },
   { href: '/privacy/', label: 'Privacy' },
+  { href: '/terms/', label: 'Terms' },
   { href: '/#contact', label: 'Contact us (firms)' },
 ];
 
@@ -28,7 +29,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     title: page.title,
     description: page.description,
     alternates: { canonical: url },
-    openGraph: { type: 'article', title: `${page.title} | LipiParse`, description: page.description, url, siteName: 'LipiParse' },
+    openGraph: { type: 'article', title: `${page.title} | LipiParse`, description: page.description, url, siteName: 'LipiParse', images: [OG_IMAGE] },
   };
 }
 

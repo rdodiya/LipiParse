@@ -1,7 +1,7 @@
 import { devLogin, expect, samplePdf, test, uploadAndOpen } from './fixtures';
 
 test('every page carries the Content-Security-Policy meta tag', async ({ page }) => {
-  for (const path of ['', 'login/', 'privacy/', 'no-such-page/']) {
+  for (const path of ['', 'login/', 'privacy/', 'terms/', 'no-such-page/']) {
     await page.goto(path);
     const csp = await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content');
     expect(csp, path).toContain("default-src 'self'");
@@ -38,7 +38,7 @@ test('the app calls only the page, the configured API origin and Google', async 
   await page.getByRole('link', { name: 'History and search' }).click();
   await expect(page.getByRole('link', { name: 'hosts.pdf' }).first()).toBeVisible();
 
-  const allowed = new Set([new URL(baseURL!).host, 'localhost:8000', 'fonts.googleapis.com', 'fonts.gstatic.com', 'accounts.google.com']);
+  const allowed = new Set([new URL(baseURL!).host, 'localhost:8000', 'accounts.google.com']); // fonts are served by the site itself
   expect([...hosts].filter((h) => !allowed.has(h))).toEqual([]);
   expect(hosts.has('localhost:8000')).toBe(true);
 });

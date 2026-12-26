@@ -3,7 +3,7 @@
 import { useEffect } from 'react';
 
 // What fades in as it scrolls into view on the landing page (DESIGN.md Motion 11 and 12). The CSS is in app/globals.css.
-const TARGETS = '.band-head, .flow-step > *, .p2r, .types > .card, .scripts > .card, .facts > .card, .firm-list li, .firms > form, .closing > *';
+const TARGETS = '.band-head, .flow-step > *, .p2r, .types > .card, .type-list > li,.scripts > .card, .facts > .card, .firm-list li, .firms > form, .closing > *';
 
 /** Scroll reveal that plays in both directions. Renders nothing. Does nothing without IntersectionObserver or under reduced motion.
  * Armed by the first scroll, so a page that is only loaded, printed, crawled or screenshotted shows everything. */

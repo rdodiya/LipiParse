@@ -11,6 +11,7 @@ import PartyPicker, { useParties } from '@/components/PartyPicker';
 import { date, StatusCell } from '@/components/RecentJobs';
 import { ApiError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import { driveLive } from '@/lib/config';
 import { useConfig } from '@/lib/configContext';
 import { saveBlob } from '@/lib/download';
 import { isActive, type Job } from '@/lib/useJobPoll';
@@ -40,7 +41,7 @@ function Snippet({ text, term }: { text: string; term: string }) {
 
 export default function HistoryPage() {
   const { api } = useAuth();
-  const drive = !!useConfig()?.drive;
+  const drive = driveLive() && !!useConfig()?.drive;
   const queryClient = useQueryClient();
   const [partyId, setPartyId] = useState('');
   const [q, setQ] = useState('');
@@ -172,7 +173,7 @@ export default function HistoryPage() {
         </div>
       ) : (
         <div className="card table-wrap">
-          <table className="table hover jobs hist">
+          <table className="table hover jobs hist stack">
             <thead>
               <tr>
                 <th>File</th><th>Party</th><th>Date</th><th>Status</th>

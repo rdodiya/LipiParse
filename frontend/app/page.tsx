@@ -7,7 +7,7 @@ import LandingDemo from '@/components/LandingDemo';
 import { HowItRuns, PageToRows } from '@/components/LandingFlow';
 import Mark from '@/components/Mark';
 import Reveal from '@/components/Reveal';
-import { absUrl } from '@/lib/site';
+import { OG_IMAGE, absUrl } from '@/lib/site';
 
 const description =
   'LipiParse reads Gujarati, Hindi and English documents into rows, shows them beside the original so you can compare, and lets you fix any cell before you export to Excel, CSV or Markdown.';
@@ -15,7 +15,7 @@ const description =
 export const metadata: Metadata = {
   description,
   alternates: { canonical: absUrl('/') },
-  openGraph: { type: 'website', title: 'LipiParse: Excel from PDFs and scans, beside the original', description, url: absUrl('/'), siteName: 'LipiParse' },
+  openGraph: { type: 'website', title: 'LipiParse: Excel from PDFs and scans, beside the original', description, url: absUrl('/'), siteName: 'LipiParse', images: [OG_IMAGE] },
 };
 
 const TYPES = [
@@ -42,9 +42,8 @@ export default function Landing() {
             </p>
             <div className="cta-row">
               <Link className="btn btn-primary btn-lg" href="/workspace/"><Icon name="upload" />Upload a file</Link>
-              <Link className="btn btn-lg" href="/login/">See a sample</Link>
             </div>
-            <p className="hero-note">Sign in with Google to start.</p>
+            <p className="hero-note">Sign in with Google to start</p>
           </div>
           <LandingDemo />
         </section>
@@ -59,8 +58,8 @@ export default function Landing() {
 
         <section className="band" aria-labelledby="read">
           <div className="band-head">
-            <h2 id="read">From the page to rows</h2>
-            <p>Each transaction on the page becomes one row in the table, even when its description runs over two or three lines.</p>
+            <h2 id="read">The whole page, not just the rows</h2>
+            <p>Beyond the transaction rows, LipiParse keeps the details printed above and below the table and pictures such as a bank logo. The Excel file puts them in page order: picture, details, table, then the text after it.</p>
           </div>
           <PageToRows />
         </section>
@@ -70,16 +69,16 @@ export default function Landing() {
             <h2 id="types">Document types</h2>
             <p>Digital PDFs, scanned PDFs and phone photos (JPG, PNG, TIFF).</p>
           </div>
-          <div className="types">
+          <ul className="type-list">
             {TYPES.map((t) => (
-              <div key={t.name} className="card">
-                <p><span className={t.status === 'Planned' ? 'badge badge-outline' : 'badge'}>{t.status}</span></p>
+              <li key={t.name}>
                 <h3>{t.name}</h3>
+                <p><span className={t.status === 'Planned' ? 'badge badge-outline' : 'badge'}>{t.status}</span></p>
                 <p>{t.text}</p>
-                {t.href && <p><Link className="link" href={t.href}>{t.name}, in detail</Link></p>}
-              </div>
+                <p>{t.href && <Link className="link" href={t.href}>{t.name}, in detail</Link>}</p>
+              </li>
             ))}
-          </div>
+          </ul>
         </section>
 
         <section className="band" aria-labelledby="checked">
@@ -95,26 +94,26 @@ export default function Landing() {
         <section className="band" aria-labelledby="scripts">
           <div className="band-head">
             <h2 id="scripts">Your script, read as written</h2>
-            <p>Gujarati, Hindi and English documents are supported today, and Gujarati and Hindi narrations stay in their own script in the grid and in the Excel file. Need another language? We can add support for it: <Link className="link" href="/#contact">contact us right away</Link>.</p>
+            <p>Gujarati, Hindi and English documents are supported today, and Gujarati and Hindi narrations stay in their own script in the grid and in the Excel file. Need another language? We can add support for it: <Link className="link" href="/#contact">contact us</Link>.</p>
           </div>
           <div className="scripts" aria-label="Same word in three scripts">
-            <div className="card"><p className="word" lang="gu">ભાડું</p><p className="cap">Gujarati</p></div>
-            <div className="card"><p className="word" lang="hi">किराया</p><p className="cap">Hindi</p></div>
-            <div className="card"><p className="word" lang="en">Rent</p><p className="cap">English</p></div>
+            <div className="card">
+              <div><p className="word" lang="gu">ભાડું</p><p className="cap">Gujarati</p></div>
+              <div><p className="word" lang="hi">किराया</p><p className="cap">Hindi</p></div>
+              <div><p className="word" lang="en">Rent</p><p className="cap">English</p></div>
+            </div>
           </div>
         </section>
 
         <section className="band" aria-labelledby="live">
           <div className="band-head">
             <h2 id="live">Where your files live</h2>
-            <p>Your file, and everything read from it, is stored encrypted on our server. Files are kept for 30 days, then deleted. <Link className="link" href="/privacy/">Read the privacy notes</Link></p>
+            <p>Your file, and everything read from it, is stored encrypted on our server. Files are kept for 30 days, then deleted. <Link className="link" href="/privacy/">Read the privacy notes</Link> and the <Link className="link" href="/terms/">terms</Link>.</p>
           </div>
           <FileJourney />
           <div className="facts">
-            <div className="card"><p className="big">30 days</p><p>Files and results are kept on our server, then deleted.</p></div>
-            <div className="card"><p className="big">Stored encrypted</p><p>The file, its rows, the text around the table, your edits and the search text. The sign-in token for your Google Drive is stored encrypted too.</p></div>
             <div className="card"><p className="big">7-day grace</p><p>Switch history off and your files are deleted after 7 days.</p></div>
-            <div className="card"><p className="big mono">LipiParse/</p><p>Or save results to this folder in your own Google Drive.</p></div>
+            <div className="card"><p className="big">Saving to Google Drive <span className="badge badge-outline">Planned</span></p><p>Saving results to your own Google Drive is planned and is not available yet.</p></div>
           </div>
         </section>
 

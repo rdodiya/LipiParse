@@ -202,6 +202,18 @@ def test_a_wrapped_line_repeating_its_rows_balance_joins_the_row_once():
     assert len(rows) == 2
 
 
+def test_total_lines_with_equal_amounts_stay_separate_rows():
+    """Invoice totals: 'Subtotal' and 'Balance due' (or two equal tax lines) print the same amount; neither is a wrapped
+    repeat of the other, so no line is lost."""
+    blocks = head4(100) + [b for i in range(3) for b in row4(125 + 20 * i, f"{i + 1}", f"Item {i}", f"{i + 1}.00", f"{i + 1}.00")]
+    for i, (label, amount) in enumerate([("Subtotal", "6,610.00"), ("Balance due", "6,610.00"), ("CGST 2.5%", "1,346.74"),
+                                         ("SGST 2.5%", "1,346.74")]):
+        blocks += [s.right(label, 400, 185 + 15 * i), s.right(amount, 520, 185 + 15 * i)]  # label over the amount column
+    _, rows = parse(s.ocr(s.page(1, blocks)))
+    assert [r["amount"] for r in rows[3:]] == ["Subtotal", "Balance due", "CGST 2.5%", "SGST 2.5%"]
+    assert [r["balance"] for r in rows[3:]] == ["6,610.00", "6,610.00", "1,346.74", "1,346.74"]
+
+
 def test_a_closing_line_repeating_the_balance_in_an_empty_column_stays_a_row():
     blocks = head4(100) + rows4(2) + row4(165, "09/01", "", "10.00", "-9.95")  # this row's narration cell is empty
     blocks += row4(179, "", "Ending balance on 1/9", "", "-9.95")
@@ -284,8 +296,72 @@ def test_rows_above_a_header_repeated_mid_page_are_kept():
     assert [r["narration"] for r in rows] == ["Payment 1-1", "Payment 1-2", "Payment 1-3", "Payment 2-1", "Payment 2-2", "Payment 3-1", "Payment 3-2"]
 
 
+def interest_table(y: float) -> list[dict]:
+    """A small rates table under the transactions: its own text header over two rows with figures."""
+    blocks = [s.block("Rate", 40, y), s.block("Balance", 200, y), s.right("AER", 520, y)]
+    for i, (kind, balance, rate) in enumerate([("Credit", "250.00", "0.50"), ("Debit", "250.00", "9.90")], 1):
+        blocks += [s.block(kind, 40, y + 15 * i), s.right(balance, 300, y + 15 * i), s.right(rate, 520, y + 15 * i)]
+    return blocks
+
+
+def test_a_date_line_without_an_amount_does_not_hand_the_header_to_a_later_table():
+    """After the opening line, each transaction's date line has no amount (its amount and balance print just below it).
+    The date lines used to end the header's run of rows, so a small rates table under the transactions was taken for
+    the table."""
+    blocks = head4(100) + row4(125, "31/03/2026", "Balance forward", "", "99.00")
+    for i in range(4):
+        y = 150 + 25 * i
+        blocks += row4(y, f"0{i + 1}/04/2026", f"Transfer {i}", "") + row4(y + 9, "", "", f"{i + 1}.00", f"{100 + i}.00")
+    columns, rows = parse(s.ocr(s.page(1, blocks + interest_table(280))))
+    assert [c["header"] for c in columns] == HEAD4
+    assert rows[1:] == [{"date": f"0{i + 1}/04/2026", "narration": f"Transfer {i}", "amount": f"{i + 1}.00", "balance": f"{100 + i}.00"}
+                        for i in range(4)]
+    assert len(rows) == 5
+
+
+def test_a_balance_printed_with_a_trailing_plus_is_an_amount_so_the_line_under_the_header_is_a_row():
+    """'£2.61+' (a credit balance) was not an amount, so the brought-forward line right under the header ended its run
+    of rows before the first one, and an account details line above was taken for the header."""
+    blocks = [s.block("Account title:", 40, 40), s.block("MRS A EXAMPLE", 140, 40), s.block("Date printed:", 300, 40),
+              s.block("17/12/2015", 420, 40)]
+    blocks += head4(100) + row4(125, "25/11/2015", "Brought forward", "", "£2.61+") + rows4(3, y0=145)
+    columns, rows = parse(s.ocr(s.page(1, blocks)))
+    assert [c["header"] for c in columns] == HEAD4
+    assert rows[0] == {"date": "25/11/2015", "narration": "Brought forward", "amount": "", "balance": "£2.61+"}
+    assert len(rows) == 4
+
+
+def test_dated_rows_with_empty_cells_count_for_their_header():
+    """Transactions leave the debit or credit cell empty, so they have fewer cells than the rows of the account summary
+    above them; they used to not count for their header, and the summary was taken for the table."""
+    blocks = [s.block("Account", 40, 40), s.right("Opening", 250, 40), s.right("Debit", 330, 40), s.right("Credit", 420, 40),
+              s.right("Closing", 520, 40)]
+    for i, name in enumerate(["Current", "Savings"], 1):
+        blocks += [s.block(name, 40, 40 + 15 * i)] + [s.right(f"{i}.0{k}", x, 40 + 15 * i) for k, x in enumerate([250, 330, 420, 520])]
+    blocks += [s.block("Date", 40, 100), s.block("Description", 120, 100), s.right("Debit", 330, 100),
+               s.right("Credit", 420, 100), s.right("Balance", 520, 100)]
+    blocks += [s.block("01/03/2026", 40, 125), s.block("Opening", 120, 125), s.right("0.13", 520, 125)]
+    blocks += [s.block("03/03/2026", 40, 145), s.block("Interest", 120, 145), s.right("0.10", 420, 145), s.right("0.23", 520, 145)]
+    blocks += [s.block("04/03/2026", 40, 165), s.block("Transfer", 120, 165), s.right("0.20", 330, 165), s.right("0.03", 520, 165)]
+    columns, rows = parse(s.ocr(s.page(1, blocks)))
+    assert [c["header"] for c in columns] == ["Date", "Description", "Debit", "Credit", "Balance"]
+    assert [r["date"] for r in rows] == ["01/03/2026", "03/03/2026", "04/03/2026"]
+
+
+def test_a_wrapped_narration_line_without_digits_is_not_a_header():
+    """A transaction's second line ('DR', then the payee) has two cells and no digit, like a header; it used to take
+    the rows under it for itself, and to end the table."""
+    blocks = head4(100) + row4(125, "01/04/2026", "Payment one", "1.00", "100.00")
+    blocks += [s.block("DR", 120, 137), s.block("PLAYGROUND", 140, 137)]
+    blocks += [b for i in range(4) for b in row4(150 + 20 * i, f"0{i + 2}/04/2026", f"Payment {i}", f"{i + 2}.00", f"{101 + i}.00")]
+    columns, rows = parse(s.ocr(s.page(1, blocks)))
+    assert [c["header"] for c in columns] == HEAD4
+    assert len(rows) == 5 and rows[0]["narration"] == "Payment one DR PLAYGROUND"
+
+
 @pytest.mark.parametrize("text", ["2,13,530.00", "-1,200.00", "(980.50)", "$310.45", "-$9.95", "300.00 (Dr)", "118.00 DR",
-                                  "164211.00 CR", "-R617.50", "R27 333.78", "£894,675.22", "1,400.00", "2023", ".11"])
+                                  "164211.00 CR", "-R617.50", "R27 333.78", "£894,675.22", "1,400.00", "2023", ".11",
+                                  "£13.53+"])
 def test_amounts_as_printed_are_recognised(text):
     assert service.is_amount(text)
 
