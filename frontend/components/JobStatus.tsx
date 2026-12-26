@@ -13,16 +13,20 @@ export const jobHref = (id: string) => `/workspace/job/?id=${encodeURIComponent(
 
 /** Live status of one job: polls until it is done or failed. */
 export default function JobStatus({ jobId }: { jobId: string }) {
-  const { job, error } = useJobPoll(jobId);
+  const { job, error, retry, retrying } = useJobPoll(jobId);
   const name = job?.name ?? 'Your file';
 
   let body;
-  if (!job) {
-    body = error ? (
-      <p><Mark kind="fail" />This job could not be checked. {error.message}{error.retryable ? ' Trying again.' : ''}</p>
-    ) : (
-      <p className="muted">Checking the job</p>
+  // A request error is shown unless the job already ended (the job's own failure has its own text below), or it is a blip the polling will retry.
+  if (error && job?.status !== 'done' && job?.status !== 'failed' && !(job && error.retryable)) {
+    body = (
+      <p>
+        <Mark kind="fail" />This job could not be checked. {error.message}
+        {error.retryable ? ' Trying again.' : <> <button type="button" className="btn btn-sm" disabled={retrying} onClick={retry}>Retry</button></>}
+      </p>
     );
+  } else if (!job) {
+    body = <p className="muted">Checking the job</p>;
   } else if (job.status === 'done') {
     body = (
       <p>

@@ -83,6 +83,16 @@ describe('job page', () => {
     expect(screen.getByRole('link', { name: 'Upload' })).toBeTruthy();
   });
 
+  it('an error that stops the polling is shown with a Retry that starts it again', async () => {
+    fake.api.get.mockRejectedValue(new ApiError('forbidden', 'Not allowed.', false, 403));
+    renderPage();
+    expect(await screen.findByText(/could not be loaded/i)).toBeTruthy();
+    expect(screen.queryByText('Reading the document')).toBeNull();
+    serve(job('running'));
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('Reading the document')).toBeTruthy();
+  });
+
   it('while the job is queued it shows the status and does not ask for a result', async () => {
     serve(job('queued'));
     renderPage();

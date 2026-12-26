@@ -87,6 +87,7 @@ export default function UploadBox({
   }
 
   function choose(files: FileList | File[] | null | undefined) {
+    if (busy) return; // the file input is disabled while busy, a drop is not
     const list = files ? Array.from(files) : [];
     if (list.length === 0) return;
     if (list.length > 1) return setNotice({ text: 'Upload one file at a time. Choose the file you want to read first.' });

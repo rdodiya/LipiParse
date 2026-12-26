@@ -28,12 +28,13 @@ export default function JobPage() {
 const UploadLink = ({ children = 'Upload' }: { children?: string }) => <Link className="link" href="/workspace/">{children}</Link>;
 
 /** A short message in place of the job: no id, not found, could not load. */
-function JobMessage({ title, text, alert }: { title: string; text: string; alert?: boolean }) {
+function JobMessage({ title, text, alert, onRetry }: { title: string; text: string; alert?: boolean; onRetry?: () => void }) {
   return (
     <div className="card state-page state-card" role={alert ? 'alert' : undefined}>
       <div className="inner">
         <h1 className="view-title">{title}</h1>
         <p>{text}</p>
+        {onRetry && <button type="button" className="btn btn-primary" onClick={onRetry}>Retry</button>}
         <Link className="btn" href="/workspace/"><Icon name="upload" />Upload</Link>
       </div>
     </div>
@@ -47,12 +48,12 @@ function JobFromUrl() {
 }
 
 function JobView({ id }: { id: string }) {
-  const { job, error } = useJobPoll(id);
+  const { job, error, retry } = useJobPoll(id);
 
   if (error && !job) {
     return error.status === 404
       ? <JobMessage alert title="This job was not found" text="It may have been deleted, or the link is wrong." />
-      : <JobMessage alert title="This job could not be loaded" text={`${error.message} ${error.retryable ? 'Trying again.' : ''}`.trim()} />;
+      : <JobMessage alert title="This job could not be loaded" text={`${error.message} ${error.retryable ? 'Trying again.' : ''}`.trim()} onRetry={error.retryable ? undefined : retry} />;
   }
   if (job?.status === 'done') return <DoneJob job={job} />;
 

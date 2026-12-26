@@ -52,7 +52,7 @@ export default function PasswordPrompt({
       <p className="muted small">It is used once to open this file and is never saved.</p>
       <div className="row">
         <button type="submit" className="btn btn-primary" disabled={!password || busy}><Icon name="lock" />Unlock and upload</button>
-        <button type="button" className="btn btn-ghost" onClick={onCancel}>Cancel</button>
+        <button type="button" className="btn btn-ghost" disabled={busy} onClick={onCancel}>Cancel</button>
       </div>
     </form>
   );
