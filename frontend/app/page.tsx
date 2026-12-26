@@ -7,7 +7,7 @@ import LandingDemo from '@/components/LandingDemo';
 import { HowItRuns, PageToRows } from '@/components/LandingFlow';
 import Mark from '@/components/Mark';
 import Reveal from '@/components/Reveal';
-import { absUrl } from '@/lib/site';
+import { OG_IMAGE, absUrl } from '@/lib/site';
 
 const description =
   'LipiParse reads Gujarati, Hindi and English documents into rows, shows them beside the original so you can compare, and lets you fix any cell before you export to Excel, CSV or Markdown.';
@@ -15,7 +15,7 @@ const description =
 export const metadata: Metadata = {
   description,
   alternates: { canonical: absUrl('/') },
-  openGraph: { type: 'website', title: 'LipiParse: Excel from PDFs and scans, beside the original', description, url: absUrl('/'), siteName: 'LipiParse' },
+  openGraph: { type: 'website', title: 'LipiParse: Excel from PDFs and scans, beside the original', description, url: absUrl('/'), siteName: 'LipiParse', images: [OG_IMAGE] },
 };
 
 const TYPES = [
@@ -42,7 +42,6 @@ export default function Landing() {
             </p>
             <div className="cta-row">
               <Link className="btn btn-primary btn-lg" href="/workspace/"><Icon name="upload" />Upload a file</Link>
-              <Link className="btn btn-lg" href="/login/">See a sample</Link>
             </div>
             <p className="hero-note">Sign in with Google to start</p>
           </div>
@@ -109,7 +108,7 @@ export default function Landing() {
         <section className="band" aria-labelledby="live">
           <div className="band-head">
             <h2 id="live">Where your files live</h2>
-            <p>Your file, and everything read from it, is stored encrypted on our server. Files are kept for 30 days, then deleted. <Link className="link" href="/privacy/">Read the privacy notes</Link></p>
+            <p>Your file, and everything read from it, is stored encrypted on our server. Files are kept for 30 days, then deleted. <Link className="link" href="/privacy/">Read the privacy notes</Link> and the <Link className="link" href="/terms/">terms</Link>.</p>
           </div>
           <FileJourney />
           <div className="facts">

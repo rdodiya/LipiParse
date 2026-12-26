@@ -6,7 +6,8 @@ import { gzipSync } from 'node:zlib';
 
 const BUDGET_KB = 250; // first-load JS of "/", gzip
 // Text that must never be in a public site: OAuth secrets, key material, the private registry host, client names (PRD 8.4).
-const FORBIDDEN = [/client_secret/i, /-----BEGIN [A-Z ]*PRIVATE KEY-----/, /artifactory/i, /navaera/i];
+// Google Fonts too: the fonts are served by the site itself, so no page, style sheet or script may name those hosts.
+const FORBIDDEN = [/client_secret/i, /-----BEGIN [A-Z ]*PRIVATE KEY-----/, /artifactory/i, /fonts\.g(oogleapis|static)\.com/i, /navaera/i];
 
 const walk = (d) => readdirSync(d).flatMap((n) => {
   const p = join(d, n);
@@ -27,9 +28,26 @@ export function checkOut(out) {
   const errors = [];
   const read = (f) => (existsSync(join(out, f)) ? readFileSync(join(out, f), 'utf8') : '');
 
-  for (const f of ['index.html', '404.html', 'config.json', 'workspace/job/index.html', 'sitemap.xml', 'robots.txt', 'privacy/index.html']) {
+  for (const f of ['index.html', '404.html', 'config.json', 'workspace/job/index.html', 'sitemap.xml', 'robots.txt', 'privacy/index.html', 'terms/index.html', 'login/index.html', 'workspace/index.html', 'icon.svg', 'icon-32.png', 'apple-touch-icon.png', 'og.png']) {
     if (!existsSync(join(out, f))) errors.push(`missing out/${f}`);
   }
+
+  // Previews and icons: og:image is an absolute URL to og.png, and every icon link names a file that is in out/ (the base path is not known here, so by file name).
+  const home = read('index.html');
+  const ogImage = /<meta property="og:image" content="([^"]*)"/.exec(home)?.[1];
+  if (!ogImage || !/^https?:\/\/[^/]+\/(.*\/)?og\.png$/.test(ogImage)) errors.push(`index.html: og:image must be an absolute URL ending /og.png, got ${ogImage}`);
+  for (const [tag] of home.matchAll(/<link rel="(?:icon|apple-touch-icon)"[^>]*>/g)) {
+    const href = /href="([^"]*)"/.exec(tag)?.[1] ?? '';
+    if (!existsSync(join(out, href.split('/').pop()))) errors.push(`index.html: ${tag} names a file that is not in out/`);
+  }
+  if (!/<link rel="apple-touch-icon"/.test(home)) errors.push('index.html: missing apple-touch-icon link');
+  // Not for search engines: sign-in and the workspace say noindex, and the sitemap leaves them out and lists terms.
+  for (const f of ['login/index.html', 'workspace/index.html']) {
+    if (!/<meta name="robots" content="[^"]*noindex/.test(read(f))) errors.push(`${f}: missing <meta name="robots" content="noindex">`);
+  }
+  const sitemap = read('sitemap.xml');
+  if (!/<loc>[^<]*\/terms\/<\/loc>/.test(sitemap)) errors.push('sitemap.xml must list the terms page');
+  if (/<loc>[^<]*\/(login|workspace)\/[^<]*<\/loc>/.test(sitemap)) errors.push('sitemap.xml must not list sign-in or workspace pages');
 
   const privacy = read('privacy/index.html');
   // The body sentence is required: the footer's short form alone would also pass a page that dropped the body sentence.

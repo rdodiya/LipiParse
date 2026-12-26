@@ -82,7 +82,7 @@ describe('landing page', () => {
     // next/link adds the trailing slash itself in the real build (trailingSlash: true); compare without it.
     const href = (name: string) => screen.getAllByRole('link', { name }).map((a) => a.getAttribute('href')?.replace(/\/$/, ''));
     expect(href('Upload a file')).toContain('/workspace');
-    expect(href('See a sample')).toEqual(['/login']);
+    expect(screen.queryByRole('link', { name: 'See a sample' })).toBeNull();
     expect(document.querySelector('[lang="gu"]')).toBeTruthy();
     expect(document.querySelector('[lang="hi"]')).toBeTruthy();
   });

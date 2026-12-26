@@ -1,4 +1,11 @@
+import type { Metadata } from 'next';
 import Link from 'next/link';
+
+// Next adds noindex to a not-found page itself.
+export const metadata: Metadata = {
+  title: 'Page not found',
+  description: 'That address does not exist on LipiParse.',
+};
 
 export default function NotFound() {
   return (

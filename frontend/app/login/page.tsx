@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useState } from 'react';
 import GoogleSignIn from '@/components/GoogleSignIn';
@@ -66,8 +67,8 @@ function Login() {
         <div className="keep">
           <Icon name="lock" />
           <p>
-            <span className="strong">What we keep.</span> Your Google email, and the files and results of your jobs for 30 days, stored encrypted.
-            You can delete any job at once from History.
+            <span className="strong">What we keep.</span> The files and results of your jobs for 30 days, stored encrypted, and the ID Google gives your account.
+            You can delete any job at once from History. Read the <Link className="link" href="/privacy/">privacy notes</Link> and the <Link className="link" href="/terms/">terms</Link>.
           </p>
         </div>
       </div>
