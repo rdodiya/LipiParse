@@ -26,9 +26,10 @@ class Step:
 class PipelineError(Exception):
     """Why a job failed: stored as the job's `error.code` and `error.message`."""
 
-    def __init__(self, code: str, message: str):
+    def __init__(self, code: str, message: str, sent: bool = False):
         super().__init__(message)
         self.code, self.message = code, message
+        self.sent = sent  # the request had gone out when the connection was lost: the module may have died on this file
 
 
 def call(step: Step, path: str, *, attempts: int, backoff: float, sleep, timeout: float, **request) -> dict:
@@ -38,8 +39,11 @@ def call(step: Step, path: str, *, attempts: int, backoff: float, sleep, timeout
             r = httpx.post(f"{step.url}{path}", timeout=timeout, **request)
         except httpx.TimeoutException:
             raise PipelineError("module_timeout", f"The {step.name} module did not answer in time.")
-        except httpx.HTTPError:
+        except httpx.ConnectError:  # never connected: nothing was sent, so nothing can be blamed on the file
             raise PipelineError("module_unavailable", f"The {step.name} module is not reachable. Try again later.")
+        except httpx.HTTPError as e:  # a connection lost while sending or waiting: the module may have died on this file
+            raise PipelineError("module_unavailable", f"The {step.name} module is not reachable. Try again later.",
+                                sent=isinstance(e, httpx.TransportError))
         if r.is_success:
             try:
                 body = r.json()

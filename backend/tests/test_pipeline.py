@@ -277,3 +277,51 @@ def test_a_timeout_is_not_waited_for(tmp_path, monkeypatch):
         job = new_job(store)
         _, sleeps = work(store, registry)
         assert store.get_job("tenant-a", job.id).error_code == "module_timeout" and sleeps == []
+
+
+def drop_connections(monkeypatch, times: int | None):
+    """The OCR step's connection is lost after the file was sent, `times` times (None: always); returns the send counter."""
+    import httpx
+    real, sends = httpx.post, {"n": 0}
+
+    def post(url, **kwargs):
+        if url.endswith("/extract"):
+            sends["n"] += 1
+            if times is None or sends["n"] <= times:
+                raise httpx.RemoteProtocolError("Server disconnected without sending a response.")
+        return real(url, **kwargs)
+
+    monkeypatch.setattr("core.pipeline.httpx.post", post)
+    return sends
+
+
+def test_a_file_that_kills_a_module_is_sent_twice_at_most_then_fails_the_job(tmp_path, monkeypatch):
+    """Audit finding 18: a connection lost after the file went out is not retried for two minutes; the second loss ends it."""
+    released = []
+    monkeypatch.setattr("core.worker.release_policy_hold", lambda registry, job: released.append(job.id))
+    sends = drop_connections(monkeypatch, times=None)
+    with system(tmp_path) as (_, store, registry):
+        job = new_job(store)
+        _, sleeps = work(store, registry)
+        failed = store.get_job("tenant-a", job.id)
+        assert failed.status == "failed" and failed.error_code == "module_crashed"
+        assert sends["n"] == 2 and sum(sleeps) <= 5 and released == [job.id]
+        assert "ocr" not in failed.error_message.lower() and "was not tried again" in failed.error_message
+        assert store.read_file("tenant-a", job.id) == PDF
+
+
+def test_a_brief_restart_unrelated_to_the_file_does_not_fail_the_job(tmp_path, monkeypatch):
+    sends = drop_connections(monkeypatch, times=1)  # the module restarted once while it held the file
+    with system(tmp_path) as (_, store, registry):
+        job = new_job(store)
+        work(store, registry)
+        assert store.get_job("tenant-a", job.id).status == "done" and sends["n"] == 2
+
+
+def test_a_module_that_is_down_is_still_waited_for_without_blaming_the_file(tmp_path):
+    """Refused connections never carried the file: they do not count as a crash, however many there are (existing wait)."""
+    with system(tmp_path) as (_, store, registry):
+        job = new_job(store)
+        registry.modules["ocr"] = "http://127.0.0.1:9"
+        _, sleeps = work(store, registry)
+        assert store.get_job("tenant-a", job.id).error_code == "module_unavailable" and len(sleeps) == 6
