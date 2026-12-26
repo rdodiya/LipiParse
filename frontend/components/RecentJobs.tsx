@@ -56,7 +56,7 @@ export default function RecentJobs({ limit = 5 }: { limit?: number }) {
 
   return (
     <div className="card table-wrap">
-      <table className="table hover jobs">
+      <table className="table hover jobs stack">
         <thead>
           <tr><th>File</th><th>Date</th><th>Status</th></tr>
         </thead>

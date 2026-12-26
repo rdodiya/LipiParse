@@ -172,7 +172,7 @@ export default function HistoryPage() {
         </div>
       ) : (
         <div className="card table-wrap">
-          <table className="table hover jobs hist">
+          <table className="table hover jobs hist stack">
             <thead>
               <tr>
                 <th>File</th><th>Party</th><th>Date</th><th>Status</th>
