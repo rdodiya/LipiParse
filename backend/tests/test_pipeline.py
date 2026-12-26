@@ -154,6 +154,40 @@ def test_unexpected_crash_fails_the_job_and_the_worker_survives(tmp_path, monkey
         assert "secret" not in failed.error_message  # no content in what the user or the log sees
 
 
+def _delete_after(monkeypatch, target, name):
+    """Wrap `target.name` so the job is deleted right after the call returns (a user's delete landing at that stage)."""
+    real = getattr(target, name)
+
+    def wrapped(*a, **k):
+        out = real(*a, **k)
+        wrapped.store.delete_job("tenant-a", wrapped.job_id)
+        return out
+
+    monkeypatch.setattr(target, name, wrapped)
+    return wrapped
+
+
+@pytest.mark.parametrize("stage", ["claimed", "input_read", "pipeline", "saved", "reading_result_to_index", "finished"])
+def test_delete_while_processing_ends_quietly_and_leaves_nothing(tmp_path, monkeypatch, caplog, stage):
+    with system(tmp_path) as (_, store, registry):
+        job = new_job(store)
+        hook = {"claimed": (store, "claim_next_job"), "input_read": (store, "read_input"), "pipeline": ("core.worker", "run_pipeline"),
+                "saved": (store, "save_result"), "reading_result_to_index": (store, "get_result"), "finished": (store, "finish_job")}[stage]
+        target = hook[0] if not isinstance(hook[0], str) else __import__(hook[0], fromlist=["x"])
+        wrapped = _delete_after(monkeypatch, target, hook[1])
+        wrapped.store, wrapped.job_id = store, job.id
+        with caplog.at_level("INFO"):
+            assert work(store, registry)[0] is True
+        assert "crashed" not in caplog.text
+        monkeypatch.undo()
+        with store._db() as db:
+            left = {t: db.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("jobs", "results", "images", "search_index")}
+        assert left == {"jobs": 0, "results": 0, "images": 0, "search_index": 0}
+        assert not [p for p in store.files_dir.rglob("*") if p.is_file()]
+        later = new_job(store)  # the worker is alive and the queue moves on
+        assert work(store, registry)[0] is True and store.get_job("tenant-a", later.id).status == "done"
+
+
 def test_result_endpoint_is_tenant_scoped_and_409_until_done(tmp_path):
     with system(tmp_path) as (client, store, registry):
         job = new_job(store)
