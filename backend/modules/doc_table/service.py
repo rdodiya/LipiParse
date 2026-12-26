@@ -5,8 +5,9 @@ How a table is rebuilt (geometry only, so it is script-neutral: Gujarati, Hindi 
     margin text (taller than wide) is skipped.
  2. In a line, blocks closer than CELL_GAP x text height are one cell ("UPI payment to X" arrives as words).
  3. Rows are lines with two or more cells, one of them an amount. The header is the text line (no digits) that heads the
-    most rows with the most common cell count, so an address block or a summary box above the table is not taken for
-    it; a digit-free line just above or below it is part of it (two-line headers). When no row has an amount, the
+    most rows with the most common cell count (or a date), so an address block or a summary box above the table is not
+    taken for it; inside the rows a date line without amounts or a wrapped narration line does not end that run; a
+    digit-free line just above or below it is part of it (two-line headers). When no row has an amount, the
     header is the first line with at least as many cells as the most common multi-cell line.
     Lines above the header are dropped, and so are repeated headers, a page's lines above a repeated header when no
     money row precedes it, and page furniture: a line printed at the same height on most pages (address block,
@@ -47,9 +48,9 @@ WRAP = 2.0  # of the text height: the most a wrapped line sits from the line it 
 ROW = 1.0  # of the text height: the most an amount printed off its row's line sits from it
 FURNITURE = 0.6  # share of the pages a line must repeat on, at the same height, to be page furniture
 # An amount as printed: 2,13,530.00 / -1,200.00 / (980.50) / $310.45 / -R617.50 / R27 333.78 / .11 / 300.00 (Dr) /
-# 118.00 DR / 2023. Dates are not.
+# 118.00 DR / £13.53+ / 2023. Dates are not.
 AMOUNT = re.compile(r"[-+(]?\s*(?:[$€£₹¥R]|rs\.?|inr)?\s*[-+]?(?:\d[\d,]*(?:\s\d{3})*(?:\.\d+)?|\.\d+)\)?"
-                    r"(?:\s*\(?(?:cr|dr)\)?\.?)?-?", re.I)
+                    r"(?:\s*\(?(?:cr|dr)\)?\.?)?[-+]?", re.I)
 
 
 # A date as a row starts with it: 01/04/2026, 2026-04-01, 1 Apr 2026, Apr 1, 01-Apr.
@@ -137,6 +138,18 @@ def has_money(line: Line) -> bool:
     return any(is_amount(c.text) and re.search(r"[.,]\d", c.text) for c in line)
 
 
+def starts_dated(line: Line) -> bool:
+    """A line whose first cell starts with a date: a transaction's line, even when its amounts print on another line."""
+    return bool(DATE.match(line[0].text))
+
+
+def wrapped(line: Line, above: Line | None, head: Line | None, height: float) -> bool:
+    """A line right under a row (within WRAP x the text height) that starts past the first column (right of the
+    header's first cell) is that row's narration going on, not a header or a label."""
+    return (above is not None and head is not None and is_row(above) and line[0].y - above[0].y <= WRAP * height
+            and line[0].x0 >= head[0].x1)
+
+
 def bands(spans: list[tuple[float, float]], gap: float, low: int = 0) -> list[tuple[float, float]]:
     """The x ranges covered by more than `low` of the spans; a stretch of at least `gap` covered by `low` or fewer
     separates two of them (a column boundary)."""
@@ -192,22 +205,27 @@ def find_header(pages: list[tuple[list[Line], float]]) -> tuple[int, int] | None
         return None
     rows = [pages[p][0][i] for p, i in multi if is_row(pages[p][0][i])]
     if rows:
-        # Each full row counts for the nearest text line above it, until a line that is neither text nor a row (an
-        # address line) cuts the run; a repeated header adds up. The text line over the most rows is the header.
+        # Each full row (or dated row: a transaction leaves its debit or credit cell empty) counts for the nearest text
+        # line above it, until a line that is neither text nor a row (an address line) cuts the run; once a row has come,
+        # a dated line does not (a transaction whose amounts print on a later line), and a text line right under a row,
+        # past the first column, is its wrapped narration. A repeated header adds up. The text line over the most rows
+        # is the header.
         typical = most_common(rows)
         first: dict[tuple[str, ...], tuple[int, int]] = {}
         owned: Counter = Counter()
-        current = None
-        for p, (lines, _) in enumerate(pages):
+        current, head, begun = None, None, False  # begun: a row came under the current text line
+        for p, (lines, height) in enumerate(pages):
             for i, line in enumerate(lines):
                 if is_text(line):
-                    current = tuple(key(line))
-                    first.setdefault(current, (p, i))
+                    if not wrapped(line, lines[i - 1] if i else None, head, height):
+                        current, head, begun = tuple(key(line)), line, False
+                        first.setdefault(current, (p, i))
                 elif is_row(line):
-                    if current is not None and len(line) >= typical:
+                    begun = True
+                    if current is not None and (len(line) >= typical or starts_dated(line)):
                         owned[current] += 1
-                elif len(line) >= 2:
-                    current = None
+                elif len(line) >= 2 and not (begun and starts_dated(line)):
+                    current, head = None, None
         if owned:
             return first[max(owned, key=lambda k: (owned[k], [-n for n in first[k]]))]
     typical = most_common([pages[p][0][i] for p, i in multi])
@@ -274,8 +292,10 @@ def parse(ocr: Ocr) -> tuple[list[dict], list[dict], list[dict]]:
             if key(line) == header_key:
                 under = True
             elif key(line) not in head_keys and not furniture(p, line):
-                # a text line above a page's first row is a page heading (a logo read differently), not another table
-                under = under and not (is_text(line) and any(is_row(prior) for _, _, prior, _ in page))
+                # a text line above a page's first row is a page heading (a logo read differently), not another table;
+                # nor is one right under a row (its wrapped narration)
+                under = under and not (is_text(line) and any(is_row(prior) for _, _, prior, _ in page)
+                                       and not wrapped(line, page[-1][2], pages[hp][0][hi], pages[p][1]))
                 page.append((p, i, line, under))
         if any(is_row(line) and has_money(line) for _, _, line, _ in page) or not any(is_row(line) for _, _, line, _ in marked):
             marked += page  # a page without a single row (terms, a fee summary) once the table has begun is not part of it

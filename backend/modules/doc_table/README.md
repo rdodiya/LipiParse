@@ -48,8 +48,10 @@ How the table is rebuilt (geometry only, so Gujarati, Hindi and English behave t
    text (a block taller than wide) is skipped.
 2. **Cells.** In a line, blocks closer than 0.5 x the text height are one cell (words become a narration).
 3. **Rows and header.** A row is a line with two or more cells, one of them an amount as printed (`2,13,530.00`, `(980.50)`,
-   `$310.45`, `R27 333.78`, `300.00 (Dr)`, `118.00 DR`). The header is the digit-free line that heads the most rows (so an
-   address block or a summary box above the table is not taken for it); a digit-free line right above or below it is part of
+   `$310.45`, `R27 333.78`, `300.00 (Dr)`, `118.00 DR`, `£13.53+`). The header is the digit-free line that heads the most rows
+   (so an address block or a summary box above the table is not taken for it); a dated row counts even with empty cells, and
+   inside a run of rows neither a date line without amounts nor a digit-free wrapped narration line (right under a row, past
+   the first column) ends it or heads the rows after it. A digit-free line right above or below the header is part of
    it (two-line headers). Without amount rows, the header is the first line with at least as many cells as the most common
    multi-cell line. Everything above it is dropped. Dropped as well: repeated headers (compared ignoring case and spacing) and
    the page title lines above them, page furniture (a line at the same height on at least 60% of the pages, numbers ignored:
