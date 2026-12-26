@@ -93,7 +93,17 @@ assembled elsewhere; an OCR miss shows up as an empty cell (and as `blank_row` w
 |---|---|---|
 | `invalid_request` | 422 | the body does not match the contract (missing `ocr`, `columns`, `rows`; a `bbox` that is not 4 numbers). The message never echoes the body |
 | `unsupported_document_type` | 422 | `document_type` is not `table` |
-| `too_many_blocks` | 422 | more than 20,000 text blocks (about 50 dense pages) |
+| `too_many_blocks` | 422 | more than `DOC_TABLE_MAX_BLOCKS` text blocks (default 20,000, about 50 dense pages) |
+| `table_too_wide` | 422 | the table has more than `DOC_TABLE_MAX_COLUMNS` columns (default 50), checked before any row is built |
+| `table_too_large` | 422 | rows x columns is over `DOC_TABLE_MAX_CELLS` (default 200,000, the most a saved edit may hold) |
+
+## Config (environment)
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `DOC_TABLE_MAX_BLOCKS` | `20000` | Most text blocks in a request |
+| `DOC_TABLE_MAX_COLUMNS` | `50` | Most columns of the table found; ordinary statements have under 15 |
+| `DOC_TABLE_MAX_CELLS` | `200000` | Most rows x columns of the table found |
 
 Nothing is logged from the document.
 

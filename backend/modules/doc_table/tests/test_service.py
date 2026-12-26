@@ -383,6 +383,42 @@ def test_too_many_blocks_is_refused(monkeypatch):
     assert e.value.code == "too_many_blocks" and e.value.status == 422
 
 
+def wide_table(columns: int, rows: int) -> dict:
+    """A header line of `columns` widely spaced words over `rows` two-cell lines: every header word becomes a column."""
+    header = [s.block(f"H{i}", 10 + 30 * i, 100, 30 + 30 * i) for i in range(columns)]
+    lines = [b for r in range(rows) for b in (s.block("01/04/2026", 10, 130 + 20 * r, 60), s.block("5,000.00", 100, 130 + 20 * r, 150))]
+    return s.ocr(s.page(1, header + lines))
+
+
+def test_a_table_with_too_many_columns_is_refused_before_it_is_built(monkeypatch):
+    monkeypatch.setattr(service, "MAX_COLUMNS", 20)
+    with pytest.raises(service.ParseError) as e:
+        parse(wide_table(columns=40, rows=3))
+    assert e.value.code == "table_too_wide" and e.value.status == 422
+    assert "OCR" not in e.value.message and "20" in e.value.message
+
+
+def test_rows_times_columns_over_the_cell_limit_is_refused(monkeypatch):
+    monkeypatch.setattr(service, "MAX_CELLS", 200)
+    with pytest.raises(service.ParseError) as e:
+        parse(wide_table(columns=10, rows=30))
+    assert e.value.code == "table_too_large" and e.value.status == 422
+
+
+def test_an_ordinary_statement_is_inside_the_default_limits():
+    assert service.MAX_COLUMNS >= 30 and service.MAX_CELLS >= 100_000
+    assert len(parse(s.ocr(s.statement_page()))[1]) == len(s.STATEMENT_ROWS)
+
+
+def test_table_limits_are_settings_of_the_environment():
+    import os, subprocess, sys
+    from pathlib import Path
+    env = {**os.environ, "DOC_TABLE_MAX_COLUMNS": "7", "DOC_TABLE_MAX_CELLS": "70", "DOC_TABLE_MAX_BLOCKS": "700"}
+    code = "from modules.doc_table import service as s; print(s.MAX_COLUMNS, s.MAX_CELLS, s.MAX_BLOCKS)"
+    out = subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).resolve().parents[3], env=env, capture_output=True, text=True)
+    assert out.stdout.split() == ["7", "70", "700"], out.stderr
+
+
 # ---- validate --------------------------------------------------------------------------------------------------
 
 COLUMNS = [Column(field="date", header="Date"), Column(field="narration", header="Narration"), Column(field="amount", header="Amount")]

@@ -26,6 +26,7 @@ How a table is rebuilt (geometry only, so it is script-neutral: Gujarati, Hindi 
 Cell text is returned exactly as read; nothing is converted (2,13,530.00 stays a string). The rules live in rules.py.
 """
 import math
+import os
 import re
 import statistics
 from collections import Counter, defaultdict
@@ -38,8 +39,12 @@ from .schemas import Manifest, Ocr
 
 MANIFEST_PATH = Path(__file__).with_name("manifest.yaml")
 
-# Resource ceiling for a 1 GB VM: 50 OCR pages of a dense statement are about 5,000 blocks.
-MAX_BLOCKS = 20_000
+# Resource ceilings for a 1 GB VM, settings of the module's environment (deploy/modules/doc_table.conf). 50 pages of a
+# dense statement are about 5,000 blocks, an ordinary statement has under 15 columns, and 200,000 cells (the most a
+# saved edit may hold, core/results.py) is 4,000 rows of 50 columns.
+MAX_BLOCKS = int(os.environ.get("DOC_TABLE_MAX_BLOCKS", 20_000))
+MAX_COLUMNS = int(os.environ.get("DOC_TABLE_MAX_COLUMNS", 50))
+MAX_CELLS = int(os.environ.get("DOC_TABLE_MAX_CELLS", 200_000))
 LINE_TOL = 0.5  # of the median text height: how far a block's centre may sit from its line's
 CELL_GAP = 0.5  # of the median text height: a narrower horizontal gap stays inside one cell (word spaces are ~0.3)
 LOW = 0.15  # share of the table's lines that may cross a column gap (summary lines, addresses, prose)
@@ -314,6 +319,11 @@ def parse(ocr: Ocr) -> tuple[list[dict], list[dict], list[dict]]:
     bs = sorted(bs + bands(lone, gap))
     if not bs:
         return [], [], details.find_details(pages, set(), None)
+    # Checked before any row is built: a page of widely spaced words makes a column of each, and every row then gets a cell for
+    # each of them.
+    if len(bs) > MAX_COLUMNS:
+        raise ParseError("table_too_wide", f"This file's table has more than {MAX_COLUMNS} columns, which is more than can be read. "
+                                           "Upload a cleaner copy, or split the document.", 422)
 
     # Text under a page's last transaction that is not a wrapped line of it (a footer) is not a row: a detail.
     def first_column(line: Line) -> list[Cell]:
@@ -342,6 +352,9 @@ def parse(ocr: Ocr) -> tuple[list[dict], list[dict], list[dict]]:
         i = band_of(x0, x1, bs)
         headers[i] = f"{headers[i]} {text}" if headers[i] else text
 
+    if len(kept) * len(bs) > MAX_CELLS:
+        raise ParseError("table_too_large", f"This file's table would have more than {MAX_CELLS:,} cells, which is more than can be read. "
+                                            "Split the document into smaller parts.", 422)
     table = []
     for _, line in kept:
         cells = [""] * len(bs)
