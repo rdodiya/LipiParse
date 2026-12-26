@@ -112,9 +112,9 @@ export default function Landing() {
           <FileJourney />
           <div className="facts">
             <div className="card"><p className="big">30 days</p><p>Files and results are kept on our server, then deleted.</p></div>
-            <div className="card"><p className="big">Stored encrypted</p><p>The file, its rows, the text around the table, your edits and the search text. The sign-in token for your Google Drive is stored encrypted too.</p></div>
+            <div className="card"><p className="big">Stored encrypted</p><p>The file, its rows, the text around the table, your edits and the search text.</p></div>
             <div className="card"><p className="big">7-day grace</p><p>Switch history off and your files are deleted after 7 days.</p></div>
-            <div className="card"><p className="big mono">LipiParse/</p><p>Or save results to this folder in your own Google Drive.</p></div>
+            <div className="card"><p className="big">Saving to Google Drive <span className="badge badge-outline">Planned</span></p><p>Saving results to your own Google Drive is planned and is not available yet.</p></div>
           </div>
         </section>
 

@@ -100,6 +100,15 @@ describe('landing page', () => {
     expect(text).not.toMatch(/\b(customers|rated|ratings|reviews|testimonials)\b|trusted by/i);
   });
 
+  it('says Google Drive saving is planned and claims no working Drive', () => {
+    reducedMotion(false);
+    render(<Landing />);
+    const card = screen.getByText('Saving to Google Drive').closest('.card')!;
+    expect(card.textContent).toMatch(/Planned/);
+    expect(card.textContent).toMatch(/not available yet/i);
+    expect(document.body.textContent).not.toMatch(/sign-in token for your Google Drive|save results to this folder/i);
+  });
+
   it('never names an engine, a model or an encryption algorithm, in text or in image descriptions', () => {
     reducedMotion(false);
     render(<Landing />);
