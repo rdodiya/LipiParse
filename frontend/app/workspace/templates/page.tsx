@@ -92,7 +92,7 @@ function Templates() {
         </div>
       ) : (
         <div className="card table-wrap">
-          <table className="table hist">
+          <table className="table hist stack">
             <thead>
               <tr><th>Name</th><th>Columns</th><th><span className="sr-only">Actions</span></th></tr>
             </thead>
