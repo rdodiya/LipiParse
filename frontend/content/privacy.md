@@ -13,6 +13,8 @@ You sign in with your Google account. With each request, your browser sends us a
 
 Your browser keeps the credential for the current tab only, and drops it when you sign out or close the tab.
 
+If your sign-in runs out while you have edits you have not saved, the page holds those edits in its memory, not on disk, so they are there when you sign in again with the same Google account. They are dropped when you sign out, sign in with another account, or reload or close the tab.
+
 ## Stored encrypted
 
 Your file, and everything read from it, is stored encrypted on our server: the rows, the text above and below the table, your edits and the search text.

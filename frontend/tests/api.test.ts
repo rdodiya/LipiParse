@@ -32,4 +32,13 @@ describe('createApi', () => {
     await expect(api.get('/jobs')).rejects.toMatchObject({ code: 'unauthorized', status: 401 });
     expect(onUnauthorized).toHaveBeenCalledOnce();
   });
+
+  it('ignores a 401 for a token that is no longer the current one', async () => {
+    let token = 'old';
+    vi.stubGlobal('fetch', vi.fn(async () => { token = 'new'; return reply(401, { code: 'unauthorized' }); }));
+    const onUnauthorized = vi.fn();
+    const api = createApi({ apiBase: 'http://api.test' }, () => token, onUnauthorized);
+    await expect(api.get('/jobs')).rejects.toMatchObject({ status: 401 });
+    expect(onUnauthorized).not.toHaveBeenCalled();
+  });
 });

@@ -53,7 +53,7 @@ export default function ResultEditor({ editor, readOnly, onSelectRow, footer }: 
       <div className="card empty" role="alert">
         <span className="empty-icon"><Mark kind="fail" /></span>
         <p>{loadError}</p>
-        <button type="button" className="btn" onClick={() => void editor.reload()}>Try again</button>
+        <button type="button" className="btn" disabled={busy} onClick={() => void editor.reload()}>Try again</button>
       </div>
     );
   }
@@ -97,7 +97,7 @@ export default function ResultEditor({ editor, readOnly, onSelectRow, footer }: 
           <p className="alert-title">{conflict}</p>
           <p>Your edits are still here and have not been saved. Reload to see the newer revision (your edits will be dropped), or save yours as a new revision on top of it; the other revision stays in the history.</p>
           <div className="row">
-            <button type="button" className="btn btn-sm" onClick={() => void editor.reload()}>Reload newer revision</button>
+            <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void editor.reload()}>Reload newer revision</button>
             <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => void editor.saveOverLatest()}>Save mine as a new revision</button>
           </div>
         </div>

@@ -8,6 +8,7 @@ import Icon, { Logo } from '@/components/Icon';
 import Mark from '@/components/Mark';
 import { safeNext, useAuth } from '@/lib/auth';
 import { RequireConfig, useConfig } from '@/lib/configContext';
+import { hasDrafts } from '@/lib/drafts';
 
 function SignInOptions() {
   const config = useConfig();
@@ -44,6 +45,9 @@ function Login() {
   const router = useRouter();
   const next = safeNext(useSearchParams().get('next')) ?? '/workspace/';
   const { ready, token } = useAuth();
+  // Read after mount: the prerendered page has no edits to mention.
+  const [kept, setKept] = useState(false);
+  useEffect(() => setKept(hasDrafts()), []);
   // Covers both a fresh sign-in and arriving here already signed in.
   useEffect(() => {
     if (ready && token) router.replace(next);
@@ -59,6 +63,7 @@ function Login() {
             <p className="card-description">Use your Google account</p>
           </div>
           <div className="card-content">
+            {kept && <p role="status">You have edits that are not saved. Sign in with the same Google account to get them back.</p>}
             <RequireConfig>
               <SignInOptions />
             </RequireConfig>
