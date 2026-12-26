@@ -83,6 +83,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 describe('history and search', () => {
@@ -212,7 +213,8 @@ describe('history and search', () => {
     expect((within(dialog).getByRole('button', { name: 'Cancel' }) as HTMLButtonElement).disabled).toBe(false);
   });
 
-  it('a job with drive_status failed shows Retry', async () => {
+  it('a job with drive_status failed shows Retry (Drive switched on at build time)', async () => {
+    vi.stubEnv('NEXT_PUBLIC_DRIVE', '1');
     const calls = stubCore({ config: { drive: true } });
     renderPage(<History />);
     const failed = await screen.findByRole('row', { name: /april\.pdf/ });
@@ -223,7 +225,17 @@ describe('history and search', () => {
     expect(within(screen.getByRole('row', { name: /march\.pdf/ })).queryByRole('button', { name: /Retry/ })).toBeNull();
   });
 
+  it('has no Drive column or Retry while Drive is planned, even if the service says it offers Drive', async () => {
+    stubCore({ config: { drive: true } });
+    renderPage(<History />);
+    await screen.findByRole('table');
+    expect(screen.queryByRole('columnheader', { name: 'Drive' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Retry/ })).toBeNull();
+    expect(document.body.textContent).not.toMatch(/Failed to save|Saved/);
+  });
+
   it('has no Drive column when the service does not offer Drive', async () => {
+    vi.stubEnv('NEXT_PUBLIC_DRIVE', '1');
     stubCore();
     renderPage(<History />);
     await screen.findByRole('table');
@@ -270,16 +282,21 @@ describe('settings', () => {
     expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 
-  it('shows Google Drive as unavailable when the service does not offer it', async () => {
-    stubCore();
+  it('shows Google Drive as Planned with no controls, whatever the service reports', async () => {
+    const calls = stubCore({ config: { drive: true }, settings: { drive_connected: true, drive_reconnect_needed: true } });
     renderPage(<Settings />);
     await screen.findByRole('switch', { name: /Keep history/ });
-    expect(screen.getByText(/Google Drive/)).toBeTruthy();
-    expect(screen.getByText(/not available on this service yet/i)).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /Connect Google Drive/ })).toBeNull();
+    const drive = screen.getByRole('region', { name: /^Google Drive/ });
+    expect(within(drive).getByText('Planned')).toBeTruthy();
+    expect(drive.textContent).toMatch(/planned/i);
+    expect(drive.textContent).not.toMatch(/connected|disconnect|reconnect/i);
+    expect(within(drive).queryByRole('button')).toBeNull();
+    expect(within(drive).queryByRole('checkbox')).toBeNull();
+    expect(calls.some((c) => c.path.startsWith('/me/drive'))).toBe(false);
   });
 
-  it('offers connect and disconnect for Drive when the service enables it', async () => {
+  it('offers connect and disconnect for Drive only when it is switched on at build time and by the service', async () => {
+    vi.stubEnv('NEXT_PUBLIC_DRIVE', '1');
     const calls = stubCore({ config: { drive: true } });
     renderPage(<Settings />);
     fireEvent.click(await screen.findByRole('button', { name: 'Connect Google Drive' }));

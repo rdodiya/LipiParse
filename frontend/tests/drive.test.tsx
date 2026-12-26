@@ -48,7 +48,9 @@ function drive(opts: { settings?: Record<string, unknown>; callback?: Response; 
 }
 const at = (search: string) => window.history.pushState({}, '', `/workspace/settings/${search}`);
 
+// Drive is Planned unless the build sets NEXT_PUBLIC_DRIVE=1 (lib/config.ts); these tests cover the switched-on screen.
 beforeEach(() => {
+  vi.stubEnv('NEXT_PUBLIC_DRIVE', '1');
   signIn();
   assign.mockReset();
   at('');
@@ -56,6 +58,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 describe('Google Drive connect', () => {

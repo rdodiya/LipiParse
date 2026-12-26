@@ -7,6 +7,7 @@ import Icon from '@/components/Icon';
 import Mark from '@/components/Mark';
 import { ApiError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import { driveLive } from '@/lib/config';
 import { useConfig } from '@/lib/configContext';
 
 interface Settings { keep_history: boolean; drive_connected?: boolean; drive_reconnect_needed?: boolean }
@@ -38,7 +39,7 @@ function DriveNoteView({ note, onRetry, busy }: { note: DriveNote; onRetry: () =
 
 export default function SettingsPage() {
   const { api, user } = useAuth();
-  const driveOffered = !!useConfig()?.drive;
+  const driveOffered = driveLive() && !!useConfig()?.drive;
   const queryClient = useQueryClient();
   const { data: settings, error, refetch } = useQuery<Settings, ApiError>({
     queryKey: ['settings'],
@@ -214,10 +215,10 @@ export default function SettingsPage() {
         </section>
 
         <section className="card" aria-labelledby="set-drive">
-          <div className="card-header"><h2 id="set-drive" className="card-title row"><Icon name="drive" />Google Drive</h2></div>
+          <div className="card-header"><h2 id="set-drive" className="card-title row"><Icon name="drive" />Google Drive<span className="badge badge-outline">Planned</span></h2></div>
           <div className="card-content stack">
             {!driveOffered ? (
-              <p className="muted">Not available on this service yet. When it is, you can save originals and results to a {folder} folder in your own Drive.</p>
+              <p className="muted">Planned, not available yet. When it is, you will be able to save originals and results to a {folder} folder in your own Drive.</p>
             ) : settings.drive_connected ? (
               <>
                 {note && <DriveNoteView note={note} onRetry={() => void connect()} busy={busy} />}

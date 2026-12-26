@@ -48,7 +48,14 @@ describe('content route', () => {
     const text = document.body.textContent ?? '';
     expect(text).toContain('kept for 30 days');
     expect(text).toContain('Your file, and everything read from it, is stored encrypted');
-    expect(text).toContain('sign-in token for your Google Drive is stored encrypted');
+    expect(text).not.toContain('sign-in token');
+  });
+
+  it('privacy page says saving to Google Drive is planned and does not work yet', async () => {
+    render(await ContentPage(params('privacy')));
+    const text = document.body.textContent ?? '';
+    expect(text).toMatch(/Saving to your own Google Drive is planned and is not available yet/);
+    expect(text).not.toMatch(/You can save originals|Copies already saved to your own Drive/);
   });
 
   it('pricing page says plainly that plans and prices are not set yet, with no price figures', async () => {
