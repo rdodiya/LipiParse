@@ -35,16 +35,14 @@ from pathlib import Path
 
 import yaml
 
-from .schemas import Manifest, Ocr
+from .schemas import MAX_BLOCKS, MAX_CELLS, Manifest, Ocr
 
 MANIFEST_PATH = Path(__file__).with_name("manifest.yaml")
 
 # Resource ceilings for a 1 GB VM, settings of the module's environment (deploy/modules/doc_table.conf). 50 pages of a
-# dense statement are about 5,000 blocks, an ordinary statement has under 15 columns, and 200,000 cells (the most a
-# saved edit may hold, core/results.py) is 4,000 rows of 50 columns.
-MAX_BLOCKS = int(os.environ.get("DOC_TABLE_MAX_BLOCKS", 20_000))
+# dense statement are about 5,000 blocks (MAX_BLOCKS, schemas.py), an ordinary statement has under 15 columns, and
+# 200,000 cells (MAX_CELLS, the most a saved edit may hold, core/results.py) is 4,000 rows of 50 columns.
 MAX_COLUMNS = int(os.environ.get("DOC_TABLE_MAX_COLUMNS", 50))
-MAX_CELLS = int(os.environ.get("DOC_TABLE_MAX_CELLS", 200_000))
 LINE_TOL = 0.5  # of the median text height: how far a block's centre may sit from its line's
 CELL_GAP = 0.5  # of the median text height: a narrower horizontal gap stays inside one cell (word spaces are ~0.3)
 LOW = 0.15  # share of the table's lines that may cross a column gap (summary lines, addresses, prose)
