@@ -272,7 +272,7 @@ def test_ceilings_are_422(tmp_path, monkeypatch):
 def test_invalid_rows_do_not_call_the_document_module(tmp_path, monkeypatch):
     with system(tmp_path) as (client, store, _):
         job = done_job(store)
-        monkeypatch.setattr(httpx, "post", lambda *a, **k: pytest.fail("the module was called"))
+        monkeypatch.setattr(httpx, "stream", lambda *a, **k: pytest.fail("the module was called"))
         assert client.patch(f"/jobs/{job.id}/result", content=b'{"base_revision": 1, "rows": [{"nope": 1}]}', headers={**A, **JSON}).status_code == 422
 
 
@@ -295,7 +295,7 @@ def test_validate_module_down_saves_nothing(tmp_path, monkeypatch):
     with system(tmp_path) as (client, store, _):
         job = done_job(store)
         indexed = search_texts(store, job)
-        monkeypatch.setattr(httpx, "post", unreachable)
+        monkeypatch.setattr(httpx, "stream", unreachable)
         r = patch(client, job, 1, EDITED)
         assert r.status_code == 503 and r.json() == {"code": "module_unavailable", "message": r.json()["message"], "retryable": True}
         assert revisions(store, job) == [1] and search_texts(store, job) == indexed

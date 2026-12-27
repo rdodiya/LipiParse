@@ -128,7 +128,7 @@ def recover_running_jobs(store: Store, registry: Registry, clock=lambda: datetim
 
 def run_once(store: Store, registry: Registry, **options) -> bool:
     """Take the next queued job and run it to done or failed. False when the queue is empty.
-    `options` go to run_pipeline (attempts, backoff, sleep, timeout)."""
+    `options` go to run_pipeline (attempts, backoff, sleep, timeout, max_bytes)."""
     job = store.claim_next_job()
     if job is None:
         return False
@@ -154,7 +154,7 @@ def main(poll_seconds: float = 2.0) -> None:
     log.info("worker started")
     try:
         while True:
-            if not run_once(store, registry) and not (drive_step and drive_step()):
+            if not run_once(store, registry, max_bytes=config.max_module_response_mb * 1024 * 1024) and not (drive_step and drive_step()):
                 time.sleep(poll_seconds)
     except KeyboardInterrupt:
         log.info("worker stopped")

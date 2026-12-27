@@ -170,12 +170,16 @@ reject ordinary bank statements (many-page PDFs, phone photos, 300 to 500 dpi sc
 |---|---|---|---|
 | `limits.maxFileMb` | `public-config.json` | 10 | Upload size, MB. Core (`file_too_large`), the site's file check, Caddy and `OCR_MAX_FILE_MB` follow it |
 | `MAX_REQUEST_BODY_KB` | `core.env` | 128 | Largest JSON request body, KB, before it is parsed or sign-in is checked (`payload_too_large`). Caddy's `@small` block in `deploy/Caddyfile` should not be lower |
+| `MAX_CONCURRENT_UPLOADS` | `core.env` | 2 | Uploads read and stored at the same time (`503 uploads_busy`, retryable; the site asks to try again). Each holds about three times the file. An upload without a valid sign-in is refused before its body is read |
+| `MAX_MODULE_RESPONSE_MB` | `core.env` | 12 | Largest module answer the worker reads, MB (`module_response_too_large`, not retried). The largest ordinary OCR answer is about 12 MB |
 | `OCR_MAX_FILE_MB` | `deploy/modules/ocr_liteparse.conf` | 20 | Largest file the OCR module reads. Must stay above `limits.maxFileMb` |
 | `OCR_MAX_PAGE_PIXELS` | `deploy/modules/ocr_liteparse.conf` | 24,000,000 | Pixels of one rendered page or decoded image. A larger PDF page is read at a lower resolution, a larger image is refused (`page_too_large`). 24 megapixels is a 500 dpi A4 scan |
 | `OCR_MAX_IMAGE_PIXELS` | `deploy/modules/ocr_liteparse.conf` | 40,000,000 | Pixels of the pictures drawn in one PDF. Over it the pictures are left out and the text is still read |
-| `OCR_MAX_TEXT_ITEMS` | `deploy/modules/ocr_liteparse.conf` | 20,000 | Text runs in one document (`too_much_text`) |
+| `OCR_MAX_PAGE_PICTURE_MB` | `deploy/modules/ocr_liteparse.conf` | 80 | Decoded MB, on one page, of the pictures the reader holds whole (inline pictures, masks, JBIG2), counted before the file is opened (`page_too_large`). A 500 dpi A4 colour scan is 73 MB |
+| `OCR_MAX_TEXT_ITEMS` | `deploy/modules/ocr_liteparse.conf` | 20,000 | Text runs in one document, and blocks returned (`too_much_text`) |
 | `OCR_MAX_TEXT_CHARS` | `deploy/modules/ocr_liteparse.conf` | 1,000,000 | Characters of text in one document (`too_much_text`) |
-| `DOC_TABLE_MAX_BLOCKS` | `deploy/modules/doc_table.conf` | 20,000 | Text blocks the table module accepts (`too_many_blocks`) |
+| `DOC_TABLE_MAX_BODY_MB` | `deploy/modules/doc_table.conf` | 12 | Largest request to the table module, MB, counted as it arrives (`413`). The largest ordinary one is about 10 MB (a saved edit) |
+| `DOC_TABLE_MAX_BLOCKS` | `deploy/modules/doc_table.conf` | 20,000 | Text blocks the table module accepts, counted before the request is decoded (`too_many_blocks`) |
 | `DOC_TABLE_MAX_COLUMNS` | `deploy/modules/doc_table.conf` | 50 | Columns of the table found (`table_too_wide`) |
 | `DOC_TABLE_MAX_CELLS` | `deploy/modules/doc_table.conf` | 200,000 | Rows x columns of the table found (`table_too_large`) |
 

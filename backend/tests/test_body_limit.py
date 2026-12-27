@@ -79,6 +79,55 @@ def test_the_upload_ceiling_follows_max_file_mb(tmp_path):
         refused(streamed, "file_too_large")  # no Content-Length: the counted bytes stop it
 
 
+def body_counter(app):
+    """`app` wrapped so the test sees how many body bytes the app took from the connection."""
+    seen = {"bytes": 0}
+
+    async def counted(scope, receive, send):
+        async def receive_counted():
+            message = await receive()
+            seen["bytes"] += len(message.get("body", b""))
+            return message
+        await app(scope, receive_counted, send)
+
+    return counted, seen
+
+
+@pytest.mark.parametrize("headers", [{}, {"Authorization": "Bearer forged"}])
+def test_an_upload_without_a_valid_token_is_refused_before_its_body_is_read(tmp_path, headers):
+    """FastAPI reads a multipart form before it solves `caller`: the middleware signs the upload in first."""
+    with make(tmp_path) as c:
+        app, seen = body_counter(c.app)
+        response = TestClient(app).post("/jobs", headers=headers, files={"file": ("a.pdf", b"%PDF-1.4 " + b"0" * 100_000, "application/pdf")})
+        assert response.status_code == 401 and response.json() == {"code": "unauthorized", "message": "Sign in to continue.", "retryable": False}
+        assert seen["bytes"] == 0
+
+
+def test_uploads_read_at_the_same_time_are_bounded_with_a_retryable_answer(tmp_path, monkeypatch):
+    import threading
+    entered, release = threading.Event(), threading.Event()
+
+    def slow_read(data, password):  # holds the first upload inside the route
+        entered.set()
+        release.wait(10)
+        return None, None
+
+    monkeypatch.setattr("core.jobs.read_pdf", slow_read)
+    pdf = {"file": ("a.pdf", b"%PDF-1.4 x", "application/pdf")}
+    with make(tmp_path, max_uploads=1) as c:
+        first = threading.Thread(target=lambda: c.post("/jobs", headers=A, files=pdf))
+        first.start()
+        try:
+            assert entered.wait(10)
+            busy = c.post("/jobs", headers=A, files=pdf)
+            assert busy.status_code == 503 and busy.json() == {"code": "uploads_busy", "message": busy.json()["message"], "retryable": True}
+            assert c.get("/jobs", headers=A).status_code == 200  # other routes are not held
+        finally:
+            release.set()
+            first.join(10)
+        assert c.post("/jobs", headers=A, files=pdf).status_code != 503  # the slot is given back
+
+
 def test_a_result_edit_keeps_its_own_larger_ceiling(client):
     """PATCH /jobs/{id}/result is capped by results.MAX_BODY (10 MB), not by the small JSON ceiling."""
     body = json.dumps({"base_revision": 1, "rows": [{"a": "x" * 100}] * 2000}).encode()  # ~220 KB, over 128 KB
@@ -89,12 +138,15 @@ def test_a_result_edit_keeps_its_own_larger_ceiling(client):
 
 def test_settings_are_read_from_core_env(tmp_path, monkeypatch):
     env = tmp_path / "core.env"
-    env.write_text("MAX_REQUEST_BODY_KB=32\n", encoding="utf-8")
+    env.write_text("MAX_REQUEST_BODY_KB=32\nMAX_CONCURRENT_UPLOADS=5\nMAX_MODULE_RESPONSE_MB=24\n", encoding="utf-8")
     monkeypatch.setenv("CORE_ENV", str(env))
-    assert load_config().max_body_kb == 32
-    monkeypatch.setenv("MAX_REQUEST_BODY_KB", "0")
-    with pytest.raises(ValueError, match="MAX_REQUEST_BODY_KB"):
-        load_config()
+    config = load_config()
+    assert (config.max_body_kb, config.max_uploads, config.max_module_response_mb) == (32, 5, 24)
+    for name in ("MAX_REQUEST_BODY_KB", "MAX_CONCURRENT_UPLOADS", "MAX_MODULE_RESPONSE_MB"):
+        monkeypatch.setenv(name, "0")
+        with pytest.raises(ValueError, match=name):
+            load_config()
+        monkeypatch.delenv(name)
 
 
 def test_max_file_mb_must_be_a_whole_number(tmp_path, monkeypatch):

@@ -17,7 +17,7 @@ ExecStart=/opt/lipiparse/venv/bin/python -m core.worker
 Restart=on-failure
 RestartSec=3
 TimeoutStopSec=30
-# Holds one upload (at most maxFileMb) and the OCR JSON of up to 50 pages while a job runs.
+# Holds one upload (at most maxFileMb) and the OCR JSON of up to 50 pages (at most MAX_MODULE_RESPONSE_MB) while a job runs.
 MemoryMax=128M
 
 NoNewPrivileges=yes
