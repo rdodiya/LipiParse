@@ -144,12 +144,51 @@ refuses placeholders (`example`, `replace`, `changeme`, `.invalid`, `your-`) bef
 | `RETENTION_DAYS` | no, default 30 | Whole number, at least 1. Lifetime of every job. |
 | `DEMO_CLIENT_IDS` | open mode: yes | Set it to the same value as `DEFAULT_CLIENT_ID`. Then each user sees only their own jobs, parties and templates. Without it, strangers would share one workspace, and the installer refuses the bundle. Leave empty for a private firm. |
 | `DEMO_RETENTION_HOURS` | no, default 720 | Lifetime of files for tenants in `DEMO_CLIENT_IDS`: 720 hours is 30 days, the site's stated period. |
+| `MAX_REQUEST_BODY_KB` | no, default 128 | Whole number, at least 1. The largest JSON request body in KB, counted as the bytes arrive and checked before anything is parsed or sign-in is checked (`413 payload_too_large`). It does not apply to uploads (`limits.maxFileMb`, below) or saved edits (10 MB). |
 | `FILE_KEY` | **yes** | The encryption key, 1.5. |
 | `DRIVE_ENABLED`, `DRIVE_CLIENT_ID`, `DRIVE_CLIENT_SECRET`, `DRIVE_REDIRECT_URI`, `DRIVE_TOKEN_KEY` | only for Drive | Leave all commented out unless you completed the Google side. `DRIVE_REDIRECT_URI` is `<site-origin><base path>/workspace/settings/` and must be registered on a separate Web OAuth client. `DRIVE_TOKEN_KEY` is generated with `/opt/lipiparse/venv/bin/python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"` and must be backed up like `FILE_KEY`. Details: RUNBOOK, "Google Drive". |
 | `DEV_LOGIN` | never | Local development only. The installer refuses it. |
 
 `DATA_DIR`, `CORE_ENV`, `MODULES_FILE` and `PUBLIC_CONFIG_FILE` are set by the systemd unit; do not put them in `core.env`.
 `backend/core.env` in the repository checkout is for local runs only and is not used on the VM.
+
+#### Size and processing limits
+
+One value sets the **upload size limit**: `limits.maxFileMb` in the client's `public-config.json` (whole number of MB, default 10;
+the core refuses a start with anything else). The core refuses a larger upload (`413 file_too_large`), counting the bytes as
+they arrive, and the site reads the same value from `GET /public-config` and refuses a larger file before it sends it. Two
+places cannot read it and must be kept above it by hand when you raise it: Caddy's `request_body max_size` in
+`deploy/Caddyfile` (`maxFileMb` plus 2, at most 1MB above `OCR_MAX_FILE_MB`) and `OCR_MAX_FILE_MB` of the OCR module (default
+20). Memory is the real ceiling: the core and the worker hold a whole upload in memory (128M units), so raise `MemoryMax` of
+`deploy/lipiparse-core@.service` and `deploy/lipiparse-worker@.service` before raising `maxFileMb` much above 10.
+
+The other limits are environment settings with the defaults below. A file over one of them fails with a plain message on the
+job (never an engine or algorithm name). The defaults are sized for the memory caps in `deploy/modules/*.conf` and do not
+reject ordinary bank statements (many-page PDFs, phone photos, 300 to 500 dpi scans).
+
+| Setting | Where | Default | What it limits |
+|---|---|---|---|
+| `limits.maxFileMb` | `public-config.json` | 10 | Upload size, MB. Core (`file_too_large`), the site's file check, Caddy and `OCR_MAX_FILE_MB` follow it |
+| `MAX_REQUEST_BODY_KB` | `core.env` | 128 | Largest JSON request body, KB, before it is parsed or sign-in is checked (`payload_too_large`). Caddy's `@small` block in `deploy/Caddyfile` should not be lower |
+| `MAX_CONCURRENT_UPLOADS` | `core.env` | 2 | Uploads read and stored at the same time (`503 uploads_busy`, retryable; the site asks to try again). Each holds about three times the file. An upload without a valid sign-in is refused before its body is read |
+| `MAX_MODULE_RESPONSE_MB` | `core.env` | 12 | Largest module answer the worker reads, MB (`module_response_too_large`, not retried). The largest ordinary OCR answer is about 12 MB |
+| `OCR_MAX_FILE_MB` | `deploy/modules/ocr_liteparse.conf` | 20 | Largest file the OCR module reads. Must stay above `limits.maxFileMb` |
+| `OCR_MAX_PAGE_PIXELS` | `deploy/modules/ocr_liteparse.conf` | 24,000,000 | Pixels of one rendered page or decoded image. A larger PDF page is read at a lower resolution, a larger image is refused (`page_too_large`). 24 megapixels is a 500 dpi A4 scan |
+| `OCR_MAX_IMAGE_PIXELS` | `deploy/modules/ocr_liteparse.conf` | 40,000,000 | Pixels of the pictures drawn in one PDF. Over it the pictures are left out and the text is still read |
+| `OCR_MAX_PAGE_PICTURE_MB` | `deploy/modules/ocr_liteparse.conf` | 80 | Decoded MB, on one page, of the pictures the reader holds whole (inline pictures, masks, JBIG2), counted before the file is opened (`page_too_large`). A 500 dpi A4 colour scan is 73 MB |
+| `OCR_MAX_TEXT_ITEMS` | `deploy/modules/ocr_liteparse.conf` | 20,000 | Text runs in one document, and blocks returned (`too_much_text`) |
+| `OCR_MAX_TEXT_CHARS` | `deploy/modules/ocr_liteparse.conf` | 1,000,000 | Characters of text in one document (`too_much_text`) |
+| `DOC_TABLE_MAX_BODY_MB` | `deploy/modules/doc_table.conf` | 12 | Largest request to the table module, MB, counted as it arrives (`413`). The largest ordinary one is about 10 MB (a saved edit) |
+| `DOC_TABLE_MAX_BLOCKS` | `deploy/modules/doc_table.conf` | 20,000 | Text blocks the table module accepts, counted before the request is decoded (`too_many_blocks`) |
+| `DOC_TABLE_MAX_COLUMNS` | `deploy/modules/doc_table.conf` | 50 | Columns of the table found (`table_too_wide`) |
+| `DOC_TABLE_MAX_CELLS` | `deploy/modules/doc_table.conf` | 200,000 | Rows x columns of the table found (`table_too_large`) |
+
+Module settings go in the module's drop-in (`Environment=` lines) and take effect after
+`sudo systemctl restart lipiparse-module@<module>`.
+
+The worker sends a file to a module at most twice when the connection is lost after the file went out (a restart is
+survived once); a second loss fails the job with `module_crashed` instead of waiting two minutes and resending again. A module
+that cannot be connected to is still waited for, up to two minutes.
 
 ### 1.5 Generate and back up the encryption key
 
@@ -179,7 +218,7 @@ today. Another language needs its `.traineddata` file **and a code change**: the
 ### 1.7 TLS: Caddy
 
 RUNBOOK step 7. In `deploy/Caddyfile` replace `api.example.invalid` with `<api-host>`, the placeholder ACME email with
-yours, and `127.0.0.1:8000` with the client's `CORE_PORT`. Keep `max_size` above `limits.maxFileMb` and at most 21MB. Then:
+yours, and `127.0.0.1:8000` with the client's `CORE_PORT`. Keep `max_size` above `limits.maxFileMb` and at most 1MB above `OCR_MAX_FILE_MB` (see "Size and processing limits" in 1.4); the second `request_body` block caps every other request at 128KB. Then:
 
 ```
 sudo cp deploy/Caddyfile /etc/caddy/Caddyfile
@@ -420,7 +459,7 @@ the page, so on the custom domain consider removing the two `Disallow` lines in 
 |---|---|---|
 | Google ID token on every request except `/public-config` and `/status`; allowlist (`ALLOWED_EMAIL_DOMAINS`, `ALLOWED_EMAILS`) | core | In open mode (`*`) any Google account can sign in |
 | One allowed browser origin (CORS) | core | Browsers only. A script without an `Origin` header is not stopped by it |
-| Upload ceiling: Caddy `request_body max_size` and the core's `maxFileMb` (413) | Caddy, core | Size only, not request count |
+| Upload ceiling: Caddy `request_body max_size` and the core's `maxFileMb` (413); small JSON ceiling `MAX_REQUEST_BODY_KB` on every other route, counted before parsing and sign-in | Caddy, core | Size only, not request count |
 | Page ceiling (`maxPages`), per-user and per-IP scan limits | `policy_demo` module (3 scans per IP per UTC day, 3 pages per scan) | Only when `policy` is in `modules.yaml`; counts scans, not requests; `policy_plans` is the paid variant |
 | Per-user data scoping in open mode | `DEMO_CLIENT_IDS` | Isolation, not rate control |
 | Real client IP not forgeable through `X-Forwarded-For` | Caddy plus `TRUSTED_PROXIES=127.0.0.1` | Correct only while Caddy is the sole proxy |

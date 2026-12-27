@@ -19,6 +19,7 @@ from .store import Job, Store
 
 log = logging.getLogger("core.worker")
 MODULE_DOWN_PAUSES = (5, 10, 15, 30, 30, 30)  # seconds between tries while a module is not reachable: 120 in all
+SENDS_THAT_MAY_KILL = 2  # a file whose connection was lost after it was sent is sent once more (a restart), never a third time
 
 
 def build_steps(registry: Registry, names: list[str]) -> list[Step]:
@@ -51,8 +52,10 @@ def process(store: Store, registry: Registry, job: Job, **options) -> None:
         template = store.get_template(job.client_id, job.template_id) if job.template_id else None  # None: deleted since upload
         # ponytail: a module that is down is waited for in this loop, at most sum(MODULE_DOWN_PAUSES) = 120 s per job, and the
         # whole queue waits with it (one worker). Only "not reachable" is retried, never timeouts or errors about the
-        # document. Past the ceiling the job fails as before. A real queue (requeue with a retry-after) if restarts get longer.
+        # document. Past the ceiling the job fails as before. A file whose connection was lost after it was sent is sent twice
+        # at most (it may be what kills the module). A real queue (requeue with a retry-after) if restarts get longer.
         sleep = options.get("sleep", time.sleep)
+        lost = 0  # connections lost after the file was sent: past SENDS_THAT_MAY_KILL it is the file, not a restart
         for pause in (*MODULE_DOWN_PAUSES, None):
             try:
                 result = run_pipeline(job, build_steps(registry, names), data, document_type=doc_type, template=template, **options)
@@ -60,6 +63,10 @@ def process(store: Store, registry: Registry, job: Job, **options) -> None:
             except PipelineError as e:
                 if e.code != "module_unavailable" or pause is None:
                     raise
+                lost += e.sent
+                if lost >= SENDS_THAT_MAY_KILL:
+                    raise PipelineError("module_crashed", "This file stopped the service that reads it, twice, so it was not tried again. "
+                                                          "Try a smaller or simpler copy of the document.")
             sleep(pause)
             if store.get_job(job.client_id, job.id) is None:  # deleted while waiting: nothing to run, no pages used
                 log.info("job %s was deleted while it waited for a module", job.id)
@@ -121,7 +128,7 @@ def recover_running_jobs(store: Store, registry: Registry, clock=lambda: datetim
 
 def run_once(store: Store, registry: Registry, **options) -> bool:
     """Take the next queued job and run it to done or failed. False when the queue is empty.
-    `options` go to run_pipeline (attempts, backoff, sleep, timeout)."""
+    `options` go to run_pipeline (attempts, backoff, sleep, timeout, max_bytes)."""
     job = store.claim_next_job()
     if job is None:
         return False
@@ -147,7 +154,7 @@ def main(poll_seconds: float = 2.0) -> None:
     log.info("worker started")
     try:
         while True:
-            if not run_once(store, registry) and not (drive_step and drive_step()):
+            if not run_once(store, registry, max_bytes=config.max_module_response_mb * 1024 * 1024) and not (drive_step and drive_step()):
                 time.sleep(poll_seconds)
     except KeyboardInterrupt:
         log.info("worker stopped")

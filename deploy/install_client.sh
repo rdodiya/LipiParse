@@ -112,7 +112,7 @@ if [ -f "$bundle/core.env" ]; then
     ""|0|false|no|off) ;;
     *) bad "DEV_LOGIN must be off on a VM (it accepts a fixed token)" ;;
   esac
-  for k in RETENTION_DAYS DEMO_RETENTION_HOURS; do
+  for k in RETENTION_DAYS DEMO_RETENTION_HOURS MAX_REQUEST_BODY_KB MAX_CONCURRENT_UPLOADS MAX_MODULE_RESPONSE_MB; do
     v=$(val "$bundle/core.env" "$k")
     [ -z "$v" ] || printf '%s' "$v" | grep -Eq '^[1-9][0-9]*$' || bad "$k must be a whole number of at least 1"
   done

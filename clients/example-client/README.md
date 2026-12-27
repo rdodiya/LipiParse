@@ -41,6 +41,8 @@ match the sandbox. Do not put them in `core.env`.
 | `DEFAULT_CLIENT_ID` | The tenant every accepted user belongs to. Unique per client | not `default` |
 | `TRUSTED_PROXIES` | Peers whose `X-Forwarded-For` is believed: `127.0.0.1` (Caddy on the same VM) | exactly `127.0.0.1` |
 | `RETENTION_DAYS` | Every job's lifetime (default 30) | whole number |
+| `MAX_REQUEST_BODY_KB` | Largest JSON request body in KB (default 128), counted before the body is parsed. Uploads follow `limits.maxFileMb` in `public-config.json` instead | whole number |
+| `MAX_CONCURRENT_UPLOADS`, `MAX_MODULE_RESPONSE_MB` | Uploads read at the same time (default 2; one more is told to try again) and the largest module answer the worker reads, MB (default 12) | whole number |
 | `DEMO_CLIENT_IDS`, `DEMO_RETENTION_HOURS` | Demo tenants: each user sees only their own jobs, parties and templates, and files go after N hours (default 720, 30 days). A public demo must list its own `DEFAULT_CLIENT_ID`; a private firm leaves it empty (colleagues share the workspace) | whole number |
 | `FILE_KEY` | Encrypts every stored file (AES-256-GCM). One or more 32-byte urlsafe base64 keys (44 characters ending in `=`), comma separated: the first encrypts, all decrypt (rotation). A secret, unique per client. Lost key = lost files: keep a copy apart from the file backups. How to generate, back up and rotate it: `deploy/RUNBOOK.md`, "File encryption key" | a valid key; never printed, even when wrong |
 | `DEV_LOGIN` | Accepts a fixed dev token. Local development only | refused if on |

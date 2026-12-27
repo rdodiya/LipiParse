@@ -6,6 +6,7 @@ times with a short growing pause. A module that is down, slow or answering nonse
 nothing here ever touches the stored file. Messages carry codes and module names, never document content.
 """
 import base64
+import json
 import time
 from dataclasses import dataclass
 
@@ -26,30 +27,47 @@ class Step:
 class PipelineError(Exception):
     """Why a job failed: stored as the job's `error.code` and `error.message`."""
 
-    def __init__(self, code: str, message: str):
+    def __init__(self, code: str, message: str, sent: bool = False):
         super().__init__(message)
         self.code, self.message = code, message
+        self.sent = sent  # the request had gone out when the connection was lost: the module may have died on this file
 
 
-def call(step: Step, path: str, *, attempts: int, backoff: float, sleep, timeout: float, **request) -> dict:
-    """POST to the module; return its JSON. Retry only `retryable` errors, `attempts` tries in all."""
+# Default of MAX_MODULE_RESPONSE_MB (core/config.py). The largest ordinary OCR answer (20,000 blocks holding 1,000,000
+# Gujarati characters, and 20 pictures within 5 MB) is about 12 MB; measured on Windows, reading and decoding a 12 MB answer
+# takes the worker from 66 MB to 116 MB, under its MemoryMax=128M with the upload itself.
+MAX_RESPONSE = 12 * 1024 * 1024
+
+
+def call(step: Step, path: str, *, attempts: int, backoff: float, sleep, timeout: float, max_bytes: int = MAX_RESPONSE, **request) -> dict:
+    """POST to the module; return its JSON. Retry only `retryable` errors, `attempts` tries in all. The answer is read as it
+    arrives and refused past `max_bytes` (never retried: the same file gives the same answer)."""
     for attempt in range(1, attempts + 1):
         try:
-            r = httpx.post(f"{step.url}{path}", timeout=timeout, **request)
+            with httpx.stream("POST", f"{step.url}{path}", timeout=timeout, **request) as r:
+                content = bytearray()
+                for chunk in r.iter_bytes():
+                    content += chunk
+                    if len(content) > max_bytes:
+                        raise PipelineError("module_response_too_large", f"The {step.name} module answered with more data than can be "
+                                                                         f"read (over {max_bytes // (1024 * 1024)} MB). Try a smaller document.")
         except httpx.TimeoutException:
             raise PipelineError("module_timeout", f"The {step.name} module did not answer in time.")
-        except httpx.HTTPError:
+        except httpx.ConnectError:  # never connected: nothing was sent, so nothing can be blamed on the file
             raise PipelineError("module_unavailable", f"The {step.name} module is not reachable. Try again later.")
+        except httpx.HTTPError as e:  # a connection lost while sending or waiting: the module may have died on this file
+            raise PipelineError("module_unavailable", f"The {step.name} module is not reachable. Try again later.",
+                                sent=isinstance(e, httpx.TransportError))
         if r.is_success:
             try:
-                body = r.json()
+                body = json.loads(content)
             except ValueError:
                 body = None
             if isinstance(body, dict):
                 return body
             raise PipelineError("module_error", f"The {step.name} module answered with something unreadable.")
         try:
-            err = r.json()
+            err = json.loads(content)
             code, message, retryable = str(err["code"]), str(err["message"])[:300], err["retryable"] is True
         except (ValueError, KeyError, TypeError):
             raise PipelineError("module_error", f"The {step.name} module failed (HTTP {r.status_code}).")
@@ -98,13 +116,14 @@ def clean_details(raw) -> list[dict]:
 
 
 def run_pipeline(job: Job, steps: list[Step], data: bytes, *, document_type: str = "table", attempts: int = 3,
-                 backoff: float = 0.5, sleep=time.sleep, timeout: float = 120.0, template: dict | None = None) -> JobResult:
+                 backoff: float = 0.5, sleep=time.sleep, timeout: float = 120.0, template: dict | None = None,
+                 max_bytes: int = MAX_RESPONSE) -> JobResult:
     """The result (revision 1) of running `steps` over the job's file bytes, with `pages` set to the OCR page count.
     A file with more pages than `job.max_pages` (the policy's limit at upload) fails with `page_limit`.
     A job with a `template_id` gets `template` (None: it was deleted since) applied between /parse and /validate, so the
     checks run on the mapped table; what could not be applied comes first among the checks, never as an error.
     Raises PipelineError."""
-    http = dict(attempts=attempts, backoff=backoff, sleep=sleep, timeout=timeout)
+    http = dict(attempts=attempts, backoff=backoff, sleep=sleep, timeout=timeout, max_bytes=max_bytes)
     ocr = table = None
     pages, images, skipped = 0, [], 0
     for step in steps:

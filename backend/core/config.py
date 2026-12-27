@@ -36,6 +36,9 @@ class Config:
     default_client_id: str = "default"  # every Google user of this deployment belongs to this tenant
     trusted_proxies: frozenset[str] = frozenset()  # peers whose X-Forwarded-For is believed
     demo_client_ids: frozenset[str] = frozenset()  # tenants whose jobs are deleted after demo_retention_hours
+    max_body_kb: int = 128  # largest JSON request body, in KB (uploads and result edits have their own ceilings)
+    max_uploads: int = 2  # uploads (POST /jobs) read at the same time; one more is answered 503 busy, retryable
+    max_module_response_mb: int = 12  # largest module answer the worker reads, MB (the OCR JSON of a job)
     retention_days: int = 30
     demo_retention_hours: int = 720  # 30 days, matching the site's "kept for 30 days"
     # Google Drive (core/drive.py). Off by default; on needs all four below. The secret and the key: environment only.
@@ -68,6 +71,12 @@ def file_key_problem(config: Config) -> str | None:
     except ValueError as e:
         return str(e) if config.file_key.strip() else "FILE_KEY is not set"
     return None
+
+
+def max_file_mb(config: Config) -> int:
+    """The upload limit in MB: `limits.maxFileMb` of the public config, the one value that the core, the site and the
+    docs (Caddy's `max_size`, the ocr module's ceiling) are all kept above."""
+    return int(config.public_config.get("limits", {}).get("maxFileMb", 10))
 
 
 def on(value: str | None) -> bool:
@@ -103,6 +112,9 @@ def load_config(env_file: str = "core.env") -> Config:
     config.default_client_id = env.get("DEFAULT_CLIENT_ID", config.default_client_id).strip()
     config.trusted_proxies = csv_set(env.get("TRUSTED_PROXIES"))
     config.demo_client_ids = csv_set(env.get("DEMO_CLIENT_IDS"))
+    config.max_body_kb = int(env.get("MAX_REQUEST_BODY_KB", config.max_body_kb))
+    config.max_uploads = int(env.get("MAX_CONCURRENT_UPLOADS", config.max_uploads))
+    config.max_module_response_mb = int(env.get("MAX_MODULE_RESPONSE_MB", config.max_module_response_mb))
     config.retention_days = int(env.get("RETENTION_DAYS", config.retention_days))
     config.demo_retention_hours = int(env.get("DEMO_RETENTION_HOURS", config.demo_retention_hours))
     config.drive_enabled = on(env.get("DRIVE_ENABLED"))
@@ -117,4 +129,11 @@ def load_config(env_file: str = "core.env") -> Config:
         raise ValueError("DEFAULT_CLIENT_ID may hold only letters, digits, '-' and '_' (1 to 64)")
     if config.retention_days < 1 or config.demo_retention_hours < 1:
         raise ValueError("RETENTION_DAYS and DEMO_RETENTION_HOURS must be at least 1")
+    for name, value in (("MAX_REQUEST_BODY_KB", config.max_body_kb), ("MAX_CONCURRENT_UPLOADS", config.max_uploads),
+                        ("MAX_MODULE_RESPONSE_MB", config.max_module_response_mb)):
+        if value < 1:
+            raise ValueError(f"{name} must be at least 1")
+    limit = config.public_config.get("limits", {}).get("maxFileMb", 10)
+    if type(limit) is not int or limit < 1:
+        raise ValueError("limits.maxFileMb in the public config must be a whole number of MB, at least 1")
     return config

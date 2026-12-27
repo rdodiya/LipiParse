@@ -93,7 +93,19 @@ assembled elsewhere; an OCR miss shows up as an empty cell (and as `blank_row` w
 |---|---|---|
 | `invalid_request` | 422 | the body does not match the contract (missing `ocr`, `columns`, `rows`; a `bbox` that is not 4 numbers). The message never echoes the body |
 | `unsupported_document_type` | 422 | `document_type` is not `table` |
-| `too_many_blocks` | 422 | more than 20,000 text blocks (about 50 dense pages) |
+| `too_many_blocks` | 422 | more than `DOC_TABLE_MAX_BLOCKS` text blocks (default 20,000, about 50 dense pages), counted in the raw `/parse` body before it is decoded |
+| (plain `413`) | 413 | a body over `DOC_TABLE_MAX_BODY_MB`, counted as it arrives, before anything is decoded |
+| `table_too_wide` | 422 | the table has more than `DOC_TABLE_MAX_COLUMNS` columns (default 50), checked before any row is built |
+| `table_too_large` | 422 | rows x columns is over `DOC_TABLE_MAX_CELLS` (default 200,000, the most a saved edit may hold) |
+
+## Config (environment)
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `DOC_TABLE_MAX_BODY_MB` | `12` | Largest request body, MB. The largest ordinary `/parse` body (20,000 blocks holding 1,000,000 Gujarati characters) is about 5 MB and a saved edit's `/validate` body at most about 10 MB. Measured on Windows: the worst 12 MB `/parse` body the block count lets through adds about 20 MB to the process (about 55 MB idle), against `MemoryMax=96M` |
+| `DOC_TABLE_MAX_BLOCKS` | `20000` | Most text blocks in a request. In `/parse` the objects, arrays and values outside strings are counted before the body is decoded (a decoded one-letter block takes about ten times its bytes); one page also holds at most this many blocks and a request at most 1,000 pages |
+| `DOC_TABLE_MAX_COLUMNS` | `50` | Most columns of the table found; ordinary statements have under 15 |
+| `DOC_TABLE_MAX_CELLS` | `200000` | Most rows x columns of the table found |
 
 Nothing is logged from the document.
 
