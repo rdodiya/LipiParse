@@ -272,7 +272,7 @@ def test_a_timeout_is_not_waited_for(tmp_path, monkeypatch):
     def slow(*args, **kwargs):
         raise httpx.ReadTimeout("slow")
 
-    monkeypatch.setattr("core.pipeline.httpx.post", slow)
+    monkeypatch.setattr("core.pipeline.httpx.stream", slow)
     with system(tmp_path) as (_, store, registry):
         job = new_job(store)
         _, sleeps = work(store, registry)
@@ -282,16 +282,16 @@ def test_a_timeout_is_not_waited_for(tmp_path, monkeypatch):
 def drop_connections(monkeypatch, times: int | None):
     """The OCR step's connection is lost after the file was sent, `times` times (None: always); returns the send counter."""
     import httpx
-    real, sends = httpx.post, {"n": 0}
+    real, sends = httpx.stream, {"n": 0}
 
-    def post(url, **kwargs):
+    def stream(method, url, **kwargs):
         if url.endswith("/extract"):
             sends["n"] += 1
             if times is None or sends["n"] <= times:
                 raise httpx.RemoteProtocolError("Server disconnected without sending a response.")
-        return real(url, **kwargs)
+        return real(method, url, **kwargs)
 
-    monkeypatch.setattr("core.pipeline.httpx.post", post)
+    monkeypatch.setattr("core.pipeline.httpx.stream", stream)
     return sends
 
 
@@ -316,6 +316,21 @@ def test_a_brief_restart_unrelated_to_the_file_does_not_fail_the_job(tmp_path, m
         job = new_job(store)
         work(store, registry)
         assert store.get_job("tenant-a", job.id).status == "done" and sends["n"] == 2
+
+
+def test_a_module_answer_over_the_byte_limit_fails_the_job_once(tmp_path):
+    """The answer is read as it arrives; past `max_bytes` the job fails at once (no retry, no wait) and the file is kept."""
+    ocr = create_stub("ocr")
+    calls = flaky(ocr, "/extract", 0, False)
+    with system(tmp_path, ocr_app=ocr) as (_, store, registry):
+        job = new_job(store)
+        _, sleeps = work(store, registry, max_bytes=50)
+        failed = store.get_job("tenant-a", job.id)
+        assert failed.status == "failed" and failed.error_code == "module_response_too_large" and "more data than can be read" in failed.error_message
+        assert calls["n"] == 1 and sleeps == [] and store.read_file("tenant-a", job.id) == PDF
+        job2 = new_job(store)
+        work(store, registry)  # the default limit (12 MB) reads an ordinary answer
+        assert store.get_job("tenant-a", job2.id).status == "done"
 
 
 def test_a_module_that_is_down_is_still_waited_for_without_blaming_the_file(tmp_path):
