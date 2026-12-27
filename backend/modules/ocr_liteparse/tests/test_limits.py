@@ -112,9 +112,9 @@ def test_an_ordinary_statement_page_is_inside_the_text_limits():
 # ---- embedded pictures (5) -------------------------------------------------------------------------------------
 
 def test_embedded_pictures_are_counted_from_their_headers():
-    assert service.embedded_pixels(pdf_with_image(3)) == 3 * 2 * 2  # a 2x2 picture on each of 3 pages
-    assert service.embedded_pixels(TINY_PDF) == 0
-    assert service.embedded_pixels(b"%PDF-1.4 not a pdf") is None
+    assert service.page_pictures(pdf_with_image(3)) == [(2 * 2, 0)] * 3  # a 2x2 picture on each of 3 pages
+    assert service.page_pictures(TINY_PDF) == [(0, 0)]
+    assert service.page_pictures(b"%PDF-1.4 not a pdf") is None
 
 
 def test_pictures_are_not_extracted_when_they_are_over_the_pixel_budget(monkeypatch):
@@ -130,11 +130,78 @@ def test_pictures_are_not_extracted_when_they_are_over_the_pixel_budget(monkeypa
     assert not any(o.get("extract_images") for o in seen)
 
 
+def pdf(content: bytes, resources: bytes = b"<< >>", *objects: bytes) -> bytes:
+    """One A4 page drawing `content`; `objects` are numbered from 5 on."""
+    objs = [b"<< /Type /Catalog /Pages 2 0 R >>", b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources " + resources + b" >>",
+            b"<< /Length %d >>\nstream\n" % len(content) + content + b"\nendstream", *objects]
+    out, offsets = b"%PDF-1.4\n", []
+    for i, body in enumerate(objs, 1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n" % i + body + b"\nendobj\n"
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1) + b"".join(b"%010d 00000 n \n" % o for o in offsets)
+    return out + b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, xref)
+
+
+def inline(w: int, h: int, cs: bytes = b"/RGB", before: bytes = b"") -> bytes:
+    """An inline picture that declares w x h pixels; its data is a few bytes (nothing here ever decodes it)."""
+    return b"q 595 0 0 842 0 0 cm BI " + before + b"/W %d /H %d /CS %s /BPC 8 /F /Fl ID xx EI Q" % (w, h, cs)
+
+
+def picture(w: int, h: int, extra: bytes = b"") -> bytes:
+    return b"<< /Type /XObject /Subtype /Image /Width %d /Height %d /ColorSpace /DeviceGray /BitsPerComponent 8%s /Length 1 >>\nstream\nx\nendstream" % (w, h, extra)
+
+
+A4_500DPI = (4134, 5846)
+
+
+def test_inline_pictures_are_counted_from_their_dictionaries():
+    w, h = A4_500DPI
+    assert service.page_pictures(pdf(inline(w, h))) == [(w * h, w * h * 3)]
+    assert service.page_pictures(pdf(inline(100, 10, b"/G") + b" " + inline(10, 10, b"/CMYK"))) == [(1100, 1000 + 400)]
+    # the library's own reading: a string before the size, and a key given twice (the larger counts)
+    assert service.page_pictures(pdf(inline(10, 10, b"/G", before=b"/X ( ID (x) ) /W 9000 ")))[0][1] == 9000 * 10
+    assert service.page_pictures(pdf(b"Q]BI /W 100 /H 10 /CS /G ID xx EI"))[0][1] == 1000  # an operator right after a delimiter
+
+
+def test_a_page_whose_whole_decoded_pictures_pass_the_budget_is_refused_before_the_library_opens_it(monkeypatch):
+    """An inline picture is decoded as soon as the page is opened (even to count the pages), a soft mask when it is drawn:
+    a 12,000 x 12,000 inline picture is a 140 KB file that needs about 350 MB to open."""
+    monkeypatch.setattr(service.LiteParseEngine, "_parse", lambda *a, **k: pytest.fail("opened"))
+    assert "picture" in refused(post(pdf(inline(12_000, 12_000, b"/G"))), "page_too_large")
+    mask = pdf(b"q 595 0 0 842 0 0 cm /Im0 Do Q", b"<< /XObject << /Im0 5 0 R >> >>", picture(100, 100, b" /SMask 6 0 R"), picture(20_000, 20_000))
+    refused(post(mask), "page_too_large")
+    body = inline(4000, 4000)
+    form = pdf(b"/Fm0 Do /Fm0 Do", b"<< /XObject << /Fm0 5 0 R >> >>",  # a form opened twice holds its inline picture twice
+               b"<< /Type /XObject /Subtype /Form /BBox [0 0 595 842] /Length %d >>\nstream\n" % len(body) + body + b"\nendstream")
+    assert service.page_pictures(form)[0][1] == 2 * 4000 * 4000 * 3
+    refused(post(form), "page_too_large")
+
+
+def test_ordinary_scans_are_inside_the_picture_budget():
+    w, h = A4_500DPI  # a 500 dpi A4 page in RGB, inline or as a picture with a soft mask of the same size
+    assert service.check_pdf_pictures(pdf(inline(w, h))) is not None
+    assert service.check_pdf_pictures(pdf(b"/Im0 Do", b"<< /XObject << /Im0 5 0 R >> >>", picture(w, h, b" /SMask 6 0 R"), picture(w, h)))
+    plain = service.page_pictures(pdf(b"/Im0 Do", b"<< /XObject << /Im0 5 0 R >> >>", picture(30_000, 30_000)))
+    assert plain == [(900_000_000, 0)], "a picture without a mask is decoded line by line and costs nothing whole"
+
+
+def test_more_blocks_than_the_text_limit_are_refused(monkeypatch):
+    """OCRed words and runs split at column gaps are counted after extraction too, so the response stays bounded."""
+    from modules.ocr_liteparse.tests.test_app import FakeEngine
+    monkeypatch.setattr(service, "MAX_TEXT_ITEMS", 0)
+    with pytest.raises(service.ExtractError) as e:
+        service.extract(TINY_PDF, None, FakeEngine())
+    assert e.value.code == "too_much_text"
+
+
 # ---- settings --------------------------------------------------------------------------------------------------
 
 def test_limits_are_settings_of_the_environment():
     env = {**os.environ, "OCR_MAX_FILE_MB": "30", "OCR_MAX_PAGE_PIXELS": "1000", "OCR_MAX_IMAGE_PIXELS": "2000",
-           "OCR_MAX_TEXT_ITEMS": "3000", "OCR_MAX_TEXT_CHARS": "4000"}
-    code = "from modules.ocr_liteparse import service as s; print(s.MAX_BYTES, s.MAX_PAGE_PIXELS, s.MAX_IMAGE_PIXELS, s.MAX_TEXT_ITEMS, s.MAX_TEXT_CHARS)"
+           "OCR_MAX_TEXT_ITEMS": "3000", "OCR_MAX_TEXT_CHARS": "4000", "OCR_MAX_PAGE_PICTURE_MB": "5"}
+    code = ("from modules.ocr_liteparse import service as s; "
+            "print(s.MAX_BYTES, s.MAX_PAGE_PIXELS, s.MAX_IMAGE_PIXELS, s.MAX_TEXT_ITEMS, s.MAX_TEXT_CHARS, s.MAX_PAGE_PICTURE_BYTES)")
     out = subprocess.run([sys.executable, "-c", code], cwd=BACKEND, env=env, capture_output=True, text=True)
-    assert out.stdout.split() == [str(30 * 1024 * 1024), "1000", "2000", "3000", "4000"], out.stderr
+    assert out.stdout.split() == [str(30 * 1024 * 1024), "1000", "2000", "3000", "4000", str(5 * 1024 * 1024)], out.stderr

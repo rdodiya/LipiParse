@@ -30,6 +30,12 @@ MAX_PAGE_PIXELS = int(os.environ.get("OCR_MAX_PAGE_PIXELS", 24_000_000))
 MIN_DPI = 70  # LiteParse itself raises anything lower to this
 # Pixels of all the pictures a PDF draws, from their headers: over this the pictures are not extracted (the text still is).
 MAX_IMAGE_PIXELS = int(os.environ.get("OCR_MAX_IMAGE_PIXELS", 40_000_000))
+# Decoded bytes, on one page, of the pictures the library holds whole: pictures inline in the content (decoded as soon as the
+# page is opened, even to count its pages), soft masks and JBIG2 pictures; a picture file without a mask is decoded line by
+# line (a 900 megapixel one peaked near 100 MB) and is not counted. Measured with LiteParse 2.26.0 on Windows, per page:
+# 80 MB inline RGB peaks near 240 MB, 80 MB inline grey near 220 MB, an 80 MB soft mask near 170 MB, 144 MB inline grey
+# near 350 MB. A 500 dpi A4 scan in RGB is 73 MB.
+MAX_PAGE_PICTURE_BYTES = int(os.environ.get("OCR_MAX_PAGE_PICTURE_MB", 80)) * 1024 * 1024
 # Native text of one document: runs and characters. 20,000 runs is the doc_table module's block limit too.
 MAX_TEXT_ITEMS = int(os.environ.get("OCR_MAX_TEXT_ITEMS", 20_000))
 MAX_TEXT_CHARS = int(os.environ.get("OCR_MAX_TEXT_CHARS", 1_000_000))
@@ -93,28 +99,171 @@ def check_image_pixels(data: bytes) -> None:
         raise too_large()
 
 
-def embedded_pixels(data: bytes) -> int | None:
-    """Pixels of every picture the PDF's pages draw (a picture drawn on each page counts on each), read from the picture
-    dictionaries: nothing is decoded. Pictures inside form XObjects are counted down to three levels; pictures inline in a
-    page's content are not. None when the file cannot be read."""
-    from pypdf import PdfReader
+SKIP = re.compile(rb"(?:[\s\x00]+|%[^\r\n]*)*")
+REGULAR = re.compile(rb"[^\s\x00()<>\[\]{}/%]+")
+STRING = re.compile(rb"\\.|[()]", re.S)
+BI = re.compile(rb"(?<![^\s\x00()<>\[\]{}/%])BI(?![^\s\x00()<>\[\]{}/%])")  # the operator that starts an inline picture
+DO = re.compile(rb"(?<![^\s\x00()<>\[\]{}/%])Do(?![^\s\x00()<>\[\]{}/%])")  # the operator that draws a form or a picture
+INLINE_KEYS = {b"W": "w", b"Width": "w", b"H": "h", b"Height": "h", b"BPC": "bpc", b"BitsPerComponent": "bpc",
+               b"CS": "cs", b"ColorSpace": "cs", b"IM": "mask", b"ImageMask": "mask"}
+COMPONENTS = {b"G": 1, b"DeviceGray": 1, b"CalGray": 1, b"RGB": 3, b"DeviceRGB": 3, b"CalRGB": 3, b"Lab": 3}  # else 4
 
-    def count(resources, depth: int) -> int:
-        xobjects = (resources.get_object() if resources is not None else {}).get("/XObject")
-        total = 0
-        for ref in (xobjects.get_object().values() if xobjects is not None else ()):
+
+class Unreadable(Exception):
+    """Content this cannot read to its end (an inline picture's dictionary too long or deep, forms nested too deep):
+    counted as over the budget."""
+
+
+def token(data: bytes, i: int) -> tuple[str, bytes, int]:
+    """The content-stream token at `i`: (kind: name|word|str|open|close|end, text, end)."""
+    i = SKIP.match(data, i).end()
+    if i >= len(data):
+        return "end", b"", i
+    c = data[i:i + 1]
+    if c == b"/":
+        m = REGULAR.match(data, i + 1)
+        end = m.end() if m else i + 1
+        return "name", re.sub(rb"#([0-9a-fA-F]{2})", lambda h: bytes([int(h[1], 16)]), data[i + 1:end]), end
+    if c == b"(":  # balanced parentheses, backslash escapes
+        depth = 0
+        for m in STRING.finditer(data, i, min(len(data), i + 65_536)):
+            depth += {b"(": 1, b")": -1}.get(m[0], 0)
+            if depth == 0:
+                return "str", b"", m.end()
+        raise Unreadable
+    if data.startswith((b"<<", b">>"), i) or c in b"[]":
+        n = 1 if c in b"[]" else 2
+        return ("open" if c in b"[<" else "close"), data[i:i + n], i + n
+    if c == b"<":
+        end = data.find(b">", i, i + 65_536)
+        if end < 0:
+            raise Unreadable
+        return "str", b"", end + 1
+    m = REGULAR.match(data, i)
+    return ("word", m[0], m.end()) if m else ("word", c, i + 1)  # a stray ) > { }
+
+
+def value(data: bytes, i: int, depth: int = 0) -> tuple[str, bytes, int]:
+    """One object (an array or a dictionary as a whole); (kind, text, end), kind `array` for both containers."""
+    kind, text, i = token(data, i)
+    if kind != "open":
+        return kind, text, i
+    if depth > 16:
+        raise Unreadable
+    for _ in range(256):
+        kind, _, end = token(data, i)
+        if kind in ("close", "end"):
+            return "array", b"", end
+        i = value(data, i, depth + 1)[2]
+    raise Unreadable
+
+
+def inline_pictures(content: bytes) -> tuple[int, int]:
+    """(pixels, decoded bytes) of the pictures inline in one content stream, from their dictionaries: nothing is decoded.
+    Every `BI` is read from where it stands (one inside another picture's data only adds a little), keys the way the library
+    reads them (until a token that is not a name), and the largest value of a repeated key counts."""
+    pixels = size = 0
+    for m in BI.finditer(content):
+        i, keys = m.end(), {}
+        for _ in range(64):
+            kind, key, i = token(content, i)
+            if kind != "name":
+                break
+            kind, text, i = value(content, i)
+            if key in INLINE_KEYS:
+                keys.setdefault(INLINE_KEYS[key], []).append((kind, text))
+        else:
+            raise Unreadable
+
+        def number(name: str, default: int) -> int:
+            found = [float(t) for k, t in keys.get(name, []) if k == "word" and re.fullmatch(rb"[+-]?(\d+\.?\d*|\.\d+)", t)]
+            return max(0, int(max(found))) if found else default
+
+        w, h, bpc = number("w", 0), number("h", 0), number("bpc", 8)
+        comps = max((COMPONENTS.get(t, 4) if k == "name" else 4 for k, t in keys.get("cs", [])), default=1)
+        if any(t == b"true" for _, t in keys.get("mask", [])):
+            bpc, comps = 1, 1
+        pixels += w * h
+        size += (w * comps * bpc + 7) // 8 * h
+    return pixels, size
+
+
+def get(d, key: str, default=None):
+    """d[key] with indirect references followed (pypdf's dict.get returns them as they are)."""
+    v = d.get(key) if hasattr(d, "get") else None
+    return default if v is None else v.get_object()
+
+
+def decoded_bytes(x) -> int:
+    """Decoded bytes of a one-component picture stream (a mask, a JBIG2 picture)."""
+    w, h, bpc = int(get(x, "/Width", 0)), int(get(x, "/Height", 0)), int(get(x, "/BitsPerComponent", 8))
+    return (w * bpc + 7) // 8 * h
+
+
+def page_pictures(data: bytes) -> list[tuple[int, int]] | None:
+    """Per page: (pixels of every picture it draws, decoded bytes of the pictures the library holds whole: inline pictures,
+    soft and stencil masks, JBIG2 pictures), read from the dictionaries and content streams; no picture is decoded. Forms,
+    tiling patterns and Type 3 glyphs are followed; an inline picture in a form counts once per drawing operator of the
+    content that draws the form (each drawing opens the form again). None when the file cannot be opened; a page that
+    cannot be read counts as over MAX_PAGE_PICTURE_BYTES."""
+    from pypdf import PdfReader
+    from pypdf.generic import IndirectObject, StreamObject
+
+    def walk(content: bytes, resources, depth: int, seen: dict) -> tuple[int, int]:
+        pixels, size = inline_pictures(content)
+        res = resources.get_object() if resources is not None else {}
+        draws = max(1, sum(1 for _ in DO.finditer(content)))
+        children = []  # (reference, stream, times it is opened)
+        for ref in get(res, "/XObject", {}).values():
             x = ref.get_object()
-            if x.get("/Subtype") == "/Image":
-                total += int(x.get("/Width", 0)) * int(x.get("/Height", 0))
-            elif x.get("/Subtype") == "/Form" and depth < 3:
-                total += count(x.get("/Resources"), depth + 1)
-        return total
+            if get(x, "/Subtype") == "/Image":
+                pixels += int(get(x, "/Width", 0)) * int(get(x, "/Height", 0))
+                size += sum(decoded_bytes(m) for m in (get(x, "/SMask"), get(x, "/Mask")) if isinstance(m, StreamObject))
+                filters = get(x, "/Filter")
+                if "/JBIG2Decode" in (filters if isinstance(filters, list) else [filters]):
+                    size += decoded_bytes(x)
+            elif get(x, "/Subtype") == "/Form":
+                children.append((ref, x, draws))
+        for ref in get(res, "/Pattern", {}).values():
+            if get(ref.get_object(), "/PatternType") == 1:
+                children.append((ref, ref.get_object(), 1))
+        for font in get(res, "/Font", {}).values():
+            if get(font.get_object(), "/Subtype") == "/Type3":
+                children += [(ref, ref.get_object(), 1) for ref in get(font.get_object(), "/CharProcs", {}).values()]
+        for ref, stream, times in children:
+            key = ref.idnum if isinstance(ref, IndirectObject) else id(stream)
+            if key not in seen:
+                if depth >= 40:  # deeper nesting is refused, never passed uncounted
+                    raise Unreadable
+                seen[key] = (0, 0)  # a form that draws itself stops here, as in the library
+                seen[key] = walk(stream.get_data(), stream.get("/Resources") or resources, depth + 1, seen)
+            pixels, size = pixels + seen[key][0], size + seen[key][1] * times
+        return pixels, size
 
     try:
         reader = PdfReader(io.BytesIO(data), strict=False)
-        return sum(count(page.get("/Resources"), 0) for page in reader.pages[:MAX_PAGES])
+        if reader.is_encrypted and not reader.decrypt(""):
+            return None
+        pages = reader.pages[:MAX_PAGES]
     except Exception:
         return None
+    out = []
+    for page in pages:
+        try:
+            contents = page.get_contents()
+            out.append(walk(contents.get_data() if contents is not None else b"", page.get("/Resources"), 0, {}))
+        except Exception:  # Unreadable, or a structure this cannot follow: never let it pass uncounted
+            out.append((0, MAX_PAGE_PICTURE_BYTES + 1))
+    return out
+
+
+def check_pdf_pictures(data: bytes) -> list[tuple[int, int]] | None:
+    """Refuse a PDF with a page whose whole-decoded pictures pass MAX_PAGE_PICTURE_BYTES, before the library opens a page.
+    Returns page_pictures for the picture pass."""
+    pages = page_pictures(data) if b"%PDF" in data[:1024] else None
+    if pages and max(size for _, size in pages) > MAX_PAGE_PICTURE_BYTES:
+        raise ExtractError("page_too_large", "A picture in this file is too large to read. Use a smaller scan, or save it at a lower resolution.", 422)
+    return pages
 
 
 class Engine(Protocol):
@@ -184,6 +333,8 @@ def extract(data: bytes, lang: str | None, engine: Engine) -> dict:
     if engine.page_count(data) > MAX_PAGES:
         raise ExtractError("page_limit", f"the file has more than {MAX_PAGES} pages", 422)
     result = engine.extract(data, langs)
+    if sum(len(p["blocks"]) for p in result["pages"]) > MAX_TEXT_ITEMS:  # OCRed words and split runs, not counted before
+        raise ExtractError("too_much_text", "This file holds more text than can be read. Split the document into smaller parts.", 422)
     out = {"pages": result["pages"]}
     try:
         images, skipped = pick_images(result.get("images") or [], result["pages"])
@@ -211,6 +362,7 @@ class LiteParseEngine:
 
     def page_count(self, data: bytes) -> int:
         check_image_pixels(data)  # first: the very first parse of an image decodes all of it
+        check_pdf_pictures(data)  # and opening a PDF page decodes its inline pictures
         return self._parse(data, ocr_enabled=False, target_pages="1").total_pages
 
     def _dpi(self, data: bytes, areas: list[float] | None = None) -> float:
@@ -263,7 +415,8 @@ class LiteParseEngine:
         # It also carries the pictures (extract_images). The main OCR pass must not.
         # Pictures are decoded in memory before pick_images filters them, so they are asked for only when the pictures the PDF
         # draws (counted from their headers) are within MAX_IMAGE_PIXELS; a heavily scanned file simply returns none.
-        pixels = embedded_pixels(data) if is_pdf else None  # None: not a PDF, or one that cannot be counted: no pictures
+        drawn = check_pdf_pictures(data)  # None: not a PDF, or one that cannot be counted: no pictures
+        pixels = sum(p for p, _ in drawn) if drawn is not None else None
         try:
             coded = self._parse(data, ocr_enabled=False, extract_text_metadata=True, extract_images=pixels is not None and pixels <= MAX_IMAGE_PIXELS)
         except Exception:  # a picture is never worth failing the text: read the codes again without pictures
