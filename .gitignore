@@ -10,4 +10,5 @@ __pycache__/
 # Per-client bundles (clients/<id>/): the real core.env and any secrets live only on the VM, never in git
 clients/*/core.env
 clients/*/secrets/
+clients/alpha/
 tsconfig.tsbuildinfo

@@ -750,6 +750,7 @@ Review focus (cases the PRD does not state but a user will hit): a module that i
 | 35 Cloud storage | Open | Local disk only; the S3 adapter is pending |
 | 36 (new) Public-launch abuse protection | Open | See section 16 |
 | 37 (new) Custom domain | Open | Planned later, manual (section 15) |
+| 38 (new) Analytics & SEO tooling (30 Dec 2026) | Decided, not yet wired | Cookie-free analytics: OpenAnalytics (`every-app/open-analytics`, `everyapp.com/docs/apps/analytics`, Cloudflare Workers/D1 via EveryApp; no cookies, no stored IPs/raw UAs, ~3 KB tag, funnels/goals/AI-assistant referrers) and/or Cloudflare Web Analytics. SEO & AI-visibility operator tool: OpenSEO (`every-app/open-seo`, bring-your-own DataForSEO API key; internal only, not loaded by visitors, do not run Docker on the 1 GB VM). Update `frontend/content/privacy.md` and `frontend/lib/csp.ts` in the same change that installs the tag. Note: OpenAnalytics *filters* bots; tracking crawler hits (`Googlebot`, `OAI-SearchBot`, `GPTBot`, `ClaudeBot`, `PerplexityBot`) still uses Cloudflare edge logs or Caddy access logs. |
 
 ## 15. New since v0.5 (not in earlier versions of this PRD)
 
@@ -798,7 +799,7 @@ From `deploy/DEPLOYMENT.md` (section on what the repository does not provide) an
 2. **No backup script, schedule or tested restore;** the key needs a safe copy apart from backups; snapshots taken before encryption hold files in the clear.
 3. **No rate limiting of any kind** (per IP or per user), no limit on attempts against a locked PDF's password, no web application firewall, CDN, fail2ban, CAPTCHA, monitoring, alerting or uptime check. Only the free-demo policy limits use.
 4. **Search engines:** no AI-crawler rules in `robots.txt`, no `noindex` on the sign-in and workspace pages, no verification file or tag, and on a github.io project path crawlers ignore `robots.txt` and the sitemap path.
-5. **No social image, Twitter/X card, favicon, structured data, web app manifest, `hreflang` or analytics.** The site is English only.
+5. **No social image, Twitter/X card, favicon, structured data, web app manifest, `hreflang` or analytics.** The site is English only. *(Update 30 Dec 2026: analytics and SEO tool choice decided — OpenAnalytics / Cloudflare Web Analytics + OpenSEO; not yet installed, `privacy.md` and `lib/csp.ts` to be updated when wired. See Q38 in section 14.)*
 6. **`pages.yml` hard-codes the project base path and does not pass `NEXT_PUBLIC_SITE_ORIGIN`;** a deploy with defaults succeeds but can point at `localhost`. No redirect mechanism for renamed pages; three link lists are hard-coded.
 7. **No terms-of-service page.** The privacy page is the only legal page and has not been reviewed for any jurisdiction.
 8. **Product gaps:** server-side bank, GST and investment document modules and their checks; payments and prices; trial time cap; Word input; other OCR languages; Tally export; S3 storage adapter; Drive party sub-folders; party rename and delete; identity key module; PDF in-document search; document details and images (section 15.4, in progress).
