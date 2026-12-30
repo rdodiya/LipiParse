@@ -71,7 +71,7 @@ Preview, edit, search, then export. Jobs belong to a party (a client workspace, 
 - The installer, systemd units and Caddyfile have never been run on a real server, and Google sign-in has not been tried end to end. No VM benchmark exists; the only numbers are from a laptop (about 0.6 seconds per page, 166 MB peak).
 - No request rate limiting, AI-crawler rules in `robots.txt`, `noindex` on the signed-in pages, social preview image, favicon, structured data, monitoring or alerting, backup script or tested restore. On a github.io project path, crawlers ignore `robots.txt` (a custom domain fixes that later).
 - An HTTPS hostname for the API is still needed.
-- Sample quality: of 12 local sample bank statements, two layouts still read wrong and a few have extra rows. Scans, Hindi and Gujarati have not been tested on real samples.
+- Sample quality: of 121 local example bank statements (financefileconverter.com, kept out of git), by the share of rows with an amount, 73 read cleanly, 28 have extra rows, 15 read wrong (some are letters or card statements) and 5 are refused by the reader. Barclays and Bank of America now have the right columns but keep a few extra rows. Scans, Hindi and Gujarati have not been tested on real samples.
 
 ## Brand Commitments
 
