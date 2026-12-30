@@ -52,10 +52,10 @@ jobs:
       - run: npm test
       - run: npm run build
         env:
-          NEXT_PUBLIC_BASE_PATH: /${{ github.event.repository.name }}
-          # Where the site is served, for canonical links, the sitemap and the absolute og:image URL (lib/site.ts). On a custom
-          # domain: that origin here and an empty NEXT_PUBLIC_BASE_PATH above.
-          NEXT_PUBLIC_SITE_ORIGIN: https://${{ github.repository_owner }}.github.io
+          # Empty for custom domain served at root (no /LipiParse project path).
+          NEXT_PUBLIC_BASE_PATH: ''
+          # Where the site is served, for canonical links, the sitemap and the absolute og:image URL (lib/site.ts).
+          NEXT_PUBLIC_SITE_ORIGIN: https://lipiparse.rajdodiya.site
           # Origin of the core API, for the CSP's connect-src. Must match apiBase in public/config.json (check:out verifies).
           # Unset means http://localhost:8000.
           NEXT_PUBLIC_API_ORIGIN: ${{ vars.NEXT_PUBLIC_API_ORIGIN }}
@@ -94,10 +94,10 @@ jobs:
       # Built with the same base path as the deployed site; the e2e web servers serve out/ and the mock core.
       - run: npm run build
         env:
-          NEXT_PUBLIC_BASE_PATH: /${{ github.event.repository.name }}
+          NEXT_PUBLIC_BASE_PATH: ''
       - run: npm run e2e
         env:
-          NEXT_PUBLIC_BASE_PATH: /${{ github.event.repository.name }}
+          NEXT_PUBLIC_BASE_PATH: ''
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
