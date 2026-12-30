@@ -14,7 +14,7 @@ import './globals.css';
 export const metadata: Metadata = {
   title: { default: 'LipiParse: Excel from PDFs and scans, beside the original', template: '%s | LipiParse' },
   description:
-    'Upload a PDF or scan, see the original beside the extracted data, fix what OCR got wrong, then export to Excel, CSV or Markdown.',
+    'Upload a PDF, scan, photo or Word file, see the original beside the extracted data, fix what OCR got wrong, then export to Excel, CSV or Markdown.',
   icons: {
     icon: [
       { url: `${BASE_PATH}/icon.svg`, type: 'image/svg+xml' },

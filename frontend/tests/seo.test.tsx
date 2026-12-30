@@ -133,6 +133,22 @@ describe('content route', () => {
     expect(text).not.toMatch(/₹|Rs\.?\s?\d|INR|\$\s?\d/);
   });
 
+  it('every page that lists inputs names all of them (PDF, JPG, PNG, TIFF, Word) and claims no Tally export', async () => {
+    for (const slug of [['bank-statements'], ['convert', 'pdf-to-excel'], ['how-to', 'bank-statement-to-excel'], ['invoices']]) {
+      const { container } = render(await ContentPage(params(...slug)));
+      const text = container.textContent ?? '';
+      expect(text, slug.join('/')).toMatch(/PDF/);
+      expect(text, slug.join('/')).toMatch(/JPG/);
+      expect(text, slug.join('/')).toMatch(/PNG/);
+      expect(text, slug.join('/')).toMatch(/TIFF/);
+      expect(text, slug.join('/')).toMatch(/Word file \(\.docx\)/);
+      expect(text, slug.join('/')).not.toMatch(/tally/i);
+      cleanup();
+    }
+    const { container } = render(await ContentPage(params('bank-statements')));
+    expect(container.textContent).toMatch(/Pictures inside a Word file are not read/);
+  });
+
   it('keeps internal links inside the app (they go through next/link, so the base path is added)', async () => {
     render(await ContentPage(params('bank-statements')));
     // next/link adds the trailing slash itself in the real build (trailingSlash: true); compare without it.

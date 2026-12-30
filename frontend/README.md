@@ -1,6 +1,6 @@
 # LipiParse frontend
 
-A static website for LipiParse: upload a PDF or scan, follow its status, and (in later tasks) preview the original beside the extracted data, edit and search it, and export. It is built with Next.js `output: 'export'` into plain files in `out/`, served from GitHub Pages. There is no Node server at runtime. The browser talks only to the core API, over HTTPS, with `Authorization: Bearer <token>` (no cookies).
+A static website for LipiParse: upload a PDF, scan, photo or Word file, follow its status, and (in later tasks) preview the original beside the extracted data, edit and search it, and export. It is built with Next.js `output: 'export'` into plain files in `out/`, served from GitHub Pages. There is no Node server at runtime. The browser talks only to the core API, over HTTPS, with `Authorization: Bearer <token>` (no cookies).
 
 Today the app has: landing page, Google sign-in (and a dev login), a guarded workspace with a sidebar, the upload page (upload box, locked-PDF password prompt, live job status, recent jobs), and the runtime config and API client. The job page (split view, editing, export), history with search and party filter, parties and settings are built, and so are the real landing page and the prerendered content pages (privacy, terms, pricing, bank statements, invoices, audit ledger, how-to and convert pages), with a sitemap and robots.txt. See `docs/superpowers/plans/2026-12-19-lipiparse-frontend.md`.
 
@@ -74,7 +74,9 @@ NEXT_PUBLIC_BASE_PATH=/LipiParse npm run build && npm run check:out
 
 `NEXT_PUBLIC_SITE_ORIGIN` (default `https://rdodiya.github.io`, no trailing slash; `pages.yml` sets it from the repository owner) is the origin used for canonical links, the absolute `og:image` URL, `sitemap.xml` and `robots.txt`. Set it when the site moves to a custom domain, and leave `NEXT_PUBLIC_BASE_PATH` empty there.
 
-The favicon (`public/icon.svg`, `public/icon-32.png`), the apple touch icon (`public/apple-touch-icon.png`) and the social preview (`public/og.png`, 1200x630) are plain files drawn from the logo mark and the tokens in `globals.css`. `app/layout.tsx` links them with the base path in front, and `OG_IMAGE` in `lib/site.ts` gives the preview's absolute URL; a page that sets its own `openGraph` must repeat `images: [OG_IMAGE]`. Sign-in and the workspace set `noindex` in their layouts (on a project path `robots.txt` is ignored).
+The favicon (`public/icon.svg`, `public/icon-32.png`), the apple touch icon (`public/apple-touch-icon.png`) and the social preview (`public/og.png`, 1200x630) are plain files drawn from the logo mark and the tokens in `globals.css`. `app/layout.tsx` links them with the base path in front, and `OG_IMAGE` in `lib/site.ts` gives the preview's absolute URL; a page that sets its own `openGraph` must repeat `images: [OG_IMAGE]`. Sign-in and the workspace set `noindex` in their layouts. On a project path such as `/LipiParse/` (GitHub Pages) crawlers ignore `robots.txt`, because they only read it at the host root, so `noindex` is what keeps those pages out; `robots.txt` and the sitemap take effect on a custom domain with an empty base path.
+
+The home page carries two JSON-LD blocks (`lib/jsonld.ts`, `components/JsonLd.tsx`): a `SoftwareApplication` (category `FinanceApplication`, operating system `Web`) and an `Organization` (name, URL, logo). There is no `Offer` (prices are not set), no rating or review and no address or phone, and no `FAQPage` because no page shows questions and answers. They are inert data under the CSP, and `npm run check:out` fails if the home page's JSON-LD does not parse, lacks either type, or carries `offers`, `aggregateRating` or `review`.
 
 ## Landing and content pages
 

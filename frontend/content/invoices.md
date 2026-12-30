@@ -1,12 +1,12 @@
 ---
 title: Invoices to Excel
-description: Vendor, invoice number, date, line items and tax from an invoice PDF or photo, into Excel. Planned after the first release.
+description: Vendor, invoice number, date, line items and tax from an invoice PDF, photo or Word file, into Excel. Planned after the first release.
 status: Planned
 ---
 
 ## Planned fields
 
-- **Input.** Digital PDF, scanned PDF or photo.
+- **Input.** Digital PDF, scanned PDF, photo (JPG, PNG or TIFF) or Word file (.docx), the same files the first release accepts.
 - **Fields.** Vendor, invoice number, date, line items, tax.
 - **Output.** Excel (.xlsx) or CSV.
 

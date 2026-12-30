@@ -3,10 +3,12 @@ import Link from 'next/link';
 import ContactForm from '@/components/ContactForm';
 import FileJourney from '@/components/FileJourney';
 import Icon from '@/components/Icon';
+import JsonLd from '@/components/JsonLd';
 import LandingDemo from '@/components/LandingDemo';
 import { HowItRuns, PageToRows } from '@/components/LandingFlow';
 import Mark from '@/components/Mark';
 import Reveal from '@/components/Reveal';
+import { organizationLd, softwareApplicationLd } from '@/lib/jsonld';
 import { OG_IMAGE, absUrl } from '@/lib/site';
 
 const description =
@@ -33,6 +35,8 @@ const PRINCIPLES = [
 export default function Landing() {
   return (
     <div className="landing">
+      <JsonLd data={softwareApplicationLd(description)} />
+      <JsonLd data={organizationLd()} />
       <div className="wrap">
         <section className="hero" aria-labelledby="hero-h">
           <div className="hero-copy">
@@ -67,7 +71,7 @@ export default function Landing() {
         <section className="band" aria-labelledby="types">
           <div className="band-head">
             <h2 id="types">Document types</h2>
-            <p>Digital PDFs, scanned PDFs, phone photos (JPG, PNG, TIFF) and Word files (.docx).</p>
+            <p>Digital PDFs, scanned PDFs, phone photos (JPG, PNG, TIFF) and Word files (.docx). A Word file&rsquo;s text and tables are read directly; pictures inside it are not read.</p>
           </div>
           <ul className="type-list">
             {TYPES.map((t) => (

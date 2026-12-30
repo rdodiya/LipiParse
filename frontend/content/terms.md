@@ -9,7 +9,7 @@ These terms apply when you use LipiParse. By signing in or using the service, yo
 
 ## What LipiParse does
 
-LipiParse reads PDFs and scans, shows the rows it read beside the original, lets you fix any cell, and exports the result to Excel, CSV or Markdown. It is a tool to help with your work. It is not accounting, tax or legal advice.
+LipiParse reads PDFs, scans, photos and Word files, shows the rows it read beside the original, lets you fix any cell, and exports the result to Excel, CSV or Markdown. It is a tool to help with your work. It is not accounting, tax or legal advice.
 
 Features marked Planned, such as saving to your own Google Drive, are not available. We do not promise when, or whether, they will be.
 

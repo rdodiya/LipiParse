@@ -13,7 +13,9 @@ const HEAD_LINKS =
 const page = (title, csp = CSP, extra = '') =>
   `<!DOCTYPE html><html><head><meta http-equiv="Content-Security-Policy" content="${csp.replaceAll("'", '&#x27;')}"/>` +
   `<title>${title}</title><meta name="description" content="d"/><link rel="canonical" href="https://x.test/"/>${extra}</head><body>${title}</body></html>`;
-const NOINDEX = '<meta name="robots" content="noindex, nofollow"/>';
+const ld = (type) => `<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@type': type })}</script>`;
+const LD = ld('SoftwareApplication') + ld('Organization');
+const NOINDEX ='<meta name="robots" content="noindex, nofollow"/>';
 
 const PRIVACY_OK = 'Privacy: kept for 30 days. Your file, and everything read from it, is stored encrypted.';
 
@@ -24,7 +26,7 @@ const put = (rel, body) => {
 };
 const site = () => {
   dir = mkdtempSync(join(tmpdir(), 'check-out-'));
-  put('index.html', page('Home', CSP, HEAD_LINKS));
+  put('index.html', page('Home', CSP, HEAD_LINKS + LD));
   put('404.html', page('Not found'));
   put('config.json', '{"apiBase":"http://localhost:8000"}');
   put('workspace/job/index.html', page('Job'));
@@ -70,6 +72,16 @@ describe('checkOut', () => {
     site();
     rmSync(join(dir, 'icon-32.png'));
     expect(checkOut(dir).join('\n')).toMatch(/missing out\/icon-32\.png[\s\S]*icon-32\.png.*not in out/);
+  });
+
+  it('fails when the home page JSON-LD is missing, is not valid JSON, or claims an offer or ratings', () => {
+    site();
+    put('index.html', page('Home', CSP, HEAD_LINKS));
+    expect(checkOut(dir).join('\n')).toMatch(/missing SoftwareApplication[\s\S]*missing Organization/);
+    put('index.html', page('Home', CSP, `${HEAD_LINKS}${LD}<script type="application/ld+json">{"@type": </script>`));
+    expect(checkOut(dir).join('\n')).toMatch(/not valid JSON/);
+    put('index.html', page('Home', CSP, `${HEAD_LINKS}${LD}<script type="application/ld+json">{"@type":"Product","aggregateRating":{}}</script>`));
+    expect(checkOut(dir).join('\n')).toMatch(/must not carry offers, ratings or reviews/);
   });
 
   it('fails when sign-in or the workspace can be indexed, or the sitemap lists them or leaves out terms', () => {

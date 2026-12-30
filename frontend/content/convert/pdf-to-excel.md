@@ -1,6 +1,6 @@
 ---
 title: Convert PDF to Excel
-description: Turn a PDF or a scan into an Excel file you have compared with the original. Edit any cell, then export to Excel, CSV or Markdown.
+description: Turn a PDF, a scan, a phone photo or a Word file into an Excel file you have compared with the original. Edit any cell, then export to Excel, CSV or Markdown.
 cta: Upload a file
 ctaHref: /workspace/
 ---
@@ -11,7 +11,8 @@ Most converters hand you a spreadsheet and ask you to trust it. LipiParse shows 
 
 ## What it takes
 
-- **Input.** Digital PDF, scanned PDF, JPG or PNG. Locked PDFs ask for the password once and never store it.
+- **Input.** Digital PDF, scanned PDF, phone photo (JPG, PNG or TIFF) or Word file (.docx). Locked PDFs ask for the password once and never store it.
+- **Word files.** Text and tables are read directly. Pictures inside a Word file are not read. Old .doc, macro-enabled .docm and password-protected Word files are not accepted.
 - **Preview.** The original on one side, the extracted table on the other. Select a row to find its line in the original.
 - **Edit.** Fix any cell. The original reading is never overwritten: your changes are saved as a new revision, and you can restore the original.
 - **Output.** Excel (.xlsx), CSV or Markdown, from the latest revision.
