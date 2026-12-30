@@ -81,9 +81,13 @@ echo "== checksum"
 (cd "$(dirname "$archive")" && printf '%s  %s\n' "$(cut -d' ' -f1 "$(basename "$archive").sha256")" "$(basename "$archive")" | sha256sum -c -) || die "checksum mismatch: the archive is damaged or was changed; nothing was restored"
 
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
-[ -n "$stage" ] || stage=$VAR/restore-$client-$stamp
-[ ! -e "$stage" ] || die "staging folder $stage already exists"
-mkdir -p "$stage"
+if [ -z "$stage" ]; then
+  mkdir -p "$VAR"
+  stage=$(mktemp -d "$VAR/restore-$client-$stamp-XXXXXX")
+else
+  [ ! -e "$stage" ] || die "staging folder $stage already exists"
+  mkdir -p "$stage"
+fi
 chmod 700 "$stage"
 keep_stage=0
 cleanup() { [ "$keep_stage" -eq 1 ] || rm -rf "$stage"; }
@@ -110,11 +114,19 @@ fi
 
 echo "== put in place ($data)"
 mkdir -p "$data"
+pre_stamp=$stamp
+if [ -n "$(find "$data" "$VAR/modules" -maxdepth 1 -name "*.pre-restore-$pre_stamp" 2>/dev/null)" ]; then
+  n=2
+  while [ -n "$(find "$data" "$VAR/modules" -maxdepth 1 -name "*.pre-restore-$stamp-$n" 2>/dev/null)" ]; do
+    n=$((n + 1))
+  done
+  pre_stamp=$stamp-$n
+fi
 for f in core.db core.db-wal core.db-shm; do  # a stale WAL beside a restored database would be replayed into it
-  if [ -e "$data/$f" ]; then mv "$data/$f" "$data/$f.pre-restore-$stamp"; fi
+  if [ -e "$data/$f" ]; then mv "$data/$f" "$data/$f.pre-restore-$pre_stamp"; fi
 done
 cp "$stage/core.db" "$data/core.db"
-if [ -d "$data/files" ]; then mv "$data/files" "$data/files.pre-restore-$stamp"; fi
+if [ -d "$data/files" ]; then mv "$data/files" "$data/files.pre-restore-$pre_stamp"; fi
 if [ -d "$stage/files" ]; then mv "$stage/files" "$data/files"; else mkdir "$data/files"; fi
 if [ "$is_root" -eq 1 ]; then
   chown "$user:$user" "$data" "$data/core.db"
@@ -127,7 +139,7 @@ if [ -d "$stage/modules" ]; then
     for db in "$stage"/modules/*.db; do
       n=$(basename "$db")
       for f in "$n" "$n-wal" "$n-shm"; do
-        if [ -e "$VAR/modules/$f" ]; then mv "$VAR/modules/$f" "$VAR/modules/$f.pre-restore-$stamp"; fi
+        if [ -e "$VAR/modules/$f" ]; then mv "$VAR/modules/$f" "$VAR/modules/$f.pre-restore-$pre_stamp"; fi
       done
       cp "$db" "$VAR/modules/$n"
       if [ "$is_root" -eq 1 ]; then chown lipiparse:lipiparse "$VAR/modules/$n"; fi
@@ -141,7 +153,7 @@ fi
 keep_stage=1
 echo "== done"
 echo "Restored core.db and files into $data. Config was NOT touched: compare $stage/config with $cfg."
-echo "Replaced files were kept as *.pre-restore-$stamp beside the originals; delete them once the restore is checked."
+echo "Replaced files were kept as *.pre-restore-$pre_stamp beside the originals; delete them once the restore is checked."
 echo "Delete the staging folder when finished: rm -rf $stage"
 echo "Then start the client:  sudo systemctl start lipiparse-core@$client lipiparse-worker@$client lipiparse-retention@$client.timer"
 echo "Check: curl -s http://127.0.0.1:<CORE_PORT>/status, then open History and an old job's file."
