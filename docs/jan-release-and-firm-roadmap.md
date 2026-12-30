@@ -58,7 +58,7 @@ Deployment instructions: [`deploy/DEPLOYMENT.md`](../deploy/DEPLOYMENT.md) and [
 - [ ] Run the VM OCR benchmark (`deploy/RUNBOOK.md` step 9) with real samples inside `MemoryMax=320M`, record pages/hour and peak RSS in `backend/modules/ocr_liteparse/context.md`, and tune `MemoryMax` values accordingly.
 
 ### B. Alpha Policy & Limits (`policy_demo`)
-- [ ] Update `backend/modules/policy_demo/service.py` for the January alpha launch (currently kept at defaults: `LIFETIME_SCANS=2`, `SCANS_PER_IP_PER_DAY=3`, `MAX_PAGES=3`, `DEMO_EXPORT_MAX_ROWS=20`).
+- [x] Update `backend/modules/policy_demo/service.py` for the January alpha launch (done: `LIFETIME_SCANS=10`, `SCANS_PER_IP_PER_DAY=10`, `MAX_PAGES=5`, `DEMO_EXPORT_MAX_ROWS=100`; was 2/3/3/20; `limits.maxPages` in core config.py also 5).
   - Suggested Jan alpha values: `LIFETIME_SCANS=10`, `SCANS_PER_IP_PER_DAY=10`, `MAX_PAGES=5`, `DEMO_EXPORT_MAX_ROWS=100` (or full export).
   - Match `limits.maxPages` and `trial` (`scans`, `pages`) in `clients/alpha/public-config.json`.
   - Revert/adjust limits after January and redeploy (note: `scans` history lives in `/var/lib/lipiparse/modules/policy_demo.db`).

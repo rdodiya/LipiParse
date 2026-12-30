@@ -470,7 +470,7 @@ the OCR input does not need byte fidelity, only readable pages. The decrypted co
 `page_limit` (422, retryable `false`) can come from three places, all with the same code:
 
 - **At upload**, for a readable PDF (also a locked one, once opened): the page count is sent to the policy's `authorize`, which
-  answers `page_limit` for a file over its ceiling (the demo: 3 pages). Nothing is stored and no scan is counted (the
+  answers `page_limit` for a file over its ceiling (the demo: 5 pages). Nothing is stored and no scan is counted (the
   demo policy checks the page count before it counts a scan). The message names both numbers.
 - **In the worker**, when the OCR returns more pages than the `limits.max_pages` stored on the job at upload.
 - **In the OCR module** itself (`modules/ocr_liteparse`: more than 50 pages), passed on with its own code and message.

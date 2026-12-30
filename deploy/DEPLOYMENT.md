@@ -70,7 +70,7 @@ Open sign-in means any Google account can create a workspace and upload document
 
 | Decision | Why it matters | Where it lands |
 |---|---|---|
-| **Free-trial limits and prices** | A free-limit policy module (`policy_demo`: 3 scans per IP address per UTC day, 3 pages per scan) is the only thing that limits use. Leave `policy` out of `modules.yaml` and everything is unlimited. `policy_plans` (paid packs) needs two extra files you create. | `modules.yaml`, `public-config.json`, `backend/modules/policy_plans/README.md` |
+| **Free-trial limits and prices** | A free-limit policy module (`policy_demo`: 10 scans per IP address per UTC day, 5 pages per scan) is the only thing that limits use. Leave `policy` out of `modules.yaml` and everything is unlimited. `policy_plans` (paid packs) needs two extra files you create. | `modules.yaml`, `public-config.json`, `backend/modules/policy_plans/README.md` |
 | **Google Drive save** | Off by default. Turning it on needs Google's app verification for the `drive.file` scope. Leave it off for launch unless you have done that. | `core.env` (RUNBOOK, "Google Drive") |
 | **Crawlers, AI crawlers, analytics** | See 3 and 4. All are decisions, and several need small code changes. | `app/robots.ts`, `lib/csp.ts` |
 
@@ -460,7 +460,7 @@ the page, so on the custom domain consider removing the two `Disallow` lines in 
 | Google ID token on every request except `/public-config` and `/status`; allowlist (`ALLOWED_EMAIL_DOMAINS`, `ALLOWED_EMAILS`) | core | In open mode (`*`) any Google account can sign in |
 | One allowed browser origin (CORS) | core | Browsers only. A script without an `Origin` header is not stopped by it |
 | Upload ceiling: Caddy `request_body max_size` and the core's `maxFileMb` (413); small JSON ceiling `MAX_REQUEST_BODY_KB` on every other route, counted before parsing and sign-in | Caddy, core | Size only, not request count |
-| Page ceiling (`maxPages`), per-user and per-IP scan limits | `policy_demo` module (3 scans per IP per UTC day, 3 pages per scan) | Only when `policy` is in `modules.yaml`; counts scans, not requests; `policy_plans` is the paid variant |
+| Page ceiling (`maxPages`), per-user and per-IP scan limits | `policy_demo` module (10 scans per IP per UTC day, 5 pages per scan) | Only when `policy` is in `modules.yaml`; counts scans, not requests; `policy_plans` is the paid variant |
 | Per-user data scoping in open mode | `DEMO_CLIENT_IDS` | Isolation, not rate control |
 | Real client IP not forgeable through `X-Forwarded-For` | Caddy plus `TRUSTED_PROXIES=127.0.0.1` | Correct only while Caddy is the sole proxy |
 | Core on loopback only, API docs off (`docs_url=None`), systemd sandbox and memory caps, access log without query strings or credentials | VM units, Caddy | Memory caps contain damage; they do not refuse traffic |
@@ -532,8 +532,8 @@ what needs a deployment step or a decision, below. Placeholders as in the rest o
    the consent screen's home-page and privacy links, and whether a `github.io` project path is accepted there, are not in this
    repository: check them in the console. A custom domain removes that doubt.
 5. Open sign-in abuse limits: the example bundle has **no `policy` module**, so open mode would be unlimited. Add the `policy:` line
-   to `modules.yaml` (`../second-example`). `policy_demo` allows 2 lifetime scans per user, 3 scans per IP address per UTC day
-   and 3 pages per scan (the table in section 0 omits the per-user limit). Neither it nor anything else limits request rate (4.3):
+   to `modules.yaml` (`../second-example`). `policy_demo` allows 10 lifetime scans per user, 10 scans per IP address per UTC day
+   and 5 pages per scan (the table in section 0 omits the per-user limit). Neither it nor anything else limits request rate (4.3):
    put a CDN or rate limiter in front of `<api-host>` before announcing widely, and install fail2ban on the VM.
 6. Monitoring: an outside uptime check on `https://<api-host>/status` (needs no sign-in) with an e-mail alert; one on the site.
 7. Backups and a test restore (1.9).

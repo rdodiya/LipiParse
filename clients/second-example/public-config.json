@@ -2,7 +2,7 @@
   "brand": { "name": "Example Demo" },
   "googleClientId": "REPLACE_ME_DEMO.apps.googleusercontent.com",
   "documentTypes": ["table"],
-  "limits": { "maxPages": 3, "maxFileMb": 10 },
-  "trial": { "scans": 2, "pages": 3 },
+  "limits": { "maxPages": 5, "maxFileMb": 10 },
+  "trial": { "scans": 10, "pages": 5 },
   "screens": ["upload", "history", "settings"]
 }

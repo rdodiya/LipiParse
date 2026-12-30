@@ -59,9 +59,9 @@ personal Gmail account registered with a firm address is refused; list such peop
 **A public demo (`ALLOWED_EMAIL_DOMAINS=*`) must list its tenant in `DEMO_CLIENT_IDS`** (for example
 `DEFAULT_CLIENT_ID=demo` and `DEMO_CLIENT_IDS=demo`, as in `clients/second-example`). Only then does each stranger see
 just their own files; without it every signed-in user shares one workspace. The installer refuses the bundle otherwise.
-Set `trial` in its `public-config.json` (`{"scans": 2, "pages": 3}` for `policy_demo`) so the sign-in page states the
+Set `trial` in its `public-config.json` (`{"scans": 10, "pages": 5}` for `policy_demo`) so the sign-in page states the
 real limits; without it the frontend makes no trial claim. The demo export carries a watermark and only the first
-`DEMO_EXPORT_MAX_ROWS` rows (default 20, a placeholder until the PRD sets the number; set it in the `policy_demo`
+`DEMO_EXPORT_MAX_ROWS` rows (default 100, the January 2027 alpha value; set it in the `policy_demo`
 module's environment).
 
 ### File encryption key (required: `FILE_KEY`)
