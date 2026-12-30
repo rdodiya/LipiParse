@@ -5,6 +5,7 @@ import io
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -185,6 +186,45 @@ def test_ordinary_scans_are_inside_the_picture_budget():
     assert service.check_pdf_pictures(pdf(b"/Im0 Do", b"<< /XObject << /Im0 5 0 R >> >>", picture(w, h, b" /SMask 6 0 R"), picture(w, h)))
     plain = service.page_pictures(pdf(b"/Im0 Do", b"<< /XObject << /Im0 5 0 R >> >>", picture(30_000, 30_000)))
     assert plain == [(900_000_000, 0)], "a picture without a mask is decoded line by line and costs nothing whole"
+
+
+def form(content: bytes = b"", resources: bytes = b"") -> bytes:
+    res = b" /Resources " + resources if resources else b""
+    return b"<< /Type /XObject /Subtype /Form /BBox [0 0 595 842]%s /Length %d >>\nstream\n" % (res, len(content)) + content + b"\nendstream"
+
+
+def test_deep_form_nesting_of_a_small_page_is_not_too_large():
+    """Depth alone is not size: a chain of 60 forms (each draws the next, sharing the page's resources) is counted, not
+    refused. Only what lies within the first 40 levels is counted."""
+    n = 60
+    names = b" ".join(b"/Fm%d %d 0 R" % (i, 5 + i) for i in range(n))
+    objs = [form(b"/Fm%d Do" % (i + 1) if i < n - 1 else inline(4000, 4000)) for i in range(n)]
+    page = pdf(b"/Fm0 Do", b"<< /XObject << " + names + b" >> >>", *objs)
+    assert service.check_pdf_pictures(page) == [(0, 0)]  # the picture at level 60 is past the cap: not followed, not counted
+    objs[10] = form(b"/Fm11 Do " + inline(100, 100))
+    assert service.check_pdf_pictures(pdf(b"/Fm0 Do", b"<< /XObject << " + names + b" >> >>", *objs)) == [(10_000, 30_000)]
+
+
+def test_type3_glyphs_sharing_the_page_resources_are_counted_once_each():
+    """Every glyph of a Type 3 font reads the page's resources, the font among them: 40 glyphs are 40 pictures, not 2**40."""
+    n = 40
+    procs = b" ".join(b"/g%d %d 0 R" % (i, 6 + i) for i in range(n))
+    font = b"<< /Type /Font /Subtype /Type3 /FontBBox [0 0 1 1] /FontMatrix [1 0 0 1 0 0] /CharProcs << " + procs + b" >> >>"
+    page = pdf(b"BT /F1 9 Tf (a) Tj ET", b"<< /Font << /F1 5 0 R >> >>", font, *[form(inline(10, 10)) for _ in range(n)])
+    assert service.check_pdf_pictures(page) == [(100 * n, 300 * n)]
+
+
+def test_hostile_form_graphs_are_refused_fast_not_walked_forever():
+    """A form that draws itself stops at once; 40 forms that each draw the next twice (2**40 drawings if followed) are walked
+    once each and their inline picture, counted per drawing, passes the budget."""
+    me = pdf(b"/Fm0 Do", b"<< /XObject << /Fm0 5 0 R >> >>", form(b"/Fm0 Do", b"<< /XObject << /Fm0 5 0 R >> >>"))
+    assert service.check_pdf_pictures(me) == [(0, 0)]
+    n = 40
+    objs = [form(b"/A Do /B Do", b"<< /XObject << /A %d 0 R /B %d 0 R >> >>" % (6 + i, 6 + i)) for i in range(n - 1)]
+    bomb = pdf(b"/A Do", b"<< /XObject << /A 5 0 R >> >>", *objs, form(inline(1000, 1000)))
+    start = time.monotonic()
+    refused(post(bomb), "page_too_large")
+    assert time.monotonic() - start < 5
 
 
 def test_more_blocks_than_the_text_limit_are_refused(monkeypatch):
