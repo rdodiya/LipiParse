@@ -12,14 +12,18 @@ from .pdf_unlock import PdfError, looks_like_pdf, open_pdf
 from .policy_client import Decision
 from .storage import StorageError
 from .store import Job, Store
+from .word import word_kind
 
 log = logging.getLogger("core.jobs")
 
-MIME = {"pdf": "application/pdf", "png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg"}
+MIME = {"pdf": "application/pdf", "png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg",
+        "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}
 # What the OCR module reads (modules/ocr_liteparse/service.py ACCEPTED; the core may not import it): PNG, JPEG, TIFF by
-# their first bytes, PDF by `%PDF` in the first 1024 bytes (looks_like_pdf). Word (.docx) is not supported yet.
+# their first bytes, PDF by `%PDF` in the first 1024 bytes (looks_like_pdf), Word .docx by its zip content (word_kind).
 IMAGE_MAGIC = (b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"II*\x00", b"MM\x00*")
-SUPPORTED = "PDF, PNG, JPG/JPEG and TIFF"
+SUPPORTED = "PDF, PNG, JPG/JPEG, TIFF or Word (.docx)"
+WORD_REFUSED = {"macro": "Macro-enabled Word files (.docm) are not supported. Save the document as .docx and upload that.",
+                "legacy": "Old Word (.doc) and password-protected Word files are not supported. Save the document as .docx without a password and upload that."}
 
 
 class ApiError(Exception):
@@ -105,7 +109,10 @@ def create_job(request: Request, file: UploadFile = File(...), party_id: str | N
         raise ApiError(422, "invalid", "No file in the upload.")
     # Everything that can refuse the upload for the user's own mistake (type, party, locked PDF) runs before `authorize`:
     # the demo policy counts a scan when it allows one, so a wrong file, password or party must not use one up.
-    if not (data.startswith(IMAGE_MAGIC) or looks_like_pdf(data)):
+    word = word_kind(data)  # a Word file has no pages to count here: the ocr module estimates them and the worker enforces the limit
+    if word in WORD_REFUSED:
+        raise ApiError(415, "unsupported_type", WORD_REFUSED[word])
+    if not (word or data.startswith(IMAGE_MAGIC) or looks_like_pdf(data)):
         raise ApiError(415, "unsupported_type", f"This file type is not supported. Upload a {SUPPORTED} file.")
     if party_id and not store.has_party(who.client_id, party_id, who.owner):
         raise ApiError(404, "not_found", "No such party.")

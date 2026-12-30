@@ -94,8 +94,8 @@ const STEPS: Step[] = [
   {
     title: 'Upload',
     icon: 'upload',
-    text: 'Drop in a PDF, a scan or a phone photo. A locked PDF asks for its password once, and the password is never stored.',
-    proof: 'PDF, JPG, PNG and TIFF',
+    text: 'Drop in a PDF, a scan, a phone photo or a Word file. A locked PDF asks for its password once, and the password is never stored.',
+    proof: 'PDF, JPG, PNG, TIFF and Word (.docx)',
     fig: <Shot name="upload" w={796} h={420} className="shot-sm" alt="The upload box: drop a PDF or image file here, or choose a file." />,
   },
   {

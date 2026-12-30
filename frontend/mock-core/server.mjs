@@ -138,7 +138,7 @@ function compareLedgers(l1, l2) {
   return { ...out, period_mismatch: months(l1) !== months(l2) };
 }
 
-const MIME = { pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', csv: 'text/csv', md: 'text/markdown', txt: 'text/plain' };
+const MIME = { pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', csv: 'text/csv', md: 'text/markdown', txt: 'text/plain' };
 const ext = (name) => name.split('.').pop().toLowerCase();
 
 /** `screens` and `plans` are what public-config reports; pass `plans: null` for a service with no plan data. */

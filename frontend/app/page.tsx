@@ -67,7 +67,7 @@ export default function Landing() {
         <section className="band" aria-labelledby="types">
           <div className="band-head">
             <h2 id="types">Document types</h2>
-            <p>Digital PDFs, scanned PDFs and phone photos (JPG, PNG, TIFF).</p>
+            <p>Digital PDFs, scanned PDFs, phone photos (JPG, PNG, TIFF) and Word files (.docx).</p>
           </div>
           <ul className="type-list">
             {TYPES.map((t) => (

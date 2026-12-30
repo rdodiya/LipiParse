@@ -46,7 +46,7 @@ Preview, edit, search, then export. Jobs belong to a party (a client workspace, 
 ## Capabilities and Constraints
 
 **Built and working in the code**
-- Upload PDF, PNG, JPG or TIFF (10 MB by default, the OCR module accepts up to 20 MB and 50 pages), with an optional party and template. Word (.docx) is not supported.
+- Upload PDF, PNG, JPG or TIFF (10 MB by default, the OCR module accepts up to 20 MB and 50 pages), with an optional party and template. Word (.docx) is also accepted: its text and tables are read directly (no OCR; text inside its pictures is not read), its page count is an estimate, and the original is download-only. Old `.doc`, macro-enabled `.docm` and password-protected Word files are refused.
 - Reading: the PDF's own text layer, and Tesseract OCR for scans and photos, English, Hindi and Gujarati. The OCRia-nano engine is supported but not pulled, pending the model licence decision.
 - Table extraction by geometry only (so the three scripts behave the same), text kept verbatim, no number parsing.
 - Result grid (a plain editable table), revisions ("edited by you", revision 1 never overwritten, restore original, stale-edit protection), search inside the job and across history (SQLite full-text, Gujarati and Hindi words stay whole), export to xlsx, csv and md from the latest revision (text-exact cells, formula-injection guard, trial row cap and watermark).
@@ -63,9 +63,9 @@ Preview, edit, search, then export. Jobs belong to a party (a client workspace, 
 - Invoice and investment-statement document types with their own checks, and any balance, GSTIN or totals check on the server.
 - Saving results to the user's own Google Drive (built but never run end to end; shown as Planned and unusable until it has been tested with real Google calls; background save after export, up to 3 attempts).
 - Online payment (Razorpay) and real prices; a free-trial time cap.
-- An access-key identity module for private clients, Tally export, partner API, S3-compatible storage adapter (the storage adapter interface exists; only local disk is built), Drive party sub-folders, Word input, other OCR languages (a code change plus data files).
+- An access-key identity module for private clients, Tally export, partner API, S3-compatible storage adapter (the storage adapter interface exists; only local disk is built), Drive party sub-folders, other OCR languages (a code change plus data files).
 
-**Out of scope:** Tally posting, Recon AI, ecommerce converters. Document types PDF, JPG/PNG/TIFF, csv and md/txt preview; anything else is download-only. PDFs and images are view-only; the user edits the extracted data, not the original.
+**Out of scope:** Tally posting, Recon AI, ecommerce converters. Document types PDF, JPG/PNG/TIFF, Word .docx (read, download-only), csv and md/txt preview; anything else is download-only. PDFs and images are view-only; the user edits the extracted data, not the original.
 
 **Not yet true of the deployment (see `deploy/DEPLOYMENT.md`, section on gaps)**
 - The installer, systemd units and Caddyfile have never been run on a real server, and Google sign-in has not been tried end to end. No VM benchmark exists; the only numbers are from a laptop (about 0.6 seconds per page, 166 MB peak).

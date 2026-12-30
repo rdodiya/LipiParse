@@ -57,7 +57,8 @@ LANGUAGES = {"en": "eng", "hi": "hin", "gu": "guj"}  # contract hint -> Tesserac
 
 # Magic bytes. Accepted: PDF and the image types LiteParse OCRs without LibreOffice.
 ACCEPTED = (b"%PDF", b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"II*\x00", b"MM\x00*")
-KNOWN_UNSUPPORTED = (b"PK\x03\x04", b"GIF8", b"BM", b"RIFF", b"\xd0\xcf\x11\xe0", b"{\\rtf")  # zip/office, gif, bmp, webp, old office, rtf
+ZIP = b"PK\x03\x04"  # a Word .docx (word.py reads it natively and decides whether it is one)
+KNOWN_UNSUPPORTED = (b"GIF8", b"BM", b"RIFF", b"\xd0\xcf\x11\xe0", b"{\\rtf")  # gif, bmp, webp, old office (.doc, or a locked Word file), rtf
 
 
 class ExtractError(Exception):
@@ -296,11 +297,13 @@ def check_file(data: bytes) -> None:
         raise ExtractError("empty_file", "no file bytes received", 400)
     if len(data) > MAX_BYTES:
         raise ExtractError("file_too_large", f"the file is over {MAX_BYTES // (1024 * 1024)} MB", 413)
-    if data.startswith(ACCEPTED) or b"%PDF" in data[:1024]:
+    if data.startswith(ACCEPTED + (ZIP,)) or b"%PDF" in data[:1024]:
         return
+    if data.startswith(b"\xd0\xcf\x11\xe0"):
+        raise ExtractError("unsupported_type", "old Word (.doc) and password-protected Word files are not supported; save the document as .docx without a password", 415)
     if data.startswith(KNOWN_UNSUPPORTED):
-        raise ExtractError("unsupported_type", "only PDF, PNG, JPEG and TIFF files are supported", 415)
-    raise ExtractError("corrupt_file", "the file is not a readable PDF or image", 400)
+        raise ExtractError("unsupported_type", "only PDF, PNG, JPEG, TIFF and Word (.docx) files are supported", 415)
+    raise ExtractError("corrupt_file", "the file is not a readable PDF, image or Word document", 400)
 
 
 def pick_images(raw: list[dict], pages: list[dict]) -> tuple[list[dict], int]:
@@ -330,9 +333,14 @@ def pick_images(raw: list[dict], pages: list[dict]) -> tuple[list[dict], int]:
 def extract(data: bytes, lang: str | None, engine: Engine) -> dict:
     langs = parse_langs(lang)
     check_file(data)
-    if engine.page_count(data) > MAX_PAGES:
-        raise ExtractError("page_limit", f"the file has more than {MAX_PAGES} pages", 422)
-    result = engine.extract(data, langs)
+    if data.startswith(ZIP) and b"%PDF" not in data[:1024]:  # Word: its text is real, so there is no OCR and no engine
+        from .word import read_docx
+
+        result = read_docx(data, MAX_PAGES, MAX_TEXT_ITEMS, MAX_TEXT_CHARS)
+    else:
+        if engine.page_count(data) > MAX_PAGES:
+            raise ExtractError("page_limit", f"the file has more than {MAX_PAGES} pages", 422)
+        result = engine.extract(data, langs)
     if sum(len(p["blocks"]) for p in result["pages"]) > MAX_TEXT_ITEMS:  # OCRed words and split runs, not counted before
         raise ExtractError("too_much_text", "This file holds more text than can be read. Split the document into smaller parts.", 422)
     out = {"pages": result["pages"]}

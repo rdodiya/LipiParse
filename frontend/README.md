@@ -124,7 +124,7 @@ Rendering is native, chosen after checking the Open File Viewer packages on npm 
 | md, txt | plain text in a `<pre>` (never parsed as HTML), first 200,000 characters | browser |
 | xlsx and anything else | "No preview, download only" and a Download button | none: no MIT spreadsheet parser was vetted; the extracted rows are in the result grid (Task 6) |
 
-Word (.docx) is neither uploaded nor previewed: the OCR module cannot read it, so the upload box refuses it (and the core answers `415 unsupported_type`). The earlier `docx-preview` renderer was removed with it: it set links from the document as `href` with no scheme check, and the CSP's `'unsafe-inline'` would have let a `javascript:` link run.
+Word (.docx) is uploaded (the OCR module reads its text and tables natively) but never previewed: it is a download-only card, like any other type without a viewer. Only Word 2007+ is accepted (the file chooser lists `.docx` and its MIME type); old `.doc` and macro-enabled `.docm` are refused in the browser and by the core (`415 unsupported_type`). The earlier `docx-preview` renderer stays removed: it set links from the document as `href` with no scheme check, and the CSP's `'unsafe-inline'` would have let a `javascript:` link run.
 
 The CSP allows exactly this: `frame-src blob:` and `img-src blob: data:` (checked in a real browser: the PDF viewer renders under `object-src 'none'`).
 

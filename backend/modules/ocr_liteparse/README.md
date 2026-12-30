@@ -14,6 +14,26 @@ repeats an earlier one (a logo on every page comes back once), or LiteParse skip
 pictures never fails the text: the pass is retried without them, and the text output is exactly what it was without pictures.
 Pictures are asked for only when the pictures the PDF draws add up to at most `OCR_MAX_IMAGE_PIXELS` (counted from their dictionaries); a PDF of many large scans returns none, and its text is read as usual.
 
+## Word (.docx)
+
+A Word 2007+ file is read natively in `word.py`: no OCR and no engine (its text is real). Body paragraphs and table cells become
+text blocks on estimated A4 pages (a table cell is one block at its column, a paragraph one block per line and per tab-separated
+piece), so `doc_table` finds the transaction table exactly as in a PDF; paragraphs before and after it become document details.
+Text is verbatim (Gujarati and Hindi stay intact). Pictures embedded in paragraphs come back as `images`, under the same
+filter and caps as a PDF's (over half a page, repeats, 20 pictures, 5 MB); **text inside a picture is not read** (no OCR for Word
+in this version), and neither are headers, footers, text boxes, content controls, nested tables, comments and tracked-change
+history. Page count: a .docx has no pages until it is printed, so `word.py` lays the blocks out (16 pt lines, about 90 characters
+per line, 50 pt margins, a page break starts a page) and the pages of that layout are the file's page count, the one place
+it is estimated (constants at the top of `word.py`). The core's `max_pages` and the 50-page limit apply to it; real text can only
+raise the count, never lower it.
+
+The file is untrusted: it is a zip read from memory (nothing is extracted or written, an entry's name is never a path). Checked
+before parsing: at most 500 entries, `OCR_MAX_DOCX_MB` (64) declared bytes in all and `OCR_MAX_DOCX_XML_MB` (8) per XML part (a
+bomb is `too_much_text`); content must be Word (`[Content_Types].xml` and `word/document.xml`, a plain document type), a
+macro-enabled file (`.docm`, a `vbaProject`) is `unsupported_type` and macros never run; old `.doc` and password-protected Word files
+(OLE containers) are `unsupported_type`; a broken zip or document is `corrupt_file` (422). python-docx parses with entities off
+and no link or linked picture is fetched. `OCR_MAX_TEXT_ITEMS` and `OCR_MAX_TEXT_CHARS` apply as for PDFs.
+
 ## Engine
 
 [LiteParse](https://pypi.org/project/liteparse/) 2.26.0 (Apache-2.0, Rust wheels for Windows and Linux, no system
@@ -45,11 +65,12 @@ is not counted (a page it opens but cannot follow is refused).
 | Code | Status | When |
 |---|---|---|
 | `empty_file` | 400 | no bytes |
-| `corrupt_file` | 400 | not a PDF or image, or a PDF that cannot be read |
-| `unsupported_type` | 415 | a recognised but unsupported format (zip/Office, GIF, BMP, WebP, RTF) |
+| `corrupt_file` | 400 | not a PDF, image or Word file, or a PDF that cannot be read |
+| `corrupt_file` | 422 | a Word file whose zip or document cannot be read |
+| `unsupported_type` | 415 | a recognised but unsupported format (a zip that is not a .docx, macro-enabled .docm, old .doc or locked Word file, GIF, BMP, WebP, RTF) |
 | `file_too_large` | 413 | over `OCR_MAX_FILE_MB` (checked from `Content-Length` before the body is read) |
 | `page_too_large` | 422 | an image over `OCR_MAX_PAGE_PIXELS`, a PDF page too large to be read at 70 dpi or more within it, or a page whose whole-decoded pictures pass `OCR_MAX_PAGE_PICTURE_MB` |
-| `too_much_text` | 422 | more than `OCR_MAX_TEXT_ITEMS` runs or blocks, or `OCR_MAX_TEXT_CHARS` characters of text |
+| `too_much_text` | 422 | more than `OCR_MAX_TEXT_ITEMS` runs or blocks, or `OCR_MAX_TEXT_CHARS` characters of text; a Word file over the zip limits above |
 | `page_limit` | 422 | more than 50 pages (counted before any extraction) |
 | `password_required` | 422 | an encrypted PDF reached the module. The core opens locked PDFs at upload and sends the decrypted copy, so this is a fallback for a locked file the core could not read |
 | `invalid_request` | 422 | unknown `lang` |

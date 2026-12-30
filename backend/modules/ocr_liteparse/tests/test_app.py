@@ -71,7 +71,7 @@ def test_corrupt_pdf_returns_corrupt_file():
         assert "really" not in response.json()["message"], "no document content in error messages"
 
 
-@pytest.mark.parametrize("body", [b"PK\x03\x04docx-or-zip", b"GIF89a....", b"BM......"])
+@pytest.mark.parametrize("body", [b"GIF89a....", b"BM......", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"])
 def test_known_but_unsupported_format_is_unsupported_type(body):
     response = client().post("/extract", content=body)
     assert response.status_code == 415

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { uploadMessage, validateUpload } from '@/components/UploadBox';
+import { ACCEPT, uploadMessage, validateUpload } from '@/components/UploadBox';
 
 const limits = { maxPages: 3, maxFileMb: 10 };
 const MB = 1024 * 1024;
@@ -22,10 +22,19 @@ describe('validateUpload', () => {
     }
   });
 
-  it('refuses Word files: the service cannot read them yet', () => {
-    for (const name of ['letter.docx', 'old.doc']) {
+  it('accepts Word 2007+ (.docx) and refuses the rest of Word: old .doc and macro-enabled .docm', () => {
+    for (const name of ['letter.docx', 'LETTER.DOCX']) {
+      expect(validateUpload({ name, size: 5 }, limits)).toEqual({ ok: true });
+    }
+    for (const name of ['old.doc', 'macros.docm', 'template.dotx']) {
       expect(validateUpload({ name, size: 5 }, limits)).toEqual({ ok: false, reason: 'unsupported_type' });
     }
+  });
+
+  it('the file chooser offers .docx with its Word 2007+ MIME type and no older Word type', () => {
+    expect(ACCEPT.split(',')).toContain('.docx');
+    expect(ACCEPT.split(',')).toContain('application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+    expect(ACCEPT).not.toMatch(/\.doc(,|$)|msword|macroEnabled/);
   });
 
   it('messages state the problem and the recovery', () => {
@@ -35,7 +44,6 @@ describe('validateUpload', () => {
     expect(big).toContain('10 MB');
     expect(uploadMessage('empty', { name: 'none.pdf', size: 0 }, limits)).toMatch(/empty/);
     const type = uploadMessage('unsupported_type', { name: 'notes.txt', size: 5 }, limits);
-    expect(type).toMatch(/PDF, JPG, PNG or TIFF/);
-    expect(type).not.toMatch(/Word|docx/);
+    expect(type).toMatch(/PDF, JPG, PNG, TIFF or Word \(\.docx\)/);
   });
 });
