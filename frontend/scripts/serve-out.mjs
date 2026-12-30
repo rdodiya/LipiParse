@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const arg = (name, dflt) => {
   const i = process.argv.indexOf(`--${name}`);
-  return i === -1 ? dflt : process.argv[i + 1];
+  return i === -1 ? dflt : (process.argv[i + 1] ?? dflt);
 };
 const port = Number(arg('port', '3000'));
 const base = arg('base', process.env.NEXT_PUBLIC_BASE_PATH ?? '/LipiParse').replace(/\/+$/, '');
