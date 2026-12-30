@@ -20,9 +20,9 @@ This brief checks what the repository actually supports today, compares three na
 
 | Area | Current repo reality | Risk if launched publicly now |
 |---|---|---|
-| **Deployment not yet exercised** | `deploy/install_client.sh`, systemd units, Google sign-in end-to-end, and backup/restore have not been run on a live server (`PRODUCT.md`, `deploy/DEPLOYMENT.md`). | Outages or lost data on first external users. |
-| **Extraction & export gaps** | Of 12 local sample bank statements, 2 layouts fail and several add extra rows; Hindi, Gujarati, and scanned samples are untested on real files. Excel writes **amounts as text** (cannot sum in Excel). | First paying users churn during trial. |
-| **Missing server-side checks** | No balance, GSTIN, or totals check on the server. Browser running-balance check breaks on formatted numbers like `2,13,530.00`. | Cannot claim automated verification; must keep copy strictly review-first. |
+| **Deployment only partly exercised** | `deploy/install_client.sh` and the systemd units were run once on the Oracle VM on 29-30 Dec 2026 (see the roadmap). Google sign-in end-to-end, the public cutover (DNS, HTTPS hostname, OAuth in production) and backup/restore have not been done (`PRODUCT.md`, `deploy/DEPLOYMENT.md`). | Outages or lost data on first external users. |
+| **Extraction & export gaps** | Of 121 public example bank statements (run locally), 73 read cleanly, 28 have extra rows and 15 read wrong, by the share of rows carrying an amount (a heuristic, see the roadmap); the two layouts once named as failing (Barclays, Bank of America) improved but are not perfect. Hindi, Gujarati, and scanned samples are untested on real files. Excel writes **amounts as text** (cannot sum in Excel). | First paying users churn during trial. |
+| **Missing server-side checks** | No balance, GSTIN, or totals check on the server. The browser running-balance check is an editor hint that reads formatted numbers like `2,13,530.00` and stays silent when unsure; it is not a verification claim. | Cannot claim automated verification; must keep copy strictly review-first. |
 | **Billing & licensing missing** | `policy_plans` has no payment gateway (grants happen only via loopback `POST /grant`). **No remote API-key/license check exists** for on-prem firm installs. | Cannot accept self-serve payments or enforce remote firm limits without building new code. |
 | **Abuse & ops gaps** | Single 951 MB RAM Oracle VM, single OCR worker, no request rate limiting, no WAF/CDN, no fail2ban, no uptime alerts, no automated backup script or tested restore (`deploy/DEPLOYMENT.md` §4.3, §5). | One script or large burst knocks the server offline. |
 | **Privacy promise vs tracking** | `frontend/content/privacy.md` states *"LipiParse sets no cookies and has no analytics or advertising."* `frontend/lib/csp.ts` blocks third-party scripts and `connect-src` hosts. | Adding GA4/PostHog/Hotjar silently breaks your own privacy statement and gets blocked by CSP. |
@@ -37,7 +37,7 @@ This brief checks what the repository actually supports today, compares three na
 | Dimension | LedgerConnect (`ledgerconnect.in`) | Doxify (`doxify.in`) | FinanceFileConverter (`financefileconverter.com`) | LipiParse (today) |
 |---|---|---|---|---|
 | **Primary audience** | Indian CAs (Tally/Miracle) | Indian CAs (Tally Prime/ERP) | International bookkeepers & SMBs | General worldwide + CAs (English, Hindi, Gujarati) |
-| **Key input** | PDF, scan, photo, Excel/CSV, invoices, GST 2A/2B, ecommerce | Digital PDF, password-protected PDF/Excel | PDF, CSV, QBO, OFX, QIF, XLSX, IIF, QFX, Tally XML | PDF, PNG/JPG/TIFF (10 MB, 50 pg OCR cap), password PDF |
+| **Key input** | PDF, scan, photo, Excel/CSV, invoices, GST 2A/2B, ecommerce | Digital PDF, password-protected PDF/Excel | PDF, CSV, QBO, OFX, QIF, XLSX, IIF, QFX, Tally XML | PDF, PNG/JPG/TIFF (10 MB, 50 pg OCR cap), password PDF, Word `.docx` (text and tables, no OCR) |
 | **Key output** | Tally XML, Tally Connector, Miracle Excel, Excel/CSV | Tally XML, Excel, CSV | QBO, OFX, QIF, IIF, QFX, CSV, XLSX, Tally XML | **XLSX, CSV, Markdown** |
 | **Key workflow** | Recon AI ledger mapping, balance checks, direct Tally push | Template-free extract, pre-import review, ledger replace | Batch convert (up to 10 PDFs), multi-currency, quick import | **Side-by-side original preview, inline edit, revision history, search** |
 | **Free tier** | 7 days, 25 PDF pages, no card | 20–100 free pages on signup | Limited free allowance | Google sign-in, `policy_demo` (10 scans, 5 pg/scan, 10/IP/day) |
@@ -60,7 +60,7 @@ This brief checks what the repository actually supports today, compares three na
 Because the Indian CA market (~$4/mo effective at LedgerConnect) and international market (~$21/mo at FinanceFileConverter) differ by **5x+**, a single flat price either leaves money on the table internationally or prices out India.
 
 ### Option A — Public SaaS (USD primary for international, INR via checkout if India is enabled)
-- **Free tier (Google sign-in):** 15–25 total lifetime pages (matches LedgerConnect/Doxify trial usefulness better than 2 scans × 3 pages = 6 pages), watermarked/limited export row count optional, no card.
+- **Free tier (Google sign-in):** 15–25 total lifetime pages (matches LedgerConnect/Doxify trial usefulness better than the earlier demo of 2 scans × 3 pages = 6 pages; the January alpha demo is 10 lifetime scans of up to 5 pages, so up to 50 pages, and is to be revisited after January), watermarked/limited export row count optional, no card.
 - **Pay-as-you-go page packs (never expire or 12-month expiry):**
   - International: e.g., $9 for 200 pages / $19 for 500 pages / $39 for 1,500 pages
   - India (if localized): e.g., ₹299 for 500 pages / ₹499 for 1,000 pages / ₹1,499 for 5,000 pages (aligned with LedgerConnect top-up packs)
@@ -71,6 +71,7 @@ Because the Indian CA market (~$4/mo effective at LedgerConnect) and internation
 ### Option B — Private CA Firm Deployment (Annual B2B License)
 - **Setup fee + annual license** (keeps solo support sustainable; avoids low-margin installs):
   - e.g., ₹18,000–₹36,000/year (or $300–$600/year international) for 1 firm VM, up to X staff accounts / annual page tier, manual updates or quarterly maintenance.
+  - Options (tenant on our cloud, VM per firm, firm's own machine), firm-wide limits, packages and sign-in methods are in [`firm-service-architecture.md`](firm-service-architecture.md); none is decided or built.
   - Only sell this to firms **with a hard data-residency/on-prem requirement** — otherwise steer them to a private tenant on your managed cloud (`ALLOWED_EMAIL_DOMAINS=firm.com`).
 
 > **Note on payments for international + India:** Stripe (for global cards/USD) is invite-only/limited for new Indian entities; Paddle or Lemon Squeezy (Merchant of Record) handles global VAT/GST/sales tax compliance automatically at ~5% fee; Razorpay covers INR/UPI for India. Do **not** build two gateways before validating demand on one.
@@ -113,6 +114,31 @@ The stated plan says: *"CA firms have their own backend with some api or key che
 - [ ] **Link previews:** Test `/` on OpenGraph checkers (`og.png`, title, description, canonical, favicon, `apple-touch-icon`).
 - [ ] **Core Web Vitals / Lighthouse:** Mobile + desktop pass on `/` and `/login/` after fonts/assets load.
 
+#### Per-bank pages: plan
+
+Status 30 Dec 2026: **a plan only; no per-bank page exists** (the site has bank statements, invoices, audit ledger, PDF to Excel, one how-to, pricing, privacy and terms). Programmatic SEO here means a handful of honest pages, not a generated catalogue.
+
+**Rule.** A bank gets a page **only if statements from that bank were actually run through LipiParse and the rows were checked by hand against the original and found correct.** The sample runner's class is a screen, not that check. No page for a bank we have not run, and no claim about a bank's layout we have not seen.
+
+**Candidates today.** Source: `backend/ci/run_samples.py` on the 121 public example statements from financefileconverter.com (third-party, git-ignored, run on 30 Dec 2026). The `ok` class means at least 95% of the rows carry an amount; it says nothing about whether every cell is in the right column, so each name below is a candidate until a person has compared its rows with the original.
+
+- First candidates (45: `ok`, at least 95% of rows dated, at least 10 rows): absa, ally-bank, axis-bank, becu, capitec, cash-app, chase, chime, citizens-bank, comerica, commbank, desjardins, deutsche-bank, eq-bank, fidelity-bank, go2bank, gotyme-bank, great-southern-bank, halifax, hdfc-bank, huntington-bank, icici-bank, ing, keybank, lloyds, m-and-t-bank, monzo, navy-federal, ncba, netspend, pnc-bank, revolut, sbi, schwab, simplii-financial, standard-chartered, starling-bank, synovus, uco-bank, unicredit, union-bank-of-india, usaa, webster-bank, westpac, zenith.
+- Weaker (the other 28 `ok`: fewer than 10 rows, or fewer than 95% of rows dated because the date is printed once a day or some lines have none, and in a few a merged "paid in / withdrawn" column; read the sample before deciding): anz, atb-financial, barclays, bpi, capital-one-bank, cibc, citi-bank, dcu, first-citizens, first-direct, fnb, found, heritage-bank, ibc-bank, ifast-global-bank, kbc-bank, marcus, natwest, optum-bank, prosperity-bank, royal-bank-of-scotland, scotiabank, sofi, suncorp, ulster-bank, varo, virgin-money, wells-fargo-bank.
+- Not candidates: the 28 `extra rows` (including Bank of America) and the 15 `wrong layout` samples, and the five that the reader used to refuse (now read, not yet classed).
+- **Indian banks.** The 121 examples include SBI, HDFC Bank, ICICI Bank, Axis Bank, Union Bank of India and UCO Bank (all six are in the first candidates) and a Citi (INR) statement. **None of SBI, HDFC, ICICI, Axis, Bank of Baroda, Kotak, PNB, Canara, Union, Yes Bank or IndusInd is verified with a real client statement**, and the example set has no Bank of Baroda, Kotak, PNB, Canara, Yes Bank or IndusInd sample at all. Indian bank pages wait for redacted real statements from the accountants who agreed to share them (also the Gujarati, Hindi and scanned cases, which are untested).
+
+**Page template** (a Markdown file in `frontend/content/` with the existing front matter: `title`, `description`, `cta`, `ctaHref`, `status`):
+1. What the statement looks like: the columns as printed, and the layout quirks seen in our run (two-line headers, a date shown once per day, a running balance, a details block above the table).
+2. Where to download it: only what the bank's own help page says, with a link to that page; never a guess at menu names.
+3. What LipiParse extracts from it: the columns, the rows, the details above and below, from the run we did; say whether the statement was a digital PDF or a scan.
+4. Honest limits for that bank: what the run got wrong (extra rows, a merged column, a balance line), that there is no server-side balance check, and that the user reviews and fixes cells before export.
+5. Before and after: only from a redacted statement or a public specimen we have the right to show (the 121 examples are third-party files; check their terms before showing any). Label it as sample data.
+6. No ratings, testimonials, user counts, logos implying endorsement, or "trusted by". A bank's name is used only to say which statements the page is about.
+
+**Guard rails.** No doorway or thin pages: a page that would differ from the generic bank statements page only by the bank's name is not written. Do not generate pages from the list; write one when its run, its quirks and its limits exist. Ship a few (for example three to five) and see what Search Console reports before writing more; this is a suggestion, not a measured number. Do not publish before the custom domain is live (on a `github.io` project path crawlers ignore `robots.txt`; see section A).
+
+**Wiring (later).** `frontend/app/sitemap.ts` lists every Markdown file under `frontend/content/`, so a new page enters the sitemap with no code change; link each page from `bank-statements.md` and the how-to. JSON-LD (`SoftwareApplication`, `FAQPage`) comes with the structured-data item above, and only with facts that are on the page (no rating fields).
+
 ### C. AI Search / Agent Visibility ("Top Agent Search")
 - [ ] **Explicit `robots.txt` policy for AI crawlers** (`app/robots.ts`): Decide separately between **search/citation bots** (allow if you want citations in AI answers: `OAI-SearchBot`, `Claude-SearchBot`, `PerplexityBot`, `Applebot`) vs **bulk training scrapers** (`GPTBot`, `ClaudeBot`, `Google-Extended`, `CCBot`). Note `robots.txt` is voluntary; real enforcement requires Cloudflare WAF rules.
 - [ ] **Add `/llms.txt`** (optional plain-Markdown summary at site root): Concise factual description of what LipiParse does, supported inputs/outputs/languages, privacy model, pricing status, and links to key pages. Low effort, helps LLM retrieval tools read accurate facts instead of hallucinating features.
@@ -130,7 +156,7 @@ The stated plan says: *"CA firms have their own backend with some api or key che
 - **Bot & AI-agent *tracking* gap:** OpenAnalytics *filters* bots rather than logging crawler traffic. Track `Googlebot`, `Bingbot`, `OAI-SearchBot`, `GPTBot`, `ClaudeBot`, and `PerplexityBot` using **Cloudflare edge logs/analytics** or parsing Caddy's JSON access log (`/var/log/caddy/lipiparse-access.log`). For API usage counters, keep job created/done/failed/limit-hit counts without document content.
 
 ### E. Marketing & Reaching CA Firms (India + International)
-- [ ] **Before cold outreach:** Fix the 2 failing sample layouts + Excel numeric formatting + verify 3–5 real redacted Gujarati/Hindi/scanned statements. Sending a CA firm a tool that misreads their first PDF burns that lead permanently.
+- [ ] **Before cold outreach:** Finish the sample layouts (the two named ones are improved, not fixed; 28 of 121 examples still have extra rows and 15 read wrong) + Excel numeric formatting + verify 3–5 real redacted Gujarati/Hindi/scanned statements. Sending a CA firm a tool that misreads their first PDF burns that lead permanently.
 - [ ] **Direct CA outreach (India, starting local Gujarat network):** Offer free concierge processing of 1 redacted messy scan or passbook photo + a 3-minute recorded demo video (Loom/YouTube). Ask *specifically* whether they need Tally XML/Excel format or plain Excel — that reveals whether you must build a Tally export module.
 - [ ] **International bookkeepers:** Focus on niches underserved by LedgerConnect/Doxify — multilingual/scanned PDFs, privacy-first encrypted review, and PDF → Markdown / clean CSV. Share short real side-by-side before/after demos on LinkedIn, bookkeeping forums, and accounting software communities (QuickBooks/Xero groups only after adding compatible CSV column headers).
 - [ ] **Trust blockers to solve honestly:** Publish a clear "How encryption & 30-day deletion work" page, a sample redacted PDF walkthrough users can test without uploading private data, and collect 5–10 genuine pilot testimonials (never fabricate numbers or badges).

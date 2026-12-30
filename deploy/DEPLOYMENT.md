@@ -227,7 +227,7 @@ sudo mkdir -p /var/log/caddy && sudo chown caddy:caddy /var/log/caddy
 sudo systemctl reload caddy
 ```
 
-The Caddyfile has never been run through `caddy validate` (RUNBOOK, "What has NOT been verified"); fix whatever it reports.
+The Caddyfile had never been run through `caddy validate` when this guide was written (RUNBOOK, "What has NOT been verified"); the alpha VM's Caddyfile passed it on 29 and 30 December 2026 (`docs/jan-release-and-firm-roadmap.md`). Fix whatever it reports.
 Certificates are automatic and renew themselves.
 
 ### 1.8 Verify the backend
@@ -480,8 +480,8 @@ in place.
 
 Collected from the sections above, so nothing is assumed:
 
-1. No automated backend deployment; the VM, DNS and Caddy steps are manual. The installer, units and Caddyfile have never
-   been run on a real VM (RUNBOOK, "What has NOT been verified"). Google sign-in has not been exercised end to end.
+1. No automated backend deployment; the VM, DNS and Caddy steps are manual. The installer, units and Caddyfile had never
+   been run on a real VM when this was written (RUNBOOK, "What has NOT been verified"); `install_client.sh` was run once on an Oracle VM on 29 and 30 December 2026 (alpha; see `docs/jan-release-and-firm-roadmap.md`), and the public cutover is still open. Google sign-in has not been exercised end to end.
 2. No backup script, schedule or tested restore; no key escrow beyond your own vault.
 3. `pages.yml` hard-codes the project base path and derives `NEXT_PUBLIC_SITE_ORIGIN` from the repository owner; a custom domain
    needs a workflow edit. A deploy with defaults succeeds but points at `localhost` until `config.json` is changed.

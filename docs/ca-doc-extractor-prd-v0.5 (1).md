@@ -1,8 +1,16 @@
 # CA Document Extractor (LipiParse): PRD (v0.6, status review of 25 December 2026)
 
-Status: a working product exists locally and is not yet deployed. Nothing here is validated with customers yet.
+Status: a working product exists. It was installed once by hand on an Oracle VM on 29 and 30 December 2026 (alpha; see `docs/jan-release-and-firm-roadmap.md`); the public cutover is not done. Nothing here is validated with customers yet.
 
 **v0.6 version note (25 December 2026).** This version does not rewrite the requirements; it records what was built and what was not. Every "Implemented" claim in section 0 was checked against the code, the tests, the workflows and the config in the repository, not against plans or earlier versions of this document. Text that no longer matches reality is left in place and marked **Superseded** or given a "Status 25 Dec 2026" note, so the decisions history stays readable. Section 0 (status table and what differs from this PRD) and sections 15 and 16 (new since v0.5, and open gaps) are new. The PRD's own old text, where it differs from section 0, loses.
+
+**Update 30 December 2026.** Changes since the 25 December review, each checked against the code or a run (rows below are edited in place):
+- Word `.docx` upload is read natively (text and tables, no OCR; not read: text inside pictures, headers, footers, text boxes, nested tables). The page count is estimated from a layout; the original is download-only. OCR of pictures inside Word is not done.
+- The details above and below the transaction table are editable (edit, add, remove), saved with the rows as one new revision and used by the Excel export. The document-details plan is complete (section 15.4).
+- Extraction quality on 121 public example statements (financefileconverter.com, git-ignored, run by `backend/ci/run_samples.py`; classed by the share of rows carrying an amount, a heuristic): reads cleanly 54 to 73, extra rows 45 to 28, wrong layout 17 to 15, refused 5 to 0 (the five formerly refused, a reader bug fixed in `e7f9a57`, now return tables but are not classed). Barclays and Bank of America improved and are not perfect.
+- January alpha demo limits: 10 lifetime scans per user, 10 per IP per UTC day, 5 pages per scan, demo export of the first 100 rows (were 2, 3, 3 and 20).
+- Private-firm options, firm-wide limits (not built), packages and sign-in methods: `docs/firm-service-architecture.md` (options only, nothing decided or built, no firm contacted).
+- Competitor notes on Tally voucher types and ledger names: `docs/ledgerconnect-competitor-analysis.md`. Per-bank SEO plan (no per-bank page exists): `docs/launch-concepts-brief.md`, section 5B.
 
 **Owner decisions recorded in v0.6** (they change earlier text):
 - **Audience:** the product is for everyone worldwide, not only users in India. Public copy has no India-specific wording (footer: "Made with love by Indian Raj"). Gujarati, Hindi and English documents are supported; other languages are added on request through the contact form. The signed-in app still uses Indian number and date grouping and INR as the default plan currency.
@@ -25,21 +33,21 @@ Legend: **Implemented** (in the code, with tests, as described), **Partly** (wha
 | Core | Registry, `/status`, `modules.yaml` per client (8.3, 8.5) | Implemented | A module with another `contract_version` is refused; a down policy module denies |
 | Identity | Google ID-token sign-in, allow-list (8.3, Task 8) | Partly | Verified in code with fake Google certificates; never tried end to end with real Google. Open mode `ALLOWED_EMAIL_DOMAINS=*` added |
 | Identity | Private-client expiring, revocable access key (8.5.1) | Pending | Not built; only Google sign-in and a fixed allow-list |
-| Policy | Free-demo limits (5, Task 8) | Partly | `policy_demo`: 2 lifetime scans per user, 3 pages per scan, 3 scans per IP per UTC day. The export cap is a placeholder (`DEMO_EXPORT_MAX_ROWS`, default 20) with a watermark. Demo retention changed from 24 hours to 720 hours (see 5 and 10.1) |
+| Policy | Free-demo limits (5, Task 8) | Partly | `policy_demo`: 10 lifetime scans per user, 5 pages per scan, 10 scans per IP per UTC day (January alpha values; were 2, 3 and 3). The export cap is a placeholder (`DEMO_EXPORT_MAX_ROWS`, default 100; was 20) with a watermark. Demo retention changed from 24 hours to 720 hours (see 5 and 10.1) |
 | Policy | Page-capped trial, page packs, annual plan (2.2, Task 16) | Partly | `policy_plans` enforces a page cap, packs and an annual plan from a YAML file; an operator grants packs. No payment, no price set, no trial time cap |
 | Reading | OCR with LiteParse (7, 8, Task 4) | Implemented | PDF text layer plus bundled Tesseract (English, Hindi, Gujarati); 20 MB and 50 pages per file |
 | Reading | OCRia-nano-1.5 as the engine (8, 9) | Dropped/Changed | Supported by the adapter but not pulled; Tesseract is the default until the model licence is settled. Written answer from LlamaIndex still outstanding (question 4) |
 | Documents | Generic table to rows and columns (4, Task 5) | Implemented | `doc_table`: geometry only, text verbatim, one row per transaction, wrapped descriptions joined |
 | Documents | Table checks (4, Task 5) | Partly | Only `empty_table`, `ragged_row`, `blank_row`. See section 0.2 |
-| Documents | Bank statement type with running-balance check (4) | Pending | Not built as a server document module. The editor runs a browser-side running-balance check only when columns are named debit, credit and balance, and it reads `2,13,530.00` as 0, so it is not reliable on real extractions |
+| Documents | Bank statement type with running-balance check (4) | Pending | Not built as a server document module. The editor runs a browser-side running-balance check only when columns are named debit, credit and balance. Its number reader handles lakh and thousands grouping (`2,13,530.00`), currency symbols, CR/DR and parentheses (checked 30 Dec 2026 in `frontend/lib/results.ts`), and it stays silent when unsure; it is an editor hint, not a verification |
 | Documents | GST invoice with GSTIN and totals checks; investment statement (4) | Pending | Not built. The site lists invoices and investment statements as planned |
-| Documents | Details outside the table, and images (new, section 15) | In progress | Plan `2026-12-25-document-details.md`: tasks 1 to 3 done, tasks 4 to 10 pending |
-| Input | PDF, JPG, PNG, TIFF | Implemented | Upload box and core accept these. Word `.docx` is refused (`415 unsupported_type`) |
-| Input | Doc to Excel from Word `.docx` (4, question 11) | Dropped/Changed | Word input and the `docx-preview` renderer were removed; scans and photos are accepted instead |
+| Documents | Details outside the table, and images (new, section 15) | Implemented | Plan `2026-12-25-document-details.md`: all 10 tasks done. The details are shown above and below the grid, editable (edit, add, remove) and saved with the rows as one revision, and the Excel file carries them and the bank's pictures. Open check: that Excel opens such a file with no silent repair prompt |
+| Input | PDF, JPG, PNG, TIFF | Implemented | Upload box and core accept these |
+| Input | Doc to Excel from Word `.docx` (4, question 11) | Implemented | Word `.docx` is read natively by `ocr_liteparse` (python-docx, no OCR): body text and table cells become positioned blocks, so the table module finds the transaction table. Not read: text inside pictures (no OCR for Word), headers, footers, text boxes, content controls, nested tables, comments, tracked-change history. The page count is estimated from a layout of the blocks. The original is download-only (no Word preview). Old `.doc`, macro-enabled `.docm` and locked Word files are refused (`415 unsupported_type`). The earlier `docx-preview` renderer stays removed |
 | Input | Password-protected PDFs (2.2, Task 13) | Implemented | Opened at upload with `pypdf` (not qpdf or pikepdf); password in memory only, never stored or logged (tested). Not tried with real bank PDFs |
 | Output | Excel, CSV, Markdown from the latest revision (4, Task 6) | Implemented | `export_xlsx`: text-exact cells, formula-injection guard, UTF-8 BOM CSV, trial row cap and watermark. Markdown is the extracted table as a Markdown table, not free text |
 | Output | PDF to Markdown as free-text conversion (4) | Partly | Only the table is exported to Markdown |
-| Output | Tally XML or Excel export (2.2) | Pending | Not built (it was "later") |
+| Output | Tally XML or Excel export (2.2) | Pending | Not built (it was "later"). A Tally XML *file* the user imports is different from posting into Tally, which stays out of scope. Competitor facts and what is unknown about voucher types and ledger names: `docs/ledgerconnect-competitor-analysis.md` (a proposal only, nothing decided) |
 | Workspace | Preview, editable grid, revisions, stale-edit check, restore original (4.1, Task 11) | Implemented | Frontend plus `PATCH /jobs/{id}/result` with `base_revision`; revision 1 never overwritten; labelled "edited by you" |
 | Workspace | Preview libraries and grid (4.1, 4.1.1) | Dropped/Changed | Native viewers and a plain editable table were built instead of Open File Viewer, PDF.js, `docx-preview`, AG Grid or Univer (section 0.3) |
 | Workspace | Search in the open file and across history (4.1) | Implemented | SQLite FTS5 index, Gujarati and Hindi words kept whole; PDF text-layer search is not available because the PDF is shown in the browser's own viewer |
@@ -49,20 +57,20 @@ Legend: **Implemented** (in the code, with tests, as described), **Partly** (wha
 | Workspace | Audit Ledger compare (2.2, Task 15) | Implemented | `compare_ledger` and `POST /compare`; four lists; the period warning only fires when a document module supplies periods, which the generic table module does not. Screen off unless listed |
 | Workspace | Google Drive save (10.1, Task 12) | Partly | Built (PKCE, `drive.file` scope, encrypted refresh token, background upload with 3 attempts, disconnect). Real Google OAuth and Drive calls were never run; party sub-folders are not built; Drive is off by default |
 | Storage | Lossless compression and storage adapter (10.1, Task 10) | Partly | gzip then encryption through `storage.py`; only the local adapter exists, no S3 adapter |
-| Storage | Retention: 30 days, 24 hours for demo (5, 10.1) | Dropped/Changed | Every tenant 30 days; open-mode demo files now 720 hours. The code change is not yet committed |
+| Storage | Retention: 30 days, 24 hours for demo (5, 10.1) | Dropped/Changed | Every tenant 30 days; open-mode demo files now 720 hours (committed; the code default is 720) |
 | Security | Encryption at rest (10.1, question 26) | Dropped/Changed | Now built: files AES-256-GCM, `core.db` SQLCipher, both from `FILE_KEY`; Drive tokens separately under `DRIVE_TOKEN_KEY` |
 | Security | HTTPS, per-user access, no content in logs, audit log without content (10) | Implemented | One allowed CORS origin, security headers and zstd/gzip in `deploy/Caddyfile` (the Caddyfile has never been through `caddy validate`) |
 | Security | Encrypted backups of the database (10) | Pending | The rule exists in the runbook; no backup script, schedule or tested restore |
 | Frontend | Hosted on GitHub Pages, runtime config (8.4, Task 7) | Partly | Next.js static export; `pages.yml` builds, tests, checks and deploys; the base path is hard-coded to the repository name, and the production API address still has to be set. Not confirmed live |
-| Frontend | Landing, SEO content pages, privacy page, sitemap (2.2) | Partly | Landing with a step-by-step walkthrough, content pages, privacy, pricing, `robots.txt`, sitemap. No per-bank pages, no how-to videos, no social image, favicon or structured data |
+| Frontend | Landing, SEO content pages, privacy page, sitemap (2.2) | Partly | Landing with a step-by-step walkthrough, content pages, privacy, pricing, `robots.txt`, sitemap. No per-bank pages (a plan is in `docs/launch-concepts-brief.md`), no how-to videos, no structured data; an icon set and a social image (`og.png`) now exist |
 | Frontend | Contact form for firms (6) | Implemented | Opens an email (`mailto:`); there is no server endpoint |
 | Frontend | Plans screen (Task 16) | Implemented | Shows prices and the user's balance only from the service's config; no buy button |
-| Deploy | Per-client bundle, installer, systemd units, Caddy (8.5, Task 9) | Partly | Written and checked locally on Windows; never run on a real server. `deploy/RUNBOOK.md` lists what is unverified; `deploy/DEPLOYMENT.md` is the owner's guide |
-| Deploy | Benchmark on the 1 GB VM (step 0, questions 3, 7, 9, 17) | Pending | Only a laptop run: about 0.6 s per page, 166 MB peak |
+| Deploy | Per-client bundle, installer, systemd units, Caddy (8.5, Task 9) | Partly | Written and checked locally on Windows; run once on an Oracle VM on 29 and 30 December 2026 (alpha; services came up and the live checks passed, per the roadmap), public cutover not done. `deploy/RUNBOOK.md` lists what is unverified; `deploy/DEPLOYMENT.md` is the owner's guide |
+| Deploy | Benchmark on the 1 GB VM (step 0, questions 3, 7, 9, 17) | Pending | Only a laptop run: about 0.6 s per page, 166 MB peak; no OCR benchmark on the VM yet |
 | Deploy | Rate limiting, monitoring, alerts, uptime check | Pending | Not built (section 16) |
 | Business | Razorpay and billing (6, step 7) | Pending | Not built |
 | Business | Referral, partner API, phone support (2.2) | Pending | "Later" rows stay later |
-| Quality | 95% of bank rows pass the balance check (11) | Pending | Not measurable: there is no server balance check. Of 12 local sample statements, two layouts still read wrong and a few have extra rows |
+| Quality | 95% of bank rows pass the balance check (11) | Pending | Not measurable: there is no server balance check. Of 121 public example statements, 73 read cleanly, 28 have extra rows and 15 read wrong (share of rows carrying an amount; a heuristic, not a hand check); Barclays and Bank of America improved but keep extra rows; the five formerly refused now read and are not classed |
 
 ### 0.2 What the checks really do (differs from section 4)
 
@@ -74,7 +82,7 @@ Section 4 promises a running-balance check, a GSTIN check (format and check digi
 | `ragged_row` | Every row has exactly the header's cells | A row with a missing cell or a cell that belongs to no column |
 | `blank_row` | No row is blank | A row where every cell is empty |
 
-The module returns text exactly as printed, with no number parsing, so it cannot add amounts. Checks are recomputed by the core from the latest rows at every edit. The editor shows these server checks. It also contains a separate running-balance check (previous balance minus debit plus credit) that runs in the browser only when the columns are named `debit`, `credit` and `balance`; it infers the opening balance from row 1, and its number reader treats text with thousands separators as 0. No public page may claim a balance, GSTIN or totals check. A bank, GST or investment `document` module that adds such rules is still the plan (section 4, "later layer").
+The module returns text exactly as printed, with no number parsing, so it cannot add amounts. Checks are recomputed by the core from the latest rows at every edit. The editor shows these server checks. It also contains a separate running-balance check (previous balance minus debit plus credit) that runs in the browser only when the columns are named `debit`, `credit` and `balance`; it infers the opening balance from row 1 (the first row in time order is not checked), and its number reader handles thousands and lakh grouping, currency symbols, CR/DR suffixes and parentheses and skips any row it cannot read with certainty (updated 30 Dec 2026; the 25 Dec text said it read `2,13,530.00` as 0, which is no longer true). No public page may claim a balance, GSTIN or totals check. A bank, GST or investment `document` module that adds such rules is still the plan (section 4, "later layer").
 
 ### 0.3 Where reality differs from this PRD
 
@@ -83,10 +91,10 @@ The module returns text exactly as printed, with no number parsing, so it cannot
 | Frontend is a static **Nuxt** `generate` build (8, 8.4, Task 7, 4.1.1) | **Next.js 16** static export (React 19, TypeScript, Tailwind 4). Nuxt was never used |
 | `config.json` holds the API URL, enabled types, branding and screens (8.4) | `config.json` holds only `apiBase` and the contact address; everything else comes from `GET /public-config` at run time |
 | Preview with Open File Viewer, PDF.js, `docx-preview`, `markdown-it`; grid with AG Grid or Univer (4.1, 4.1.1) | Native rendering: PDF in the browser's viewer in an iframe, images in `<img>`, CSV with `papaparse`, Markdown and text in a `<pre>`; `.xlsx` is download only. The grid is a plain table with an input per cell. The Open File Viewer packages were checked and not added (about 25 unvetted dependencies) |
-| Word `.docx` input and preview (4, 4.1) | Not supported; removed after a link-injection risk in the preview renderer |
+| Word `.docx` input and preview (4, 4.1) | Input is supported since 30 Dec 2026 (read natively, no OCR, original download-only); the preview stays removed after a link-injection risk in the preview renderer |
 | Locked PDFs opened with `qpdf` or `pikepdf` (2.2) | `pypdf` with `cryptography`, in memory |
 | Oracle VM, `/home/ubuntu/ai-agents/<project>`, cron with `flock` (7, 8) | The installer targets a small Linux VM of the owner's choosing: code in `/opt/lipiparse`, systemd units and a retention timer with `flock`. The 1 GB sizing guide still applies |
-| Free demo files deleted after 24 hours (5) | 720 hours in open mode (uncommitted code change); every other tenant 30 days |
+| Free demo files deleted after 24 hours (5) | 720 hours in open mode; every other tenant 30 days |
 | "No encryption at rest" (10.1, question 26) | Files AES-256-GCM and `core.db` SQLCipher |
 | LiteParse with OCRia-nano-1.5 (8) | LiteParse with Tesseract; OCRia-nano is opt-in |
 | "Individual consumers" not targeted (3) | Everyone worldwide is the audience |
@@ -107,7 +115,7 @@ The module returns text exactly as printed, with no number parsing, so it cannot
 | 6 Export module | Implemented | Also `md`; limits and watermark as options |
 | 7 Frontend on GitHub Pages | Partly | Built and tested; the production API address and the live deploy are not confirmed |
 | 8 Identity, demo limits, retention | Implemented | Google verification tested with fakes only |
-| 9 Per-client bundle | Partly | Checked locally; never installed on a server |
+| 9 Per-client bundle | Partly | Checked locally; installed once on a VM on 29 and 30 December 2026 (one client, `alpha`); a second client was never installed |
 | 10 History, retention, settings | Implemented | Local storage only, no S3 adapter |
 | 11 Preview, edit, search screen | Implemented | Native viewers, see 0.3 |
 | 12 Google Drive save | Partly | See 0.1 |
@@ -116,7 +124,7 @@ The module returns text exactly as printed, with no number parsing, so it cannot
 | 15 Audit Ledger compare | Implemented | |
 | 16 Page-capped trial, packs, annual plan | Partly | No payment, no prices, no time cap |
 
-Test evidence on 25 December 2026: the frontend unit and component suite ran green (202 tests in 26 files); the backend suite was collected (895 tests by default, 112 deselected) but not run for this review.
+Test evidence on 25 December 2026: the frontend unit and component suite ran green (202 tests in 26 files); the backend suite was collected (895 tests by default, 112 deselected) but not run for this review. On 30 December 2026 the frontend suite ran green again (281 tests in 29 files) and the backend collection gave 1,066 tests by default (112 deselected, 1,178 in all); the backend suite was not run for this update.
 
 v0.5 changes: added a LedgerConnect competitor section (2.1), a competitor risk (13), and open questions 19 to 21 on paid-user data retention, Google Drive connection and the competitor.
 
@@ -200,7 +208,7 @@ What does not copy over: their moat is the accounting last mile (ledger mapping 
 
 **Decision (v0.5 addendum 2): every row marked Adopt (including "Adopt, v1", "Adopt, v1.1", "Adopt as free hook, v1.2", "Adopt, after first subscribers", "Adopt, ongoing") is in this version.** That is: review grid, parties/client workspaces, job history, password-protected PDFs, saved templates, Audit Ledger compare, page-capped trial, page packs plus annual plan, and SEO pages and how-to videos. "Later", "Defer" and "Skip" rows stay out. The build tasks are 10 to 16 in section 12.1; the order inside this version stays as the v-numbers above (v1 first, then templates, then audit ledger compare, then packs).
 
-> **Status 25 Dec 2026 (v0.6): the Adopt rows.** Review grid **Implemented**; parties and job history **Implemented**; password-protected PDFs **Implemented**; saved templates **Implemented** (screen off by default); Audit Ledger compare **Implemented** (screen off by default); page-capped trial **Implemented** as a policy module; page packs and annual plan **Partly** (module built, operator-granted, no payment or prices); SEO pages **Partly** (a handful of content pages, no per-bank pages); how-to videos **Pending**. "Later", "Defer" and "Skip" rows stayed out: no Tally export, no partner API, no Recon AI, no ecommerce converters, no GSTR import.
+> **Status 25 Dec 2026 (v0.6): the Adopt rows.** Review grid **Implemented**; parties and job history **Implemented**; password-protected PDFs **Implemented**; saved templates **Implemented** (screen off by default); Audit Ledger compare **Implemented** (screen off by default); page-capped trial **Implemented** as a policy module; page packs and annual plan **Partly** (module built, operator-granted, no payment or prices); SEO pages **Partly** (a handful of content pages, no per-bank pages; the per-bank rule and plan is in `docs/launch-concepts-brief.md`, a bank gets a page only after its statements were run and read correctly); how-to videos **Pending**. "Later", "Defer" and "Skip" rows stayed out: no Tally export, no partner API, no Recon AI, no ecommerce converters, no GSTR import.
 
 ## 3. Users
 
@@ -208,7 +216,7 @@ What does not copy over: their moat is the accounting last mile (ledger mapping 
 - Secondary: small business finance teams.
 - ~~Not targeted: individual consumers, developers wanting an OCR API.~~ **Superseded (owner, 19 Dec 2026 and 25 Dec 2026):** ordinary individual users are now users, and the product is for everyone worldwide. Developers wanting an OCR API are still not targeted (the public "upload any file, get text" service stays out of scope, section 9).
 - Languages: Gujarati, Hindi and English documents are supported; another language is added on request through the contact form (a code change plus language data in the OCR module). Public copy has no India-specific wording.
-- Sign-in is open to anyone with a Google account in open mode; a private firm can instead be limited to a Workspace domain or listed addresses.
+- Sign-in is open to anyone with a Google account in open mode; a private firm can instead be limited to a Workspace domain or listed addresses. How to serve a private firm (three options), firm-wide limits (not built), packages and sign-in methods: `docs/firm-service-architecture.md` (options only).
 
 ## 4. Scope
 
@@ -231,7 +239,7 @@ Start with one or two of these in depth, not all three at once (see section 12).
 | Doc to Excel | `.xlsx` | same pipeline; input type to confirm (Word `.docx`, or scanned documents/images; see section 14, question 11) |
 | PDF to Markdown | `.md` | `ocr` + `export` with a new `md` format |
 
-> **Status 25 Dec 2026 (v0.6):** PDF to Excel is **Implemented** (a table, with scans and photos read by OCR). Doc to Excel from Word `.docx` is **Dropped/Changed**: Word input was removed, scans and photos are accepted instead (question 11 answered by what exists). PDF to Markdown is **Partly**: the extracted table is exported as a Markdown table, not the document's free text. The licence answer from LlamaIndex is still outstanding; Tesseract is the default engine, which is the fallback this paragraph proposes.
+> **Status 25 Dec 2026 (v0.6):** PDF to Excel is **Implemented** (a table, with scans and photos read by OCR). Doc to Excel from Word `.docx` was **Dropped/Changed** on 25 Dec (Word input removed, scans and photos accepted); since 30 Dec 2026 it is **Implemented** again: a `.docx` is read natively, text and tables only, no OCR (question 11: both are accepted). PDF to Markdown is **Partly**: the extracted table is exported as a Markdown table, not the document's free text. The licence answer from LlamaIndex is still outstanding; Tesseract is the default engine, which is the fallback this paragraph proposes.
 
 The validated bank / GST / investment types (table above) become a later layer on the same pipeline, as `document` modules that add checks. Risk: free converters already do plain conversion (section 2), and "PDF to Markdown" is a plain "file in, text out" service, which section 9 and the out-of-scope list flag as a licence conflict. Get LlamaIndex's written answer before charging for it, or put Tesseract behind the `ocr` contract for these.
 
@@ -256,7 +264,7 @@ Flow: upload, then job runs, then the result opens in a split view (original on 
 
 "Any file type" therefore means: every type in the table, and a clear "no preview, download only" for the rest. This is a deliberate limit, not an oversight.
 
-> **Status 25 Dec 2026 (v0.6): Dropped/Changed.** The candidate libraries above were not used. What shipped: PDF in the browser's own viewer (an iframe, so no PDF.js text layer and no in-PDF search), JPG and PNG as images (a TIFF upload has no preview and is download only), CSV as a read-only table through `papaparse` (first 500 rows), Markdown and text as plain text (never parsed as HTML), `.xlsx` and anything else "No preview, download only". Word `.docx` preview was removed together with Word input. Selecting a row highlights the matching line in text and CSV previews; a PDF or image cannot be searched, so there the row is only selected in the grid.
+> **Status 25 Dec 2026 (v0.6): Dropped/Changed.** The candidate libraries above were not used. What shipped: PDF in the browser's own viewer (an iframe, so no PDF.js text layer and no in-PDF search), JPG and PNG as images (a TIFF upload has no preview and is download only), CSV as a read-only table through `papaparse` (first 500 rows), Markdown and text as plain text (never parsed as HTML), `.xlsx` and anything else "No preview, download only". Word `.docx` preview was removed together with Word input; Word input came back on 30 Dec 2026 without a preview (a `.docx` is a download-only card). Selecting a row highlights the matching line in text and CSV previews; a PDF or image cannot be searched, so there the row is only selected in the grid.
 
 **Editable data grid.** Candidate: AG Grid Community (MIT) or Tabulator (MIT), both with cell editing, filtering and quick search. Avoid grids whose free licence forbids commercial use. The edits are saved as a new **revision** of the job result, so the original OCR output is never overwritten and the user can undo to it. *(Status 25 Dec 2026: Implemented, but as a plain editable table, not AG Grid or Tabulator: AG Grid Community was checked and judged a large dependency for 10 to 500 rows. Tab moves, Enter commits, Escape abandons; a changed cell stays tinted until saved; restore original saves revision 1 as a new revision; two tabs get a stale-revision prompt.)*
 
@@ -298,12 +306,12 @@ Checked on 19 December 2026 from the projects' own pages. The question was: whic
 ## 5. Free demo rules
 
 - Sign in with Google (email login), because IP alone is unreliable: many Indian mobile and office networks share one IP.
-- 2 free scans per account, lifetime, up to 3 pages each.
-- A soft limit of 3 demo scans per IP per day to slow multi-account abuse.
+- 2 free scans per account, lifetime, up to 3 pages each. *(30 Dec 2026: the January alpha uses 10 lifetime scans, up to 5 pages each.)*
+- A soft limit of 3 demo scans per IP per day to slow multi-account abuse. *(January alpha: 10 per IP per UTC day.)*
 - The demo shows the full on-screen result with the validation checks, but the Excel download is watermarked or limited to the first rows. The paid plan removes this.
 - Demo files are deleted after 24 hours.
 
-> **Status 25 Dec 2026 (v0.6): Partly.** Implemented in `policy_demo`: 2 lifetime scans per account, 3 pages per scan, 3 scans per IP per UTC day (the core reads the client address only from a trusted proxy header), full on-screen result, and an export capped at the first rows with a watermark (the cap, `DEMO_EXPORT_MAX_ROWS`, defaults to 20 as a placeholder because this section gave no number). Sign in with Google works in the code but was never tried with a real Google client. **Changed:** demo files are no longer deleted after 24 hours. The owner chose 720 hours (30 days) so open-mode files match the site's "kept for 30 days"; `DEMO_RETENTION_HOURS` now defaults to 720 (this change is in the working tree and not yet committed). The demo policy is the only request limit that exists; there is no general rate limiting (section 16).
+> **Status 25 Dec 2026 (v0.6): Partly.** Implemented in `policy_demo`: 2 lifetime scans per account, 3 pages per scan, 3 scans per IP per UTC day (the core reads the client address only from a trusted proxy header), full on-screen result, and an export capped at the first rows with a watermark (the cap, `DEMO_EXPORT_MAX_ROWS`, defaults to 20 as a placeholder because this section gave no number). Sign in with Google works in the code but was never tried with a real Google client. **Changed:** demo files are no longer deleted after 24 hours. The owner chose 720 hours (30 days) so open-mode files match the site's "kept for 30 days"; `DEMO_RETENTION_HOURS` now defaults to 720 (committed). **Update 30 Dec 2026:** the January alpha limits are 10 lifetime scans per account, 5 pages per scan, 10 scans per IP per UTC day and a demo export of the first 100 rows (commit `e550496`); the numbers in this note were the 25 Dec values and are revisited after January. The demo policy is the only request limit that exists; there is no general rate limiting (section 16).
 
 ## 6. Business model (open decision)
 
@@ -315,7 +323,7 @@ Options:
 
 Proposed path (v0.4, decided): **self-serve first.**
 1. **Subscription for a single CA or user** (Razorpay later; the free demo in section 5 leads into it).
-2. **Contact form for firms.** A firm that wants to use it as a tenant contacts us; we onboard it as a tenant on the shared core.
+2. **Contact form for firms.** A firm that wants to use it as a tenant contacts us; we onboard it as a tenant on the shared core. *(30 Dec 2026: the service options, firm-wide limits, packages and sign-in methods are written up in `docs/firm-service-architecture.md`; limits are per user today and a firm pool is not built.)*
 3. **Scale on demand.** When demand shows, scale the VM. A private service, or an on-premises / new-software deployment that keeps documents on the client's premises, uses the same modules (sections 8.5 and 9).
 
 Packs and tiers are decided after the first subscribers. The private-service pilot (step 6) is no longer the first step.
@@ -503,7 +511,7 @@ OCRia-nano is under a model licence that requires a commercial licence for any O
 
 Financial documents are sensitive. v1 needs: HTTPS only, per-user access to files, short retention with automatic deletion, no document content in logs, a clear privacy page, and encrypted backups of the database only (not of documents).
 
-> **Status 25 Dec 2026 (v0.6).** HTTPS (Caddy, automatic certificates), per-user and per-tenant access, automatic deletion, no content in logs (an audit table records who, when, event and reason, never content) and a privacy page are **Implemented** in the code and the site; the deployment pieces have never run on a real server. **Encryption was added** after this section was written: every stored file is compressed then encrypted with AES-256-GCM through the storage adapter, and the whole `core.db` (extracted rows, file names, party names, settings, the search index, every revision) is SQLCipher-encrypted, both from one `FILE_KEY`. Only the first listed key encrypts; any listed key decrypts, which allows rotation. The core, worker and retention job refuse to start without a valid key and refuse an unencrypted `core.db`; there is no migration because the backend is not deployed (on a development machine, delete the data folder once). **A lost key means lost accounts, history, data and files.** The key lives in the server's `core.env` and must be kept apart from backups. Google Drive refresh tokens keep their own key (`DRIVE_TOKEN_KEY`). Public copy says stored files are encrypted and says nothing about the algorithm or the OCR engine (a test pins the wording). It makes no statement about anything that is not encrypted, and this PRD should not be quoted in public copy for that. The "encrypted backups of the database only" rule is **Pending** as a procedure: there is no backup script, schedule or tested restore, and the key must be stored apart from the backups. `docs/project-brief-and-storage-options.md` is internal and records the design choice (SQLCipher inside SQLite rather than encrypted files beside the database); its note "awaiting approval; not built yet" is out of date, the database encryption is built.
+> **Status 25 Dec 2026 (v0.6).** HTTPS (Caddy, automatic certificates), per-user and per-tenant access, automatic deletion, no content in logs (an audit table records who, when, event and reason, never content) and a privacy page are **Implemented** in the code and the site; the deployment pieces had never run on a real server *(update 30 Dec 2026: they were run once on an Oracle VM, see section 16)*. **Encryption was added** after this section was written: every stored file is compressed then encrypted with AES-256-GCM through the storage adapter, and the whole `core.db` (extracted rows, file names, party names, settings, the search index, every revision) is SQLCipher-encrypted, both from one `FILE_KEY`. Only the first listed key encrypts; any listed key decrypts, which allows rotation. The core, worker and retention job refuse to start without a valid key and refuse an unencrypted `core.db`; there is no migration because the backend is not deployed (on a development machine, delete the data folder once). **A lost key means lost accounts, history, data and files.** The key lives in the server's `core.env` and must be kept apart from backups. Google Drive refresh tokens keep their own key (`DRIVE_TOKEN_KEY`). Public copy says stored files are encrypted and says nothing about the algorithm or the OCR engine (a test pins the wording). It makes no statement about anything that is not encrypted, and this PRD should not be quoted in public copy for that. The "encrypted backups of the database only" rule is **Pending** as a procedure: there is no backup script, schedule or tested restore, and the key must be stored apart from the backups. `docs/project-brief-and-storage-options.md` is internal and records the design choice (SQLCipher inside SQLite rather than encrypted files beside the database); its note "awaiting approval; not built yet" is out of date, the database encryption is built.
 
 ### 10.1 Stored files, history and Google Drive (v0.5 decisions)
 
@@ -548,7 +556,7 @@ Product phase:
 - Median processing time per page on the VM, measured in step 0 below.
 - First paying customer.
 
-> **Status 25 Dec 2026 (v0.6): none of these is met or measurable yet.** No accountant interviews, paid trials or customers are recorded in the repository. The 95% balance-check target cannot be measured because the server has no balance check (section 0.2). Median seconds per page has only a laptop figure (about 0.6 s per page across 20 sample pages, 166 MB peak, Tesseract); the VM step is pending. On 12 local sample bank statements (third-party samples kept outside the repository), two layouts still read wrong and some have a few extra rows. No usage numbers exist, and none may be invented.
+> **Status 25 Dec 2026 (v0.6): none of these is met or measurable yet.** No accountant interviews, paid trials or customers are recorded in the repository. The 95% balance-check target cannot be measured because the server has no balance check (section 0.2). Median seconds per page has only a laptop figure (about 0.6 s per page across 20 sample pages, 166 MB peak, Tesseract); the VM step is pending. On 12 local sample bank statements (third-party samples kept outside the repository), two layouts still read wrong and some have a few extra rows. *(Update 30 Dec 2026: on 121 public example statements, 73 read cleanly, 28 have extra rows and 15 read wrong by the share of rows carrying an amount, a heuristic and not a hand check; the two layouts, Barclays and Bank of America, improved and are not perfect.)* No usage numbers exist, and none may be invented.
 
 ## 12. Build plan (one step at a time, each approved)
 
@@ -562,7 +570,7 @@ Product phase:
 7. Payments and plans.
 8. Second and third document types.
 
-> **Status 25 Dec 2026 (v0.6).** 0 Benchmark: **Partly** (laptop only; VM pending). 1 First document type: **Partly** (the generic table was chosen, not a bank-specific module). 2 Upload, queue, worker, result screen: **Implemented**. 3 Google login and demo limits: **Implemented** in code, not tried against real Google. 4 Excel export and watermark: **Implemented**. 5 Retention, systemd limits, privacy page: **Implemented** in the repository, never run on a server. 6 Private-service pilot: no pilot is recorded in the repository. 7 Payments and plans: **Partly** (plans module only). 8 Second and third document types: **Pending**. Work added outside this list: encryption (section 10), the public site, the document-details feature (section 15), the deployment guide.
+> **Status 25 Dec 2026 (v0.6).** 0 Benchmark: **Partly** (laptop only; VM pending). 1 First document type: **Partly** (the generic table was chosen, not a bank-specific module). 2 Upload, queue, worker, result screen: **Implemented**. 3 Google login and demo limits: **Implemented** in code, not tried against real Google. 4 Excel export and watermark: **Implemented**. 5 Retention, systemd limits, privacy page: **Implemented** in the repository, run on a VM once on 29 and 30 Dec 2026 (alpha). 6 Private-service pilot: no pilot is recorded in the repository. 7 Payments and plans: **Partly** (plans module only). 8 Second and third document types: **Pending**. Work added outside this list: encryption (section 10), the public site, the document-details feature (section 15), the deployment guide.
 
 ## 12.1 Module build plan (tasks for steps 2 to 5)
 
@@ -734,13 +742,13 @@ Review focus (cases the PRD does not state but a user will hit): a module that i
 | 4 LlamaIndex permission | Open | Tesseract is the default engine; OCRia-nano not enabled |
 | 7, 9, 17 Processes, tenants and pages per hour on 1 GB | Open | Not measured on a VM; `MemoryMax` values are estimates |
 | 10 On-premises and LlamaIndex | Open | Not asked |
-| 11 "Doc to Excel" meaning | Answered by what exists | Word input removed; scans and photos accepted |
-| 12 Price and free-demo limits | Partly | Demo limits set (2 scans, 3 pages, 3 per IP per day); no price |
+| 11 "Doc to Excel" meaning | Answered by what exists | Scans and photos accepted; Word `.docx` input removed on 25 Dec and back since 30 Dec 2026 (text and tables, no OCR) |
+| 12 Price and free-demo limits | Partly | Demo limits set (January alpha: 10 scans, 5 pages, 10 per IP per day, 100 export rows; were 2, 3, 3, 20); no price |
 | 13 Differentiator | Partly | What is built is the original beside the data, editable cells, revisions, Gujarati and Hindi, and the review-before-export flow; not validation |
-| 14 Tesseract accuracy | Open | Measured informally on 12 local statements: two layouts still wrong |
+| 14 Tesseract accuracy | Open | Measured informally on 12 local statements (two layouts wrong, now improved) and by run on 121 public examples: 73 clean, 28 extra rows, 15 wrong (heuristic); real scans, Hindi and Gujarati untested |
 | 15 Razorpay at launch | Open | Not built; an operator grants packs |
 | 16 Redaction rule for shared PDFs | Open | Samples stay outside the repository |
-| 18 Firms offer | Open | Contact form opens an email |
+| 18 Firms offer | Open | Contact form opens an email. Options for serving a firm (tenant on our server, VM per firm, firm's own machine), firm-wide limits (not built), packages and sign-in methods: `docs/firm-service-architecture.md`; nothing decided, no firm contacted |
 | 19, 20, 24, 25, 27, 28, 29, 33, 34 | Answered in v0.5 and built | 27 (compression savings) was never measured on samples |
 | 26 Encryption at rest | Answered, then reversed | v0.5 said none; files and the database are now encrypted |
 | 21 Reason to choose us over LedgerConnect | Open | A comparison with gstextract.com was discussed and is not built |
@@ -762,28 +770,28 @@ Everything here is in the repository; "In progress" and "Pending" are marked.
 
 **15.3 Encryption (Implemented).** One `FILE_KEY` (32 random bytes, base64) protects every stored file (gzip, then AES-256-GCM with the storage key as associated data, so a file moved to another job or tenant does not open) and the database (SQLCipher, key derived from the first listed key with HMAC-SHA256). Several keys can be listed for rotation. `python -m core.encrypt_files` converts files written before encryption and never deletes a source that differs; the installer runs it and re-keys `core.db` on install. The core refuses to start without the key, with an unencrypted database or with a key that does not open it, naming the variable but never the value. Tests read the encrypted database through the key. No migration of an older database is built: the backend is not deployed. Design: `docs/superpowers/specs/2026-12-22-file-encryption-design.md`, `docs/superpowers/specs/2026-12-25-encrypted-database-design.md` (still labelled draft, but built).
 
-**15.4 Document details and images (In progress).** Plan: `docs/superpowers/plans/2026-12-25-document-details.md`; design: `docs/superpowers/specs/2026-12-25-document-details-design.md`. Goal: the Excel file reads like the PDF, with images and details first, then the transactions, then any text that follows them, so users do not retype customer data. Capture everything outside the table (chosen over fixed fields per bank or an AI model that fills fields): each detail is a `label`, a `value` and a `place` (before or after the table); a line printed on several pages is kept once; a label and value printed a few points apart are paired; a block that is only a colon is a separator. Constraints: details and images are stored in the encrypted database, written to Excel as text through the same formula guard, in CSV and Markdown they are left out on purpose, trial row limits apply to table rows only, details are editable (saved with the rows as one revision) but not searchable, at most 20 pictures and 5 MB, a picture that covers most of a page (the scan itself) is left out.
+**15.4 Document details and images (Implemented; all 10 tasks done by the plan's own status, edit added 30 Dec 2026).** Plan: `docs/superpowers/plans/2026-12-25-document-details.md`; design: `docs/superpowers/specs/2026-12-25-document-details-design.md`. Goal: the Excel file reads like the PDF, with images and details first, then the transactions, then any text that follows them, so users do not retype customer data. Capture everything outside the table (chosen over fixed fields per bank or an AI model that fills fields): each detail is a `label`, a `value` and a `place` (before or after the table); a line printed on several pages is kept once; a label and value printed a few points apart are paired; a block that is only a colon is a separator. Constraints: details and images are stored in the encrypted database, written to Excel as text through the same formula guard, in CSV and Markdown they are left out on purpose, trial row limits apply to table rows only, details are editable (saved with the rows as one revision) but not searchable, at most 20 pictures and 5 MB, a picture that covers most of a page (the scan itself) is left out.
 
 | Task | Status |
 |---|---|
 | 1 Local baseline of the 12 samples (no commit) | Done |
 | 2 Contract additions (`details`, `images`, optional fields in the document, export and ocr contracts) | Done |
 | 3 `doc_table` returns details, including the fix so footer text under the last transaction is read as a detail and not a table row | Done |
-| 4 The store keeps details and images | Pending |
-| 5 The pipeline carries them and edits keep them | Pending |
-| 6 Excel layout with details and images | Pending |
-| 7 Download and Drive exports send details and images | Pending |
-| 8 `ocr_liteparse` returns the document's pictures | Pending |
-| 9 The result screen shows the details above the grid, read only | Pending |
-| 10 Local regression on the 12 samples (the transaction rows must not change) | Pending |
+| 4 The store keeps details and images | Done |
+| 5 The pipeline carries them and edits keep them | Done |
+| 6 Excel layout with details and images | Done |
+| 7 Download and Drive exports send details and images | Done |
+| 8 `ocr_liteparse` returns the document's pictures | Done |
+| 9 The result screen shows the details (the plan's status: "after" details below the grid) | Done |
+| 10 Local regression on the 12 samples (the transaction rows must not change) | Done: all 12 passed; Excel opened the file with no errors shown, but a silent repair could not be ruled out |
 
-Until tasks 4 to 9 land, the Excel file and the editor show the table only, and the details are returned by the table module but not stored. Text above and below the transaction table is therefore still missing in the editor and in the Excel file; that is this unfinished work, not a bug in the export.
+The 25 Dec text of this section said the details were read-only on the result screen. Since commit `6382103` (30 Dec 2026) they are editable: each line is a label and a value with Remove, each group has Add detail, and the change is saved with the rows as one new revision; the export uses the latest revision. Details are still not searched, and CSV and Markdown still leave them out.
 
 **15.5 Public site (Implemented, with the gaps in section 16).** Landing page with a four-step walkthrough using screenshots of the app, a "page to rows" figure and sample text in three scripts; content pages for bank statements, invoices (planned), audit ledger (planned), PDF to Excel, a bank-statement how-to, pricing (says prices are not set) and privacy (30 days, files encrypted, 7-day grace, Drive, logs, locked-PDF passwords); light and dark mode; a header that shows the signed-in user's picture and email on public pages and hides "Upload a file" for them; a collapsible side rail in the workspace; a firms contact form (email link); a design system in `DESIGN.md`. Pages that the code has built but the site still calls "Planned": saved templates, ledger compare and audit ledger. The screens exist and are off by default, so the labels are conservative.
 
 **15.6 Deployment guide.** `deploy/DEPLOYMENT.md` puts the two halves live in order and lists every setting: backend first (the site says files are encrypted, which the encryption release makes true), then the frontend. Decided: frontend on github.io now, custom domain later and manual (the workflow needs an edit and the Google, CORS and Drive-redirect origins change with it); backend on the owner's server; open sign-in; 720-hour retention. Still needed: an HTTPS hostname for the API (a domain or subdomain pointing at the server, with ports 80 and 443 open) and the Google OAuth client with the site's origin. `deploy/RUNBOOK.md` has the step-by-step VM procedure and a list of what has not been verified.
 
-**15.7 Extraction quality work.** The table module was reworked for real statements: one row per transaction including descriptions that wrap over lines, repaired ligatures, negative amounts printed with a plain minus, repeated headers and page furniture dropped, and everything after a trailing text line ignored. It uses geometry only, so scripts behave alike. Known limits: very tight column gutters merge, one table per document, a footer on fewer than 60% of pages can become a row, section headings inside a multi-section statement become rows, a table without a header loses its first row.
+**15.7 Extraction quality work.** The table module was reworked for real statements: one row per transaction including descriptions that wrap over lines, repaired ligatures, negative amounts printed with a plain minus, repeated headers and page furniture dropped, and everything after a trailing text line ignored. It uses geometry only, so scripts behave alike. Known limits: very tight column gutters merge, one table per document, a footer on fewer than 60% of pages can become a row, section headings inside a multi-section statement become rows, a table without a header loses its first row. *(Update 30 Dec 2026: in a table whose first column holds dates, section titles, "Total" lines and opening/closing balance lines now go to the details, and a footer under the last transaction is a detail; the other limits stand. The full list is in `backend/modules/doc_table/README.md`.)*
 
 **15.8 Quality tooling.** A mock core (`npm run mock`) lets the frontend run with no backend, with conventions for locked and failing files; Playwright specs cover the job flow, sessions, security headers and layout; `.github/workflows/backend.yml` runs the layering check, the contract suite (with broken-stub proofs) and the whole backend suite; `pages.yml` runs unit tests, the build and `check:out`, and Playwright beside it without blocking the deploy. Both workflows clone with plain git because the repository uses SHA-256 object ids.
 
@@ -795,13 +803,13 @@ Until tasks 4 to 9 land, the Excel file and the editor show the table only, and 
 
 From `deploy/DEPLOYMENT.md` (section on what the repository does not provide) and the checks for this version:
 
-1. **Never run on a real server.** The installer, systemd units, the Caddyfile (never through `caddy validate`), the firewall steps and the VM benchmark have not been run; Google sign-in and Google Drive have not been exercised end to end. No automatic backend deployment exists.
+1. **Only partly run on a real server.** *(Update 30 Dec 2026: the installer and systemd units were run once on an Oracle VM, the Caddyfile validated and the live checks passed, per the roadmap; the public cutover is open.)* The VM OCR benchmark has not been run; Google sign-in and Google Drive have not been exercised end to end. No automatic backend deployment exists.
 2. **No backup script, schedule or tested restore;** the key needs a safe copy apart from backups; snapshots taken before encryption hold files in the clear.
 3. **No rate limiting of any kind** (per IP or per user), no limit on attempts against a locked PDF's password, no web application firewall, CDN, fail2ban, CAPTCHA, monitoring, alerting or uptime check. Only the free-demo policy limits use.
-4. **Search engines:** no AI-crawler rules in `robots.txt`, no `noindex` on the sign-in and workspace pages, no verification file or tag, and on a github.io project path crawlers ignore `robots.txt` and the sitemap path.
-5. **No social image, Twitter/X card, favicon, structured data, web app manifest, `hreflang` or analytics.** The site is English only. *(Update 30 Dec 2026: analytics and SEO tool choice decided — OpenAnalytics / Cloudflare Web Analytics + OpenSEO; not yet installed, `privacy.md` and `lib/csp.ts` to be updated when wired. See Q38 in section 14.)*
+4. **Search engines:** no AI-crawler rules in `robots.txt`, no verification file or tag (the sign-in and workspace pages now carry `noindex`), and on a github.io project path crawlers ignore `robots.txt` and the sitemap path.
+5. **No structured data, web app manifest, `hreflang` or analytics** (an icon set and `og.png` now exist; a Twitter/X card was not checked). The site is English only. *(Update 30 Dec 2026: analytics and SEO tool choice decided — OpenAnalytics / Cloudflare Web Analytics + OpenSEO; not yet installed, `privacy.md` and `lib/csp.ts` to be updated when wired. See Q38 in section 14.)*
 6. **`pages.yml` hard-codes the project base path and does not pass `NEXT_PUBLIC_SITE_ORIGIN`;** a deploy with defaults succeeds but can point at `localhost`. No redirect mechanism for renamed pages; three link lists are hard-coded.
 7. **No terms-of-service page.** The privacy page is the only legal page and has not been reviewed for any jurisdiction.
-8. **Product gaps:** server-side bank, GST and investment document modules and their checks; payments and prices; trial time cap; Word input; other OCR languages; Tally export; S3 storage adapter; Drive party sub-folders; party rename and delete; identity key module; PDF in-document search; document details and images (section 15.4, in progress).
-9. **Quality gaps:** two of 12 sample layouts read wrong, scans, Hindi and Gujarati untested on real samples, the browser-side balance check unreliable on comma-formatted text, and the demo export cap is a placeholder.
-10. **Uncommitted at the time of writing:** the 720-hour default (`config.py`, `retention.py`, `README` and example env files, retention test). Other draft design and plan files for encryption, document details and the deployment guide are untracked.
+8. **Product gaps:** server-side bank, GST and investment document modules and their checks; payments and prices; trial time cap; OCR of pictures inside Word files; other OCR languages; Tally export (and, for firms, a firm-wide page pool: `docs/firm-service-architecture.md`); S3 storage adapter; Drive party sub-folders; party rename and delete; identity key module; PDF in-document search. (Word input and the document details and images, listed here on 25 Dec, are built.)
+9. **Quality gaps:** of 121 public example statements 28 still have extra rows and 15 read wrong (heuristic class), Barclays and Bank of America improved but are not perfect, scans, Hindi and Gujarati are untested on real samples, there is no server-side balance check (the browser check is only an editor hint), amounts are exported as text, and the demo export cap (100 rows) is a placeholder.
+10. **Uncommitted at the time of writing (25 Dec):** the 720-hour default; it is committed since. Other draft design and plan files for encryption, document details and the deployment guide were untracked then; this was not re-checked.

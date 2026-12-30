@@ -19,6 +19,15 @@ Deployment instructions: [`deploy/DEPLOYMENT.md`](../deploy/DEPLOYMENT.md) and [
 - Frontend icons, self-hosted fonts, Open Graph preview (`og.png`), page titles, `noindex` on login/workspace, `terms.md`, rewritten `privacy.md`.
 - PRD Q38 recorded in [`docs/ca-doc-extractor-prd-v0.5 (1).md`](ca-doc-extractor-prd-v0.5%20(1).md): OpenAnalytics / Cloudflare Web Analytics + OpenSEO selected (not yet wired).
 
+### Built since `06109ec` (branch `feat/file-encryption`, not yet on `main` and not on the VM, which runs `06109ec`)
+- **Word (.docx) upload** (`5540646`): text and tables read natively, no OCR. Not read: text inside pictures, headers, footers, text boxes and nested tables. Page count is estimated from a layout of the blocks; the original is download-only. Old `.doc`, `.docm` and locked Word files are refused. OCR of pictures inside Word stays not done.
+- **Editable document details** (`6382103`): the lines above and below the transaction table can be edited, added and removed in the result editor, are saved with the rows as one new revision, and the Excel export uses the latest revision.
+- **Sample runner** (`474e2c3`): `backend/ci/run_samples.py` runs the local example statements through the real reader and table module. The set is 121 example bank statements from financefileconverter.com/bank-statement-examples (third-party public examples, git-ignored in `backend/samples/`, never committed).
+- **`doc_table` and reader fixes** (`07ef3b4`, `de1c4d9`, `556aaef`, `e7f9a57`): margin notes, sub-table headers, section titles, totals and opening/closing balance lines no longer become rows (they go to the details); an amount line under a dated line without figures is that line's row; a deeply nested PDF form no longer makes a page "too large" (five example statements were refused for that).
+- **Result on the 121 examples** (share of rows carrying an amount; a heuristic class, not a hand check): reads cleanly 54 to 73, extra rows 45 to 28, wrong layout 17 to 15, refused 5 to 0. The five formerly refused now return tables but are not in those class counts (the run used cached reader output) and have not been classed. Barclays (47 to 30 rows, balances agree on 27 of 27 checked) and Bank of America (54 to 35 rows, about nine extra rows left), the two layouts named in `project-brief-and-storage-options.md`, improved and are not perfect.
+- **January alpha limits** (`e550496`): 10 lifetime scans, 10 per IP per UTC day, 5 pages, demo export of 100 rows (were 2 scans, 3 per IP per day, 3 pages, 20 rows).
+- **Firm service options** (`709f198`): [`firm-service-architecture.md`](firm-service-architecture.md).
+
 ### First Live VM Deployment (`alpha`, 29–30 Dec 2026)
 - Provisioned Oracle VM (`ubuntu@129.225.76.254`, Ubuntu 26.04, Python 3.14.4, 951 MB RAM + 6 GB swap, 33 GB free disk):
   - Installed `python3-venv`, `git`, `curl`, and Caddy `v2.11.9`.
@@ -44,15 +53,15 @@ Deployment instructions: [`deploy/DEPLOYMENT.md`](../deploy/DEPLOYMENT.md) and [
 ## 2. Remaining for Jan 2027 Alpha Public Launch
 
 ### A. Bank Statement Module & Core Extraction Quality
-- [ ] Fix the **2 failing bank statement layouts** among the 12 local samples (and reduce extra rows reported in `PRODUCT.md`).
-- [ ] Test and verify **real redacted scanned, Hindi, and Gujarati** bank statements (not yet tested on real samples).
-- [ ] Write **amounts as real numbers** (not text) in `export_xlsx` so totals can be summed in Excel (`docs/invoice-to-excel-analysis.md`).
-- [ ] Fix the browser running-balance check for comma-formatted numbers (e.g., `2,13,530.00`), or add a real **server-side balance / totals check** before making any verification claims publicly.
+- [ ] **Partly done:** the 2 failing bank statement layouts (Barclays, Bank of America) are improved, not fixed: Barclays 47 to 30 rows, balances agree on 27 of 27 checked; Bank of America 54 to 35 rows, about nine extra rows remain. Across the 121 example statements, 73 read cleanly, 28 have extra rows and 15 read wrong (details in section 1, "Built since"). Still open: the 15 wrong and 28 extra-row layouts, and classing the five formerly refused.
+- [ ] Test and verify **real redacted scanned, Hindi, and Gujarati** bank statements (not yet tested on real samples; the 121 examples are public English-language and a few other-language statements, not real client files).
+- [ ] Write **amounts as real numbers** (not text) in `export_xlsx` so totals can be summed in Excel (`docs/invoice-to-excel-analysis.md`). Unchanged: cells are still exported as text.
+- [x] The browser running-balance check reads comma-formatted numbers (`2,13,530.00`, thousands grouping, CR/DR, parentheses); checked in `frontend/lib/results.ts` and its tests. Still open: a real **server-side balance / totals check** before making any verification claims publicly (the browser check is an editor hint only).
 - [ ] Address known `doc_table` limits as real samples hit them:
   - Very tight column gutters merging.
   - Multiple tables in one document.
   - Footers appearing on < 60% of pages turning into rows.
-  - Section headings inside multi-section statements turning into rows.
+  - Section headings inside multi-section statements turning into rows (fixed for tables whose first column holds dates; not for others; see `backend/modules/doc_table/README.md`, "Known limits").
   - Headerless tables losing the first row.
 - [ ] Verify Excel opens exported files with images/details cleanly without any silent repair warning (`2026-12-25-document-details.md`).
 - [ ] Run the VM OCR benchmark (`deploy/RUNBOOK.md` step 9) with real samples inside `MemoryMax=320M`, record pages/hour and peak RSS in `backend/modules/ocr_liteparse/context.md`, and tune `MemoryMax` values accordingly.
@@ -82,6 +91,7 @@ Deployment instructions: [`deploy/DEPLOYMENT.md`](../deploy/DEPLOYMENT.md) and [
   - Update Google OAuth authorised JavaScript origin to `https://lipiparse.rdodiya.online`.
 - [ ] Add **OpenAnalytics** (`every-app/open-analytics`, EveryApp/Cloudflare Workers & D1) and/or **Cloudflare Web Analytics**; in the **same commit**, update `frontend/lib/csp.ts` and `frontend/content/privacy.md` (PRD Q38).
 - [ ] Set up **OpenSEO** (`every-app/open-seo` + DataForSEO API key) on EveryApp/Cloudflare or a separate machine (**not** Docker on the 951 MB VM).
+- [ ] Per-bank pages: only for banks whose sample statements were actually run and read correctly; the rule, candidate list and page template are in [`launch-concepts-brief.md`](launch-concepts-brief.md#per-bank-pages-plan). Not built.
 - [ ] Verify root `robots.txt` & `sitemap.xml`, register Google Search Console (Domain property) and Bing Webmaster Tools, add JSON-LD (`SoftwareApplication`, `FAQPage`, `Organization`), decide AI-crawler rules in `frontend/app/robots.ts`, and consider adding `/llms.txt`.
 - [ ] Set up bot/AI-crawler traffic tracking via Cloudflare edge logs or Caddy access log parsing (`Googlebot`, `Bingbot`, `OAI-SearchBot`, `GPTBot`, `ClaudeBot`, `PerplexityBot`).
 - [ ] Legal review of `frontend/content/terms.md` and `frontend/content/privacy.md` (legal entity name, postal address, governing law, data-protection rights for international/EU/UK/India users).
@@ -108,7 +118,7 @@ Options, firm-wide limits, extra work, sign-in methods and firm package dimensio
 
 ### C. Product & Infrastructure Expansion (Deferred)
 - [ ] **Invoices (`document.invoice`):** build Option 1 or Option 2 per [`docs/invoice-to-excel-analysis.md`](invoice-to-excel-analysis.md) using real redacted invoices; update `frontend/content/invoices.md` and landing card.
-- [ ] **Accounting export modules:** Tally XML / Miracle Excel (India CA demand) and QBO / OFX / QIF / Xero CSV (international demand).
+- [ ] **Accounting export modules:** Tally XML / Miracle Excel (India CA demand) and QBO / OFX / QIF / Xero CSV (international demand). What competitors publicly say about Tally voucher types and ledger names, and what is still unknown, is in [`ledgerconnect-competitor-analysis.md`](ledgerconnect-competitor-analysis.md#tally-voucher-types-and-ledger-names-competitors-from-public-pages-read-30-dec-2026); confirm with a CA and a real Tally Prime import before building.
 - [ ] **Batch multi-file uploads** and **Google Drive live OAuth verification** (`DRIVE_ENABLED=0` today, requires Google `drive.file` verification).
 - [ ] **S3-compatible storage adapter** (Oracle Object Storage or similar) for moving beyond local disk.
 - [ ] **Raise `maxFileMb` to `30`** if needed: update `public-config.json` (`30`), `OCR_MAX_FILE_MB=32`, Caddy `max_size 32MB`, `MAX_CONCURRENT_UPLOADS=1`, and `MemoryMax` on `core`/`worker` (e.g., `256M`).

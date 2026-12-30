@@ -335,6 +335,8 @@ Read the numbers from step 9 first. If the sum of idle RSS plus the OCR peak plu
 
 ## What has NOT been verified (no VM was available)
 
+*Update 30 December 2026: `install_client.sh` was run once on an Oracle VM (client `alpha`) and the services came up; the live checks and the tessdata checksums passed, per `docs/jan-release-and-firm-roadmap.md`. The list below was written before that run and has not been re-ticked item by item. The VM OCR benchmark, Google sign-in end to end and the second-client install are still not done.*
+
 Everything below the unit-test level. Verified locally on Windows only: the registry reports each client's own module URL
 (Python test and `deploy/test_two_clients.sh` under Git Bash), the installer's validation and `--dry-run` output, `bash -n`
 of the installer, config-variable drift, the unit files' required directives and the Caddyfile's required lines (text

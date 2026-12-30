@@ -16,7 +16,7 @@ searches them, and then exports.
 | Feature | What it does | State |
 |---|---|---|
 | Sign in with Google | Shows the user's name, email and picture | built |
-| Upload | PDF, PNG, JPG, TIFF, up to 10 MB by default | built |
+| Upload | PDF, PNG, JPG, TIFF and Word `.docx`, up to 10 MB by default | built |
 | Password-protected PDFs | Opened with the user's password, which is not stored | built, not tried end to end with samples |
 | Reading the file | Uses the PDF's own text, and OCR for scans (English, Hindi, Gujarati) | built; scans, Hindi and Gujarati not yet tested on real samples |
 | Table extraction | One row per transaction, including descriptions that wrap over lines | built; see "Known limits" |
@@ -32,8 +32,8 @@ searches them, and then exports.
 | Plans and demo limits | Free trial, page packs, annual plan, set in a config file | built; online payment not built |
 | Contact form for firms | Opens an email | built |
 | Encrypted uploaded files | Files on disk are encrypted | built, on branch `feat/file-encryption` |
-| Customer details and images in Excel | Everything above the table, on its own sheet | planned |
-| Word documents | `.docx` input | not supported yet |
+| Customer details and images in Excel | The lines above and below the table, and the bank's pictures, in the same sheet; the details can be edited in the result screen | built (open check: Excel opens it with no silent repair prompt) |
+| Word documents | `.docx` input | built: text and tables are read directly, no OCR; text in pictures, headers, footers, text boxes and nested tables are not read; the original is download-only |
 | GST invoices, holding statements | Specific checks per document type | planned |
 
 ### How it is built
@@ -57,8 +57,10 @@ The target server is small: one VM with 1 GB RAM, no database server, no Docker,
 
 ### Known limits
 
-- Of 12 sample bank statements, Barclays and Bank of America layouts still come out wrong. Some others have a few
-  extra rows.
+- Of 12 sample bank statements, Barclays and Bank of America layouts came out wrong. Both improved (Barclays 47 to 30
+  rows with its balances agreeing on 27 of 27 checked; Bank of America 54 to 35 rows, about nine extra rows left) and
+  neither is perfect. On 121 public example statements (run locally), 73 read cleanly, 28 have extra rows and 15 read
+  wrong, by the share of rows carrying an amount (a heuristic, not a hand check).
 - The app does not yet check that running balances add up, so it can show a wrong table without a warning.
 
 ## 2. The question: where should the parsed data live?
