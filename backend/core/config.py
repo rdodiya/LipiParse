@@ -41,6 +41,12 @@ class Config:
     max_module_response_mb: int = 12  # largest module answer the worker reads, MB (the OCR JSON of a job)
     retention_days: int = 30
     demo_retention_hours: int = 720  # 30 days, matching the site's "kept for 30 days"
+    # Rate limits (core/ratelimit.py), per minute unless noted; 0 switches one off.
+    rate_limit_ip_per_min: int = 600  # any route, per client IP (a firm's office shares one address)
+    rate_limit_status_per_min: int = 60  # GET /status, per client IP, in a bucket of its own (the uptime check)
+    rate_limit_user_per_min: int = 300  # any signed-in route, per user
+    rate_limit_jobs_per_min: int = 10  # POST /jobs, per user
+    rate_limit_password_attempts: int = 5  # wrong PDF passwords per user and file name per 15 minutes (per IP: 4 times that)
     # Google Drive (core/drive.py). Off by default; on needs all four below. The secret and the key: environment only.
     drive_enabled: bool = False
     drive_client_id: str = ""
@@ -48,6 +54,10 @@ class Config:
     drive_redirect_uri: str = ""
     drive_token_key: str = field(default="", repr=False)  # Fernet key(s), comma separated: the first encrypts
     file_key: str = field(default="", repr=False)  # AES-256 key(s) for stored files, comma separated: the first encrypts
+
+
+RATE_LIMITS = ("rate_limit_ip_per_min", "rate_limit_status_per_min", "rate_limit_user_per_min", "rate_limit_jobs_per_min",
+               "rate_limit_password_attempts")  # their env names are the upper-case field names
 
 
 def drive_problem(config: Config) -> str | None:
@@ -117,6 +127,10 @@ def load_config(env_file: str = "core.env") -> Config:
     config.max_module_response_mb = int(env.get("MAX_MODULE_RESPONSE_MB", config.max_module_response_mb))
     config.retention_days = int(env.get("RETENTION_DAYS", config.retention_days))
     config.demo_retention_hours = int(env.get("DEMO_RETENTION_HOURS", config.demo_retention_hours))
+    for name in RATE_LIMITS:
+        setattr(config, name, int(env.get(name.upper(), getattr(config, name))))
+        if getattr(config, name) < 0:
+            raise ValueError(f"{name.upper()} must be 0 (off) or more")
     config.drive_enabled = on(env.get("DRIVE_ENABLED"))
     config.drive_client_id = env.get("DRIVE_CLIENT_ID", "").strip()
     config.drive_client_secret = env.get("DRIVE_CLIENT_SECRET", "").strip()

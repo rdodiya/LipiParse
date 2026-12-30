@@ -29,6 +29,7 @@ types or business rules and never imports `modules/`; it reaches modules over HT
 | `policy_client.py` | `PolicyClient.authorize(..., email=, ip=) -> Decision` before a job, `PolicyClient.usage(...)` after, `PolicyClient.balance(...)` for `/me/plan`: allow when no `policy` module is configured |
 | `plan.py` | `GET /me/plan` |
 | `identity.py` | `verify_google_token(id_token, config, transport) -> Caller{client_id, user_id, email}`, `client_ip(request, trusted_proxies)` |
+| `ratelimit.py` | `RateLimiter` (fixed window, bounded memory), `RateLimitMiddleware` (per IP), `RateLimited` / `too_many` (the 429): see Rate limiting |
 | `retention.py` | `run_retention(now) -> RetentionReport` and the `python -m core.retention` CLI |
 | `config.py` | `Config`, `load_config()`: reads `core.env`, then the environment; `drive_problem(config)` |
 | `drive.py` | Google Drive: `DriveClient` protocol, `HttpDriveClient` (OAuth + Drive v3 over httpx), `keys(config)` (Fernet), the `/me/drive/*` and `/jobs/{id}/drive/retry` routes |
@@ -58,6 +59,11 @@ process environment, which wins.
 | `MAX_REQUEST_BODY_KB` | `128` | Largest JSON request body, in KB, counted while it arrives and checked before the body is parsed and before sign-in (`413 payload_too_large`). Uploads (`POST /jobs`) are capped at `limits.maxFileMb` of the public config plus 1 MB of multipart envelope (`413 file_too_large`) and a result edit (`PATCH /jobs/{id}/result`) at 10 MB; the upload limit is the one value that the core, the site's file check and the docs for Caddy and the ocr module follow |
 | `MAX_CONCURRENT_UPLOADS` | `2` | Uploads (`POST /jobs`) read and stored at the same time; one more is answered `503 uploads_busy` (retryable: the site says to try again in a moment). An upload is also signed in before its body is read (no or a bad token: `401`, body unread). Each upload holds about three times the file while it is checked and stored (a 6.8 MB PDF added about 21 MB), against `MemoryMax=128M` |
 | `MAX_MODULE_RESPONSE_MB` | `12` | Largest answer the worker reads from a module, MB, counted as it arrives; past it the job fails with `module_response_too_large`, without a retry. The largest ordinary OCR answer (20,000 blocks holding 1,000,000 Gujarati characters, and 20 pictures within 5 MB) is about 12 MB; measured on Windows, reading and decoding it takes the worker from 66 MB to 116 MB |
+| `RATE_LIMIT_IP_PER_MIN` | `600` | Requests per minute per client IP, on every route, counted before sign-in or any body is read (`429 rate_limited`, retryable, `Retry-After`). High on purpose: a firm's office shares one address and the site polls job status. `0` switches it off. See Rate limiting below |
+| `RATE_LIMIT_STATUS_PER_MIN` | `60` | `GET /status` per IP, in a bucket of its own: the uptime check is never counted against `RATE_LIMIT_IP_PER_MIN`. `0` = off |
+| `RATE_LIMIT_USER_PER_MIN` | `300` | Requests per minute per signed-in user (tenant and user id), after the token is checked. `0` = off |
+| `RATE_LIMIT_JOBS_PER_MIN` | `10` | Uploads (`POST /jobs`) per minute per user, checked after sign-in and before the body is read. `0` = off |
+| `RATE_LIMIT_PASSWORD_ATTEMPTS` | `5` | Wrong passwords for a locked PDF per user and file name per 15 minutes; one IP may fail 4 times that across all files. `0` = off |
 | `RETENTION_DAYS` | `30` | Every job's lifetime (PRD 10.1). The history-off grace is fixed at 7 days (`history.GRACE`) |
 | `DRIVE_ENABLED` | off | `1` turns Google Drive on (`drive: true` in `/public-config`). Then the four below are required: the core and the worker refuse to start without them or with a malformed key |
 | `DRIVE_CLIENT_ID` | (empty) | The Web OAuth client used for Drive (a separate client from sign-in is fine) |
@@ -92,6 +98,27 @@ running never looks at the token, so a token that expires mid-job does not affec
 - **Client IP** (sent to the policy as `caller.ip`): the peer address. Only when the peer is in `TRUSTED_PROXIES` is
   `X-Forwarded-For` read, taking its rightmost address that is not a trusted proxy (addresses to its left come from the
   client and can be forged).
+
+## Rate limiting
+
+`ratelimit.py`: `RateLimiter` is an in-process fixed-window counter (injectable clock, at most 50,000 keys: expired keys are
+swept first, then the oldest dropped, so memory is bounded). Four ceilings, all `429 {code: "rate_limited", retryable: true}`
+with `Retry-After` (seconds), in the order a request meets them:
+
+1. **Per IP, every route** (`RateLimitMiddleware`, outside the body limit and inside CORS, so the 429 carries CORS headers):
+   `RATE_LIMIT_IP_PER_MIN`. The IP is `identity.client_ip`, so `X-Forwarded-For` counts only when the peer is in
+   `TRUSTED_PROXIES` (the rightmost hop that is not a proxy). Without `TRUSTED_PROXIES` behind Caddy every user would share
+   `127.0.0.1`: the installer requires it. `GET /status` has its own bucket (`RATE_LIMIT_STATUS_PER_MIN`), so the uptime check
+   never fails because the API is busy. CORS preflights are answered before this runs and are not counted.
+2. **Per user, uploads** (`body_limit`, after the sign-in it already does, before the body is read): `RATE_LIMIT_JOBS_PER_MIN`.
+3. **Per user, any signed-in route** (`jobs.caller`): `RATE_LIMIT_USER_PER_MIN`.
+4. **Wrong passwords** (`jobs.read_pdf_guarded`): only a `password_wrong` answer counts (the first upload of a locked file has
+   no password and is the normal prompt). Keys: user plus file name, and IP (4 times the per-file limit), 15 minute window.
+   At the limit even the right password is refused until the window ends, which is what stops guessing.
+
+Limits live in one process and reset when it restarts; the window is fixed, so a burst can straddle two windows. This is the
+inner layer that knows users; Caddy or Cloudflare in front (connection and request ceilings, bot rules) is the outer one and
+complements it. The `policy` module's scan counts (trial, per IP per day) are separate and still apply.
 
 ## Retention
 
@@ -571,5 +598,5 @@ The frontend (`frontend/public/config.json` has `apiBase` `http://localhost:8000
 ## Test
 
 ```
-python -m pytest tests/test_tenancy.py tests/test_pipeline.py tests/test_export.py tests/test_identity.py tests/test_retention.py tests/test_history_search.py tests/test_revisions.py tests/test_pdf_unlock.py tests/test_locked_pdf.py tests/test_parties.py tests/test_drive.py tests/test_templates.py tests/test_compare.py tests/test_db_encryption.py -q
+python -m pytest tests/test_tenancy.py tests/test_pipeline.py tests/test_export.py tests/test_identity.py tests/test_retention.py tests/test_history_search.py tests/test_revisions.py tests/test_pdf_unlock.py tests/test_locked_pdf.py tests/test_parties.py tests/test_drive.py tests/test_templates.py tests/test_compare.py tests/test_db_encryption.py tests/test_ratelimit.py -q
 ```

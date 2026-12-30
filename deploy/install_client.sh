@@ -116,6 +116,10 @@ if [ -f "$bundle/core.env" ]; then
     v=$(val "$bundle/core.env" "$k")
     [ -z "$v" ] || printf '%s' "$v" | grep -Eq '^[1-9][0-9]*$' || bad "$k must be a whole number of at least 1"
   done
+  for k in RATE_LIMIT_IP_PER_MIN RATE_LIMIT_STATUS_PER_MIN RATE_LIMIT_USER_PER_MIN RATE_LIMIT_JOBS_PER_MIN RATE_LIMIT_PASSWORD_ATTEMPTS; do
+    v=$(val "$bundle/core.env" "$k")
+    [ -z "$v" ] || printf '%s' "$v" | grep -Eq '^[0-9]+$' || bad "$k must be a whole number, 0 or more (0 switches that limit off)"
+  done
 fi
 
 port=""

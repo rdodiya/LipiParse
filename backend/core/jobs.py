@@ -10,6 +10,7 @@ from .config import max_file_mb
 from .identity import AuthError, Caller, caller_from_header, client_ip
 from .pdf_unlock import PdfError, looks_like_pdf, open_pdf
 from .policy_client import Decision
+from .ratelimit import PASSWORD_WINDOW, RateLimited, password_keys
 from .storage import StorageError
 from .store import Job, Store
 from .word import word_kind
@@ -35,11 +36,15 @@ class ApiError(Exception):
 
 def caller(request: Request) -> Caller:
     """Checked on every request and only then: a job already queued or running never depends on the token."""
+    config = request.app.state.config
     try:
-        return caller_from_header(request.headers.get("authorization"), request.app.state.config,
-                                  request.app.state.google_transport)
+        who = caller_from_header(request.headers.get("authorization"), config, request.app.state.google_transport)
     except AuthError as e:
         raise ApiError(e.status, e.code, e.message, e.retryable)
+    if config.rate_limit_user_per_min > 0 and (wait := request.app.state.limiter.hit(
+            f"user:{who.client_id}:{who.user_id}", config.rate_limit_user_per_min, 60)):
+        raise RateLimited(wait)
+    return who
 
 
 def authorize(request: Request, who: Caller, action: str, pages: int | None = None) -> Decision:
@@ -87,6 +92,23 @@ def read_pdf(data: bytes, password: str | None) -> tuple[bytes | None, int | Non
     return (readable if readable is not data else None), pages
 
 
+def read_pdf_guarded(request: Request, who: Caller, name: str, data: bytes, password: str | None):
+    """`read_pdf` with a cap on wrong passwords (a locked bank PDF's password is a guessable secret): each wrong one counts
+    against this user and file name and against this address; at the cap even the right password waits until the window ends."""
+    config, limiter = request.app.state.config, request.app.state.limiter
+    keys = password_keys(config, who, name, client_ip(request, config.trusted_proxies)) if password else []
+    for key, limit in keys:
+        if wait := limiter.check(key, limit, PASSWORD_WINDOW):
+            raise RateLimited(wait, f"Too many wrong passwords for this file. Try again in {max(1, round(wait / 60))} minutes.")
+    try:
+        return read_pdf(data, password)
+    except ApiError as e:
+        if e.code == "password_wrong":
+            for key, _ in keys:
+                limiter.add(key, PASSWORD_WINDOW)
+        raise
+
+
 def owned_job(job_id: str, who: Caller, store: Store) -> Job:
     job = store.get_job(who.client_id, job_id, who.owner)
     if not job:
@@ -122,11 +144,11 @@ def create_job(request: Request, file: UploadFile = File(...), party_id: str | N
             raise ApiError(404, "not_found", "No such template.")
         if template["party_id"] and template["party_id"] != (party_id or None):
             raise ApiError(422, "template_party_mismatch", "That template belongs to another party.")
-    decrypted, pages = read_pdf(data, password)
+    name = (file.filename or "upload").replace("\\", "/").rsplit("/", 1)[-1][:255] or "upload"
+    decrypted, pages = read_pdf_guarded(request, who, name, data, password)
     decision = authorize(request, who, "scan", pages)
     max_pages = decision.limits.get("max_pages")
     max_pages = max_pages if isinstance(max_pages, int) and not isinstance(max_pages, bool) else None
-    name = (file.filename or "upload").replace("\\", "/").rsplit("/", 1)[-1][:255] or "upload"
     job = store.create_job(who.client_id, who.user_id, name, data, party_id or None, file.content_type, max_pages=max_pages,
                            decrypted=decrypted, template_id=template_id or None)
     return public_job(job)

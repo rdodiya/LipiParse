@@ -145,6 +145,7 @@ refuses placeholders (`example`, `replace`, `changeme`, `.invalid`, `your-`) bef
 | `DEMO_CLIENT_IDS` | open mode: yes | Set it to the same value as `DEFAULT_CLIENT_ID`. Then each user sees only their own jobs, parties and templates. Without it, strangers would share one workspace, and the installer refuses the bundle. Leave empty for a private firm. |
 | `DEMO_RETENTION_HOURS` | no, default 720 | Lifetime of files for tenants in `DEMO_CLIENT_IDS`: 720 hours is 30 days, the site's stated period. |
 | `MAX_REQUEST_BODY_KB` | no, default 128 | Whole number, at least 1. The largest JSON request body in KB, counted as the bytes arrive and checked before anything is parsed or sign-in is checked (`413 payload_too_large`). It does not apply to uploads (`limits.maxFileMb`, below) or saved edits (10 MB). |
+| `RATE_LIMIT_IP_PER_MIN`, `RATE_LIMIT_STATUS_PER_MIN`, `RATE_LIMIT_USER_PER_MIN`, `RATE_LIMIT_JOBS_PER_MIN`, `RATE_LIMIT_PASSWORD_ATTEMPTS` | no, defaults 600, 60, 300, 10, 5 | Request rate limits (4.3): per IP (any route; `/status` in a bucket of its own), per signed-in user, uploads per user per minute, and wrong PDF passwords per user and file name per 15 minutes. Whole numbers, `0` switches one off. The per-IP count needs `TRUSTED_PROXIES=127.0.0.1`, or every visitor shares Caddy's address. |
 | `FILE_KEY` | **yes** | The encryption key, 1.5. |
 | `DRIVE_ENABLED`, `DRIVE_CLIENT_ID`, `DRIVE_CLIENT_SECRET`, `DRIVE_REDIRECT_URI`, `DRIVE_TOKEN_KEY` | only for Drive | Leave all commented out unless you completed the Google side. `DRIVE_REDIRECT_URI` is `<site-origin><base path>/workspace/settings/` and must be registered on a separate Web OAuth client. `DRIVE_TOKEN_KEY` is generated with `/opt/lipiparse/venv/bin/python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"` and must be backed up like `FILE_KEY`. Details: RUNBOOK, "Google Drive". |
 | `DEV_LOGIN` | never | Local development only. The installer refuses it. |
@@ -171,6 +172,7 @@ reject ordinary bank statements (many-page PDFs, phone photos, 300 to 500 dpi sc
 | `limits.maxFileMb` | `public-config.json` | 10 | Upload size, MB. Core (`file_too_large`), the site's file check, Caddy and `OCR_MAX_FILE_MB` follow it |
 | `MAX_REQUEST_BODY_KB` | `core.env` | 128 | Largest JSON request body, KB, before it is parsed or sign-in is checked (`payload_too_large`). Caddy's `@small` block in `deploy/Caddyfile` should not be lower |
 | `MAX_CONCURRENT_UPLOADS` | `core.env` | 2 | Uploads read and stored at the same time (`503 uploads_busy`, retryable; the site asks to try again). Each holds about three times the file. An upload without a valid sign-in is refused before its body is read |
+| `RATE_LIMIT_*` | `core.env` | see 1.4 | Requests per minute per IP and per user, uploads per user per minute, wrong PDF passwords (`429 rate_limited`, retryable, `Retry-After`). In-process: reset by a restart, one process only |
 | `MAX_MODULE_RESPONSE_MB` | `core.env` | 12 | Largest module answer the worker reads, MB (`module_response_too_large`, not retried). The largest ordinary OCR answer is about 12 MB |
 | `OCR_MAX_FILE_MB` | `deploy/modules/ocr_liteparse.conf` | 20 | Largest file the OCR module reads. Must stay above `limits.maxFileMb` |
 | `OCR_MAX_PAGE_PIXELS` | `deploy/modules/ocr_liteparse.conf` | 24,000,000 | Pixels of one rendered page or decoded image. A larger PDF page is read at a lower resolution, a larger image is refused (`page_too_large`). 24 megapixels is a 500 dpi A4 scan |
@@ -459,6 +461,7 @@ the page, so on the custom domain consider removing the two `Disallow` lines in 
 |---|---|---|
 | Google ID token on every request except `/public-config` and `/status`; allowlist (`ALLOWED_EMAIL_DOMAINS`, `ALLOWED_EMAILS`) | core | In open mode (`*`) any Google account can sign in |
 | One allowed browser origin (CORS) | core | Browsers only. A script without an `Origin` header is not stopped by it |
+| Request rate limits: per IP (every route; `/status` has its own bucket), per signed-in user, uploads per user per minute, wrong locked-PDF passwords per user and file name and per IP (`RATE_LIMIT_*`, 1.4) | core (`core/ratelimit.py`) | One process, fixed window, forgotten on restart. Per IP needs `TRUSTED_PROXIES`. A Cloudflare or other CDN in front would complement it (coarse connection and bot rules, shared across restarts); behind one, `TRUSTED_PROXIES` must list the CDN's peer address too or every user shares it. Stock Caddy has no rate limiter |
 | Upload ceiling: Caddy `request_body max_size` and the core's `maxFileMb` (413); small JSON ceiling `MAX_REQUEST_BODY_KB` on every other route, counted before parsing and sign-in | Caddy, core | Size only, not request count |
 | Page ceiling (`maxPages`), per-user and per-IP scan limits | `policy_demo` module (10 scans per IP per UTC day, 5 pages per scan) | Only when `policy` is in `modules.yaml`; counts scans, not requests; `policy_plans` is the paid variant |
 | Per-user data scoping in open mode | `DEMO_CLIENT_IDS` | Isolation, not rate control |
@@ -466,9 +469,9 @@ the page, so on the custom domain consider removing the two `Disallow` lines in 
 | Core on loopback only, API docs off (`docs_url=None`), systemd sandbox and memory caps, access log without query strings or credentials | VM units, Caddy | Memory caps contain damage; they do not refuse traffic |
 | Single OCR worker, one job at a time | worker | A queue, not a limit: I found no cap on queued jobs per user outside the policy module |
 
-**Missing, and not built:** request rate limiting of any kind (per IP or per user) in the core or in Caddy (stock Caddy has no
-rate-limit module; it needs a third-party build); a limit on attempts against a locked PDF's password (each attempt is an
-upload); an abuse limit on sign-in attempts or on unauthenticated `/public-config` and `/status`; fail2ban or similar for
+**Missing, and not built:** rate limiting in Caddy (stock Caddy has no rate-limit module; it needs a third-party build) and a
+limit shared across processes or restarts (the core's limits are in-process); a separate, tighter limit on failed sign-ins
+(they count only in the per-IP ceiling); fail2ban or similar for
 the VM's SSH and web logs; a CDN or web application firewall in front of the API; CAPTCHA on sign-in; any alert on error
 rate, disk, memory or an expired certificate; an uptime check. The contact form is a `mailto:` link and has no server-side
 endpoint to abuse. A public, open-to-everyone launch should at least decide on a CDN or rate limiter, and keep `policy_demo`
@@ -488,7 +491,7 @@ Collected from the sections above, so nothing is assumed:
 4. `robots.txt` and the sitemap are served under the project path on `github.io`, where crawlers ignore robots.txt.
 5. No AI-crawler rules, no search-engine verification file or tag.
 6. No structured data, manifest or `hreflang`. No analytics (by choice; the privacy page says so).
-7. No rate limiting, WAF, CDN, fail2ban, monitoring or alerting (4.3).
+7. Rate limiting is in the core only (in-process, 4.3); no WAF, CDN, fail2ban, monitoring or alerting.
 8. No redirect mechanism for renamed or removed pages; navigation lists are hard-coded in three files (3.1).
 9. OCR languages beyond English, Hindi and Gujarati need a code change as well as data files (1.6).
 10. The terms and privacy pages are drafts written from the code, with no company name, address or governing law. Not reviewed
@@ -533,8 +536,8 @@ what needs a deployment step or a decision, below. Placeholders as in the rest o
    repository: check them in the console. A custom domain removes that doubt.
 5. Open sign-in abuse limits: the example bundle has **no `policy` module**, so open mode would be unlimited. Add the `policy:` line
    to `modules.yaml` (`../second-example`). `policy_demo` allows 10 lifetime scans per user, 10 scans per IP address per UTC day
-   and 5 pages per scan (the table in section 0 omits the per-user limit). Neither it nor anything else limits request rate (4.3):
-   put a CDN or rate limiter in front of `<api-host>` before announcing widely, and install fail2ban on the VM.
+   and 5 pages per scan (the table in section 0 omits the per-user limit). The core limits request rate itself (`RATE_LIMIT_*`, 4.3):
+   consider a CDN in front of `<api-host>` before announcing widely, and install fail2ban on the VM.
 6. Monitoring: an outside uptime check on `https://<api-host>/status` (needs no sign-in) with an e-mail alert; one on the site.
 7. Backups and a test restore (1.9).
 

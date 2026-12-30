@@ -18,6 +18,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from .config import Config, max_file_mb
 from .identity import AuthError, caller_from_header
+from .ratelimit import too_many
 
 ENVELOPE = 1024 * 1024  # multipart boundaries, the other form fields and a password: room above the file itself
 EDIT = re.compile(r"^/jobs/[^/]+/result$")
@@ -61,10 +62,13 @@ class BodyLimitMiddleware:
         too_big = declared.isdigit() and int(declared) > limit
         if scope["method"] == "POST" and scope["path"] == "/jobs" and not too_big:
             try:  # the route signs in again (the token is checked per request); this only keeps anonymous bodies unread
-                await run_in_threadpool(caller_from_header, Headers(scope=scope).get("authorization"), self.config,
-                                        scope["app"].state.google_transport)
+                who = await run_in_threadpool(caller_from_header, Headers(scope=scope).get("authorization"), self.config,
+                                              scope["app"].state.google_transport)
             except AuthError as e:
                 return await refusal(e.status, e.code, e.message, e.retryable)(scope, receive, send)
+            per_min = self.config.rate_limit_jobs_per_min
+            if per_min > 0 and (wait := scope["app"].state.limiter.hit(f"jobs:{who.client_id}:{who.user_id}", per_min, 60)):
+                return await too_many(wait, f"Too many uploads. Try again in {wait} seconds.")(scope, receive, send)
             if self.uploads >= self.config.max_uploads:
                 return await refusal(503, "uploads_busy", "Too many files are being uploaded right now.", retryable=True)(scope, receive, send)
             self.uploads += 1
