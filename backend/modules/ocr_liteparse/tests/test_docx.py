@@ -97,8 +97,10 @@ def test_merged_cells_and_a_wrapped_cell_stay_one_row():
         cell.text = text
     t.rows[2].cells[0].merge(t.rows[2].cells[1]).text = "Closing"
     t.rows[2].cells[4].text = "8,750.00"
-    columns, rows, _ = table.parse(Ocr(**read(save(doc))))
-    assert len(rows) == 2 and rows[0][columns[1]["field"]] == values[1].strip()
+    columns, rows, details = table.parse(Ocr(**read(save(doc))))
+    # the undated closing-balance line leaves the table for the details; the wrapped cell stays one row
+    assert len(rows) == 1 and rows[0][columns[1]["field"]] == values[1].strip()
+    assert any("Closing" in d["label"] + d["value"] for d in details)
 
 
 def test_pages_are_estimated_from_the_layout_and_page_breaks():
