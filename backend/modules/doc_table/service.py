@@ -9,16 +9,18 @@ How a table is rebuilt (geometry only, so it is script-neutral: Gujarati, Hindi 
     taken for it; inside the rows a date line without amounts or a wrapped narration line does not end that run; a
     digit-free line just above or below it, not wholly right of its end (a margin note), is part of it (two-line headers). When no row has an amount, the
     header is the first line with at least as many cells as the most common multi-cell line.
-    Lines above the header are dropped, and so are repeated headers, a page's lines above a repeated header when no
+    Lines above the header are dropped, and so are repeated headers (also one with the same cell count and first and last
+    cell, 'Date | Transaction description | Amount' over a sub-table), a page's lines above a repeated header when no
     money row precedes it, and page furniture: a line printed at the same height on most pages (address block,
     "Page 2 of 15", an account number), and pages without a money row once the table has begun. The table ends at
     another text line after its last row (a fee summary, a second table). Under a page's last transaction (a dated line or a
-    row with an amount the line above does not repeat), a line that starts in the first column or is more than WRAP x height below the line above it, and
-    all lines after it, are not rows (a footer): they are details.
+    row with an amount the line above does not repeat), a line that starts in the first column or is more than WRAP x
+    height below the line above it, and all lines after it, are not rows (a footer): they are details. In such a table
+    (first column holds dates) an undated 'Total ...' line, section title or opening/closing balance line is a detail too.
  4. Columns are the horizontal bands where text lies in more than LOW of the table's rows, so left aligned text and
     right aligned numbers (whose left edges differ) land in the same band, and a summary or address line that crosses
     the gaps does not merge the columns. A header word over no band is a column of its own (a column empty in most
-    rows). Each cell goes to the band it overlaps most; each header block too.
+    rows); a headerless band holding a few non-amount tokens is not (they join the text column on its left). Each cell goes to the band it overlaps most; each header block too.
  5. Lines are gathered into rows (join_wrapped): a line with a date (first column) starts a row, and so does a dateless
     line with an amount (a second entry on the same day) unless it sits right by a row line it completes. Between two
     row lines the boundary is the widest vertical gap, so wrapped narrations join the right row whether cells are top,
@@ -146,6 +148,25 @@ def starts_dated(line: Line) -> bool:
     return bool(DATE.match(line[0].text))
 
 
+BALANCE_LINE = r"(?:opening|closing|beginning|ending|previous|balance)\b"  # a line's first words: a balance, no transaction
+
+
+def is_date_cell(c: Cell) -> bool:
+    return bool(DATE.match(c.text)) and len(c.text) <= 24
+
+
+def not_a_transaction(line: Line, end: float, below: Line | None = None) -> bool:
+    """In a table whose first column (left of x = `end`) holds dates: a line with no date there that is a 'Total ...' line,
+    or one that starts in the first column and is a section title (no amount, and no amount line under it that it goes
+    with) or an opening/closing balance line. `below` is the next line on the page."""
+    lead = line[0].x0 < end
+    goes_on = (below is not None and is_row(below) and not DATE.match(below[0].text)  # 'MAY 2 narration', amounts on the next line
+               and not re.match(rf"total\b|{BALANCE_LINE}", below[0].text, re.I))
+    return not any(DATE.match(c.text) for c in line if c.x0 < end) and bool(  # (a date run into its narration is a date too)
+        re.match(r"total\b", line[0].text, re.I)
+        or (lead and (not any(is_amount(c.text) for c in line) and not goes_on or re.match(BALANCE_LINE, line[0].text, re.I))))
+
+
 def wrapped(line: Line, above: Line | None, head: Line | None, height: float) -> bool:
     """A line right under a row (within WRAP x the text height) that starts past the first column (right of the
     header's first cell) is that row's narration going on, not a header or a label."""
@@ -262,8 +283,12 @@ def parse(ocr: Ocr) -> tuple[list[dict], list[dict], list[dict]]:
     if stacked(hi + 1):
         heads.append(lines[hi + 1])  # "Init." over "Br"
     head_keys = [key(line) for line in heads]
+
+    def is_head(line: Line) -> bool:  # the header again, as printed over a sub-table (its middle words may differ)
+        k = key(line)
+        return k == header_key or (is_text(line) and len(k) == len(header_key) and k[0] == header_key[0] and k[-1] == header_key[-1])
     # (page, line) of every line the table uses, for the details: its header lines and their repeats, then the kept lines
-    consumed = {(p, i) for p in range(hp, len(pages)) for i, line in enumerate(pages[p][0]) if key(line) in head_keys}
+    consumed = {(p, i) for p in range(hp, len(pages)) for i, line in enumerate(pages[p][0]) if key(line) in head_keys or is_head(line)}
 
     # Page furniture: a line printed at the same height on most pages, word for word ("Account Number: 0006950122"),
     # or digits aside when it has no money amount ("Page 2 of 5"; a row's 1,250.00 makes it unlike any other page's).
@@ -288,12 +313,12 @@ def parse(ocr: Ocr) -> tuple[list[dict], list[dict], list[dict]]:
     for p in range(hp, len(pages)):
         lines = pages[p][0]
         start = hi + 1 if p == hp else 0
-        repeat = next((i for i, line in enumerate(lines) if key(line) == header_key), None) if p > hp else None
+        repeat = next((i for i, line in enumerate(lines) if is_head(line)), None) if p > hp else None
         if repeat is not None and not any(is_row(line) and has_money(line) for line in lines[:repeat]):
             start, under = repeat + 1, True  # a repeated header: the page's title lines above it go too
         page = []
         for i, line in enumerate(lines[start:], start):
-            if key(line) == header_key:
+            if is_head(line):
                 under = True
             elif key(line) not in head_keys and not furniture(p, line):
                 # a text line above a page's first row is a page heading (a logo read differently), not another table;
@@ -312,6 +337,9 @@ def parse(ocr: Ocr) -> tuple[list[dict], list[dict], list[dict]]:
     median_height = statistics.median(h for _, h in pages)
     gap = CELL_GAP * median_height
     body = owned or [line for _, line in kept if is_row(line)] or [line for _, line in kept if len(line) >= 2]
+    dates = [line[0] for line in body if is_date_cell(line[0])]
+    if dates and 3 * len(dates) >= len(body):  # mostly dated: summary boxes and totals must not merge the columns
+        body = [line for line in body if not not_a_transaction(line, max(c.x1 for c in dates))] or body
     bs = bands([(c.x0, c.x1) for line in body for c in line], gap, int(LOW * len(body)))
     head_parts = [part for line in heads for c in line for part in c.parts]
     lone = [(x0, x1) for x0, x1, _ in head_parts if not any(x0 < b1 and x1 > b0 for b0, b1 in bs)]
@@ -329,24 +357,30 @@ def parse(ocr: Ocr) -> tuple[list[dict], list[dict], list[dict]]:
         return [c for c in line if c.x0 < bs[0][1]]  # starts in the first column (however far it runs on)
 
     def dated(line: Line) -> bool:
-        return any(DATE.match(c.text) and len(c.text) <= 24 for c in first_column(line))
+        return any(is_date_cell(c) for c in first_column(line))
     if any(dated(line) for _, line in kept):  # a table whose first column holds dates; other tables are left as they are
-        drop = set()
+        # a section title (starts in the first column, no date, no amount) or a 'Total ...' line is not a transaction
+        drop = {k for k, (p, line) in enumerate(kept)
+                if not_a_transaction(line, bs[0][1], kept[k + 1][1] if k + 1 < len(kept) and kept[k + 1][0] == p else None)}
+        junk = set(drop)
         for p in {p for p, _ in kept}:
-            ks = [k for k, (q, _) in enumerate(kept) if q == p]
+            all_ks = [k for k, (q, _) in enumerate(kept) if q == p]
+            ks = [k for k in all_ks if k not in junk]
+            if not ks:
+                continue
             # A row line that only repeats the amounts of the line above it (a text layer that prints the running balance down
             # the whole page) does not hold the tail open; a dated line or a row with a new amount does.
             def fresh(j: int) -> bool:
                 line, above = kept[ks[j]][1], {c.text for c in kept[ks[j - 1]][1]} if j else set()
                 return dated(line) or (is_row(line) and not all(c.text in above for c in line if is_amount(c.text)))
-            tail = max((j for j in range(len(ks)) if fresh(j)), default=len(ks) - 1)
-            prev, stop = kept[ks[tail]][1][0].y, False
-            for k in ks[tail + 1:]:
+            tail = ks[max((j for j in range(len(ks)) if fresh(j)), default=len(ks) - 1)]
+            prev, stop = kept[tail][1][0].y, False
+            for k in (k for k in all_ks if k > tail):
                 line = kept[k][1]
                 stop = stop or bool(first_column(line)) or line[0].y - prev > WRAP * median_height
                 if stop:
                     drop.add(k)
-                else:
+                elif k not in junk:
                     prev = line[0].y
         kept, kept_at = [x for k, x in enumerate(kept) if k not in drop], [x for k, x in enumerate(kept_at) if k not in drop]
     consumed |= set(kept_at)
@@ -366,6 +400,17 @@ def parse(ocr: Ocr) -> tuple[list[dict], list[dict], list[dict]]:
             i = band_of(c.x0, c.x1, bs)
             cells[i] = f"{cells[i]} {c.text}" if cells[i] else c.text
         table.append(cells)
+    # A headerless band holding a few non-amount tokens (a 'CO' drifting right of a narration) is no column: they join the
+    # text column on their left.
+    def mostly_amounts(i: int) -> bool:
+        return 2 * sum(is_amount(r[i]) for r in table if r[i]) > sum(bool(r[i]) for r in table)
+    for i in range(1, len(bs)):
+        vals = [r[i] for r in table if r[i]]
+        left = max((j for j in range(i) if headers[j] or any(r[j] for r in table)), default=None)
+        if (vals and not headers[i] and 4 * len(vals) <= len(table) and not any(map(is_amount, vals))
+                and left is not None and not mostly_amounts(left)):
+            for r in table:
+                r[left], r[i] = f"{r[left]} {r[i]}".strip(), ""
     used = [i for i in range(len(bs)) if headers[i] or any(r[i] for r in table)]  # a band no cell went to is no column
     headers, table = [headers[i] for i in used], [[r[i] for i in used] for r in table]
     fields = field_ids(headers)

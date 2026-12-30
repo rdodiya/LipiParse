@@ -260,6 +260,43 @@ def test_a_row_with_a_new_amount_after_the_last_recognised_date_is_still_a_row()
     assert [r["narration"] for r in rows][-2:] == ["Garbled date", "Next"]
 
 
+def sectioned(variant: str = "Description", co: bool = False) -> list[dict]:
+    """A statement with sub-tables under one header (as printed): rows, a 'Total' line, a section title, the header again
+    (its middle word may differ), more rows. `co`: a short token at a drifting x between the narration and the amount."""
+    def section(y0: float, n: int, sign: str) -> list[dict]:
+        out = []
+        for i in range(n):
+            y = y0 + 20 * i
+            out += s.statement_row(y, f"0{i + 1}/07/24", f"CARD PURCHASE {i + 1}", f"{sign}{i + 1}0.00")
+            if co and i == 1:
+                out.append(s.block("CO", 330 + 4 * len(out), y))
+        return out
+    blocks = [s.block("Date", 40, 100), s.block("Description", 120, 100), s.right("Amount", 520, 100)] + section(125, 4, "")
+    blocks += [s.block("Total deposits", 120, 205), s.right("$100.00", 520, 205), s.block("Other subtractions", 40, 245)]
+    blocks += [s.block("Date", 40, 270), s.block(variant, 120, 270), s.right("Amount", 520, 270)] + section(295, 4, "-")
+    blocks += [s.block("Total other subtractions", 120, 375), s.right("-$100.00", 520, 375)]
+    return blocks
+
+
+def test_a_repeated_header_whose_middle_word_differs_is_a_header_not_a_row():
+    columns, rows, _ = service.parse(ParseRequest(ocr=s.ocr(s.page(1, sectioned("Transaction description"))), document_type="table").ocr)
+    assert [c["header"] for c in columns] == ["Date", "Description", "Amount"]
+    assert [r["date"] for r in rows if r["date"]] == [f"0{i}/07/24" for i in (1, 2, 3, 4)] * 2
+    assert not [r for r in rows if "Transaction description" in str(r)]
+
+
+def test_section_titles_and_total_lines_inside_a_dated_table_are_details_not_rows():
+    _, rows, details = service.parse(ParseRequest(ocr=s.ocr(s.page(1, sectioned())), document_type="table").ocr)
+    assert len(rows) == 8 and all(r["date"] for r in rows)
+    assert {"Other subtractions", "Total deposits", "Total other subtractions"} <= {d["label"] for d in details}
+
+
+def test_a_few_stray_tokens_between_the_narration_and_the_amount_make_no_column():
+    columns, rows, _ = service.parse(ParseRequest(ocr=s.ocr(s.page(1, sectioned(co=True))), document_type="table").ocr)
+    assert [c["header"] for c in columns] == ["Date", "Description", "Amount"]
+    assert sum("CO" in r["description"].split() for r in rows) == 2
+
+
 def test_page_furniture_repeated_on_every_page_is_not_a_row():
     """No repeated header on page 2; the bank's address block and the 'Page n of 2' footer repeat on both pages."""
     def furniture(n: int) -> list[dict]:
