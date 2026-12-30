@@ -333,6 +333,9 @@ class Store:
                 db.execute("DELETE FROM results WHERE job_id = ?", (job_id,))
                 db.execute("DELETE FROM images WHERE job_id = ?", (job_id,))
                 db.execute("DELETE FROM search_index WHERE client_id = ? AND job_id = ?", (client_id, job_id))
+        if deleted:  # secure_delete zeroes the freed pages, but the WAL still holds the earlier versions of them: fold it back and truncate
+            with self._db() as db:
+                db.execute("PRAGMA wal_checkpoint(TRUNCATE)")  # ponytail: a reader mid-query delays the truncate; the next write or checkpoint finishes it
         return bool(deleted)
 
     # ---- parties (core/parties.py holds the name rules) ----

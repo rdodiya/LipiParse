@@ -137,7 +137,9 @@ the run carries on. `now` is injectable for tests (the API's clock is `app.state
 The nightly CLI needs `FILE_KEY` in the same `core.env` as the app, because it opens the encrypted `core.db`. With no key,
 or a key that does not open it, it prints one line to stderr and exits 1 (no traceback, nothing created or changed).
 
-`Store.delete_job` deletes the file first, then the row, results and search rows in one transaction. If the file delete
+`Store.delete_job` deletes the file first, then the row, results, pictures and search rows in one transaction, then folds the
+WAL back and truncates it (`wal_checkpoint(TRUNCATE)`): `secure_delete` zeroes the freed pages, but the WAL would otherwise
+keep the earlier versions, readable with the key (`tests/test_access_audit.py` decrypts the pages to check). If the file delete
 fails, nothing changes; if the database step fails after it, the job stays listed without its file (download: `404`)
 and the next run finishes the delete. Document content is never left behind with no job pointing at it.
 
