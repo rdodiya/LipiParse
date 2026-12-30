@@ -7,13 +7,13 @@ How a table is rebuilt (geometry only, so it is script-neutral: Gujarati, Hindi 
  3. Rows are lines with two or more cells, one of them an amount. The header is the text line (no digits) that heads the
     most rows with the most common cell count (or a date), so an address block or a summary box above the table is not
     taken for it; inside the rows a date line without amounts or a wrapped narration line does not end that run; a
-    digit-free line just above or below it is part of it (two-line headers). When no row has an amount, the
+    digit-free line just above or below it, not wholly right of its end (a margin note), is part of it (two-line headers). When no row has an amount, the
     header is the first line with at least as many cells as the most common multi-cell line.
     Lines above the header are dropped, and so are repeated headers, a page's lines above a repeated header when no
     money row precedes it, and page furniture: a line printed at the same height on most pages (address block,
     "Page 2 of 15", an account number), and pages without a money row once the table has begun. The table ends at
-    another text line after its last row (a fee summary, a second table). Under a page's last transaction (a dated line or one
-    with an amount), a line that starts in the first column or is more than WRAP x height below the line above it, and
+    another text line after its last row (a fee summary, a second table). Under a page's last transaction (a dated line or a
+    row with an amount the line above does not repeat), a line that starts in the first column or is more than WRAP x height below the line above it, and
     all lines after it, are not rows (a footer): they are details.
  4. Columns are the horizontal bands where text lies in more than LOW of the table's rows, so left aligned text and
     right aligned numbers (whose left edges differ) land in the same band, and a summary or address line that crosses
@@ -253,7 +253,8 @@ def parse(ocr: Ocr) -> tuple[list[dict], list[dict], list[dict]]:
 
     def stacked(j: int) -> bool:  # a line without digits just above or below the header is part of it
         return 0 <= j < len(lines) and abs(lines[j][0].y - lines[hi][0].y) <= STACKED * height and not any(
-            ch.isdigit() for c in lines[j] for ch in c.text)
+            ch.isdigit() for c in lines[j] for ch in c.text) and any(
+            c.x0 < lines[hi][-1].x1 for c in lines[j])  # a line wholly right of the header's end is a margin note, no column
     first_head = hi
     if stacked(hi - 1):
         heads.insert(0, lines[hi - 1])  # "Deposits/" over "Additions", "Ref/Cheque" over "No."
@@ -333,7 +334,12 @@ def parse(ocr: Ocr) -> tuple[list[dict], list[dict], list[dict]]:
         drop = set()
         for p in {p for p, _ in kept}:
             ks = [k for k, (q, _) in enumerate(kept) if q == p]
-            tail = max((j for j, k in enumerate(ks) if is_row(kept[k][1]) or dated(kept[k][1])), default=len(ks) - 1)
+            # A row line that only repeats the amounts of the line above it (a text layer that prints the running balance down
+            # the whole page) does not hold the tail open; a dated line or a row with a new amount does.
+            def fresh(j: int) -> bool:
+                line, above = kept[ks[j]][1], {c.text for c in kept[ks[j - 1]][1]} if j else set()
+                return dated(line) or (is_row(line) and not all(c.text in above for c in line if is_amount(c.text)))
+            tail = max((j for j in range(len(ks)) if fresh(j)), default=len(ks) - 1)
             prev, stop = kept[ks[tail]][1][0].y, False
             for k in ks[tail + 1:]:
                 line = kept[k][1]

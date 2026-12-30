@@ -235,6 +235,31 @@ def test_a_text_line_well_below_the_last_row_is_not_glued_to_it():
     assert rows[2]["narration"] == "Payment 1-3"
 
 
+def test_a_margin_note_just_above_the_header_is_not_a_header_line():
+    """A noticeboard in the right margin whose last line sits a few points above the table header: no column of its own."""
+    blocks = [s.block("Protected by the scheme", 545, 88)] + head4(100) + rows4(3)
+    columns, _ = parse(s.ocr(s.page(1, blocks)))
+    assert [c["header"] for c in columns] == HEAD4
+
+
+def test_lines_after_the_last_dated_row_that_repeat_the_balance_are_not_rows():
+    """Some text layers print the running balance down the whole page, so a closing line and the next section's text
+    all look like rows; the table ends at the last dated line."""
+    blocks = head4(100) + rows4(3) + row4(185, "30/01/2026", "End balance", "", "102.00")
+    blocks += row4(199, "Help", "", "", "102.00") + row4(213, "Rates", "", "", "102.00")
+    blocks += [s.block("Bank", 40, 227), s.right("102.00", 520, 227)]
+    _, rows, details = service.parse(ParseRequest(ocr=s.ocr(s.page(1, blocks)), document_type="table").ocr)
+    assert [r["date"] for r in rows] == ["01/01/2026", "02/01/2026", "03/01/2026", "30/01/2026"]
+    assert {"Help", "Rates", "Bank"} <= {d["label"] for d in details if d["place"] == "after"}
+
+
+def test_a_row_with_a_new_amount_after_the_last_recognised_date_is_still_a_row():
+    """A date the reader cannot recognise (a garbled digit) must not turn the rest of the page into a footer."""
+    blocks = head4(100) + rows4(2) + row4(165, "0l/03/2026", "Garbled date", "5.00", "97.00") + row4(179, "Apr", "Next", "6.00", "91.00")
+    _, rows = parse(s.ocr(s.page(1, blocks)))
+    assert [r["narration"] for r in rows][-2:] == ["Garbled date", "Next"]
+
+
 def test_page_furniture_repeated_on_every_page_is_not_a_row():
     """No repeated header on page 2; the bank's address block and the 'Page n of 2' footer repeat on both pages."""
     def furniture(n: int) -> list[dict]:
