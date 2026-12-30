@@ -167,7 +167,7 @@ export function createMockCore({ origin, screens = ALL_SCREENS, plans = SAMPLE_P
 
   const resultOf = (job, rev) => {
     const r = job.revisions[rev - 1];
-    return { revision: rev, edited_by_user: rev > 1, columns: COLUMNS, rows: r.rows, checks: runChecks(r.rows), details: DETAILS };
+    return { revision: rev, edited_by_user: rev > 1, columns: COLUMNS, rows: r.rows, checks: runChecks(r.rows), details: r.details };
   };
 
   async function readBody(req) {
@@ -329,7 +329,7 @@ export function createMockCore({ origin, screens = ALL_SCREENS, plans = SAMPLE_P
             created: Date.now(),
             polls: 0,
             error: file.name.includes('fail') ? { code: 'ocr_failed', message: 'The text could not be read from this file.' } : undefined,
-            revisions: [{ rows: sampleRows() }],
+            revisions: [{ rows: sampleRows(), details: DETAILS }],
           });
           return send(res, 200, publicJob(jobs.get(id)));
         }
@@ -363,11 +363,11 @@ export function createMockCore({ origin, screens = ALL_SCREENS, plans = SAMPLE_P
           return send(res, 200, resultOf(job, rev));
         }
         if (sub === 'result' && req.method === 'PATCH') {
-          const { base_revision, rows } = JSON.parse((await readBody(req)).toString() || '{}');
+          const { base_revision, rows, details } = JSON.parse((await readBody(req)).toString() || '{}');
           if (base_revision !== job.revisions.length) {
             return fail(res, 409, 'stale_revision', 'Someone else saved a newer revision. Reload to see it.');
           }
-          job.revisions.push({ rows });
+          job.revisions.push({ rows, details: Array.isArray(details) ? details : latest(job).details }); // no details: keep the stored ones
           return send(res, 200, resultOf(job, job.revisions.length));
         }
         if (sub === 'export' && req.method === 'GET') {

@@ -4,16 +4,19 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { dropDraft, getDraft, keepDraft } from '@/lib/drafts';
-import { getResult, hasBalance, runChecks, saveEdit, type Cell, type JobResult } from '@/lib/results';
+import { getResult, hasBalance, runChecks, saveEdit, type Cell, type Detail, type JobResult } from '@/lib/results';
 
 export interface Revision { n: number; label: string }
 
-/** State for one job's extracted data: the saved revision, the user's draft rows, live checks, save, revert and conflicts.
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/** State for one job's extracted data: the saved revision, the user's draft rows and details, live checks, save, revert and conflicts.
  * The draft is only replaced by a successful save or an explicit reload, so a stale-revision conflict never drops typed edits. */
 export function useResultEditor(jobId: string | null) {
   const { api, subject } = useAuth();
   const [saved, setSaved] = useState<JobResult | null>(null);
   const [rows, setRows] = useState<JobResult['rows']>([]);
+  const [details, setDetails] = useState<Detail[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [conflict, setConflict] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -54,6 +57,7 @@ export function useResultEditor(jobId: string | null) {
         const draft = restore && subject ? getDraft(subject, jobId) : undefined;
         setSaved(r);
         setRows(draft ? draft.rows : r.rows);
+        setDetails(draft ? draft.details ?? r.details ?? [] : r.details ?? []);
         // The result moved on while the edits were away: let the user choose instead of overwriting it.
         setConflict(draft && draft.base !== r.revision ? 'A newer revision was saved while you were signed out.' : null);
       } catch (e) {
@@ -64,15 +68,16 @@ export function useResultEditor(jobId: string | null) {
   useEffect(() => { void load(true); }, [load]);
   const reload = useCallback(() => load(false), [load]);
 
-  const dirty = useMemo(() => !!saved && JSON.stringify(rows) !== JSON.stringify(saved.rows), [rows, saved]);
+  const detailsDirty = useMemo(() => !!saved && !same(details, saved.details ?? []), [details, saved]);
+  const dirty = useMemo(() => !!saved && (!same(rows, saved.rows) || detailsDirty), [rows, saved, detailsDirty]);
 
   // Unsaved edits are kept (in memory, see lib/drafts) for as long as they exist, so a 401 that unmounts the page loses nothing.
   useEffect(() => {
     if (!saved || !jobId || !subject) return;
     // While the conflict from a restore stands, the draft keeps the revision it was written on, so leaving and coming back still shows it.
-    if (dirty) keepDraft(subject, jobId, conflict ? getDraft(subject, jobId)?.base ?? saved.revision : saved.revision, rows);
+    if (dirty) keepDraft(subject, jobId, conflict ? getDraft(subject, jobId)?.base ?? saved.revision : saved.revision, rows, details);
     else dropDraft(jobId);
-  }, [dirty, rows, saved, jobId, subject, conflict]);
+  }, [dirty, rows, details, saved, jobId, subject, conflict]);
   const checks = useMemo(() => (saved && hasBalance(saved.columns) ? runChecks(rows, saved.columns) : saved?.checks ?? []), [rows, saved]);
 
   const edit = useCallback((row: number, field: string, value: Cell) => {
@@ -86,14 +91,23 @@ export function useResultEditor(jobId: string | null) {
     if (byRow.size) setRows((cur) => cur.map((r, i) => (byRow.has(i) ? { ...r, ...byRow.get(i) } : r)));
   }, []);
 
-  /** Saves `next` on top of `base` (call it inside `exclusive`). Returns true on success; a 409 keeps the draft and raises the conflict choice. */
-  async function commit(base: number, next: JobResult['rows'], label: string, done: (rev: number) => string) {
+  const editDetail = useCallback((i: number, field: 'label' | 'value', text: string) => {
+    setDetails((cur) => (cur[i]?.[field] === text ? cur : cur.map((d, k) => (k === i ? { ...d, [field]: text } : d))));
+  }, []);
+  const addDetail = useCallback((place: Detail['place']) => setDetails((cur) => [...cur, { label: '', value: '', place }]), []);
+  const removeDetail = useCallback((i: number) => setDetails((cur) => cur.filter((_, k) => k !== i)), []);
+
+  /** Saves `next` on top of `base` (call it inside `exclusive`). `nextDetails` goes along only when it differs from the draft's base
+   * (`saved.details`), so a rows-only edit never overwrites details someone else changed. Returns true on success; a 409 keeps the
+   * draft and raises the conflict choice. */
+  async function commit(base: number, next: JobResult['rows'], nextDetails: Detail[], label: string, done: (rev: number) => string) {
     if (!jobId) return false;
     try {
-      const r = await saveEdit(api, jobId, base, next);
+      const r = await saveEdit(api, jobId, base, next, same(nextDetails, saved?.details ?? []) ? undefined : nextDetails);
       setSaved(r);
       // Typing that happened while the request was out stays in the draft.
       setRows((cur) => (cur === rows ? r.rows : cur));
+      setDetails((cur) => (cur === details ? r.details ?? [] : cur));
       setLabels((l) => ({ ...l, [r.revision]: label }));
       setConflict(null);
       notify(done(r.revision));
@@ -110,7 +124,7 @@ export function useResultEditor(jobId: string | null) {
   const save = () => exclusive(async () => {
     if (!saved) return false;
     if (!dirty) { notify('No changes to save'); return true; }
-    return commit(saved.revision, rows, 'Edited by you', (n) => `Saved as revision ${n}`);
+    return commit(saved.revision, rows, details, 'Edited by you', (n) => `Saved as revision ${n}`);
   }, false);
 
   /** Saves the draft on top of whatever the newest revision is now (the other tab's revision stays in the history). */
@@ -118,7 +132,7 @@ export function useResultEditor(jobId: string | null) {
     if (!jobId) return false;
     try {
       const latest = await getResult(api, jobId);
-      return await commit(latest.revision, rows, 'Edited by you', (n) => `Saved as revision ${n}`);
+      return await commit(latest.revision, rows, details, 'Edited by you', (n) => `Saved as revision ${n}`);
     } catch (e) {
       notify(e instanceof ApiError ? e.message : 'The newest revision could not be loaded. Try again.');
       return false;
@@ -131,7 +145,7 @@ export function useResultEditor(jobId: string | null) {
     if (dirty && !window.confirm('Discard your unsaved changes and restore the original OCR output?')) return false;
     try {
       const original = await getResult(api, jobId, 1);
-      return await commit(saved.revision, original.rows, 'Restored original OCR output', (n) => `Original restored as revision ${n}`);
+      return await commit(saved.revision, original.rows, original.details ?? [], 'Restored original OCR output', (n) => `Original restored as revision ${n}`);
     } catch (e) {
       notify(e instanceof ApiError ? e.message : 'The original could not be loaded. Try again.');
       return false;
@@ -145,7 +159,7 @@ export function useResultEditor(jobId: string | null) {
       }))
     : [];
 
-  return { result: saved, rows, checks, dirty, busy, loadError, conflict, revisions, toast, edit, editMany, save, saveOverLatest, revert, reload, notify };
+  return { result: saved, rows, details, checks, dirty, busy, loadError, conflict, revisions, toast, edit, editMany, editDetail, addDetail, removeDetail, save, saveOverLatest, revert, reload, notify };
 }
 
 export type ResultEditorState = ReturnType<typeof useResultEditor>;

@@ -19,9 +19,10 @@ export interface JobResult {
 export const getResult = (api: Api, jobId: string, revision?: number) =>
   api.get<JobResult>(`/jobs/${encodeURIComponent(jobId)}/result`, revision ? { revision: String(revision) } : undefined);
 
-/** Saves rows as a new revision on top of `baseRevision`. A newer revision on the server rejects with ApiError 409 `stale_revision`. */
-export const saveEdit = (api: Api, jobId: string, baseRevision: number, rows: JobResult['rows']) =>
-  api.patch<JobResult>(`/jobs/${encodeURIComponent(jobId)}/result`, { base_revision: baseRevision, rows });
+/** Saves rows as a new revision on top of `baseRevision`. `details` replaces the document details; leave it out to keep the stored ones.
+ * A newer revision on the server rejects with ApiError 409 `stale_revision`. */
+export const saveEdit = (api: Api, jobId: string, baseRevision: number, rows: JobResult['rows'], details?: Detail[]) =>
+  api.patch<JobResult>(`/jobs/${encodeURIComponent(jobId)}/result`, { base_revision: baseRevision, rows, ...(details && { details }) });
 
 const inr = new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 /** Indian grouping, two decimals: 213530 -> "2,13,530.00". Empty for null or blank. */

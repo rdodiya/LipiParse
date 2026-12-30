@@ -673,6 +673,12 @@ main:focus { outline: none; }
 .doc-details dt { color: var(--muted-foreground); max-width: 40vw; overflow-wrap: anywhere; }
 .doc-details dd { margin: 0; min-width: 0; overflow-wrap: anywhere; white-space: pre-line; }
 .doc-details dd.wide { grid-column: 1 / -1; }
+/* Editable details: a label input, a value input and Remove per line, in the same bounded scroll as the read-only list. */
+.doc-edit { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; max-height: 30vh; overflow: auto; }
+.doc-edit li { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto; gap: 8px; align-items: center; }
+.doc-edit input { width: 100%; min-width: 0; min-height: 32px; padding: 0 8px; border: 1px solid var(--input); border-radius: 4px; background: var(--card); color: var(--foreground); }
+.doc-edit input:focus { outline: none; border-color: var(--ring); box-shadow: 0 0 0 2px color-mix(in srgb, var(--ring) 25%, transparent); }
+.doc-details > .btn { margin-top: 8px; }
 .data-foot { display: grid; gap: 10px; padding: 12px; border-top: 1px solid var(--border); }
 .export-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .export-row > .muted { margin-right: auto; }
@@ -827,6 +833,8 @@ mark { background: var(--highlight); color: inherit; font-weight: 600; text-deco
   .top { padding: 0 12px; gap: 8px; }
   .top-right .hide-sm, .user-chip > span:last-child { display: none; }
   .shell-main { padding: 20px 16px 80px; }
+  .doc-edit li { grid-template-columns: minmax(0, 1fr) auto; }
+  .doc-edit li > button { grid-column: 2; grid-row: 1 / span 2; }
   .wrap { width: calc(100% - 32px); }
   .facts, .contact-form { grid-template-columns: minmax(0, 1fr); }
   .scripts .card { grid-template-columns: minmax(0, 1fr); padding: 8px 20px; }

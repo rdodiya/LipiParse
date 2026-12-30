@@ -35,7 +35,7 @@ lib/
   auth.tsx              AuthProvider, useAuth, safeNext
   preview.ts            previewKind(filename): pdf | image | grid | text | none
   results.ts            getResult, saveEdit, runChecks, formatMoney, parseMoney, JobResult, Check
-  useResultEditor.ts    draft rows, live checks, save, revert, stale-revision conflict, revisions, toast
+  useResultEditor.ts    draft rows and document details, live checks, save, revert, stale-revision conflict, revisions, toast
   useJobPoll.ts         polls GET /jobs/{id} until done or failed
   currentJob.ts         remembers the job id for the sidebar's "Current job"
   download.ts           saveBlob(blob, fileName): download a blob fetched with the bearer token
@@ -130,9 +130,9 @@ The CSP allows exactly this: `frame-src blob:` and `img-src blob: data:` (checke
 
 ## Result grid, checks and revisions
 
-Compose with `const editor = useResultEditor(jobId)` (`lib/useResultEditor.ts`) and `<ResultEditor editor={editor} readOnly? />`. The hook loads `GET /jobs/{id}/result`, keeps the user's draft rows apart from the saved revision, re-runs checks live, and exposes `save()` (returns `true` on success, so a page can save before exporting), `revert()`, `reload()`, `saveOverLatest()`, `revisions` (newest first, "Edited by you" / "Original OCR output" / "Restored original OCR output"), `dirty`, `conflict` and `toast`. The pieces are exported too: `<ResultGrid columns rows checks baseline readOnly selectedRow onSelectRow onEdit onInvalid filter />` and `<ChecksPanel checks onSelectRow />`.
+Compose with `const editor = useResultEditor(jobId)` (`lib/useResultEditor.ts`) and `<ResultEditor editor={editor} readOnly? />`. The hook loads `GET /jobs/{id}/result`, keeps the user's draft rows and document details (the lines before and after the table: editable label and value, Add detail, Remove; Tab moves, Enter commits, Escape abandons) apart from the saved revision, re-runs checks live, and exposes `save()` (returns `true` on success, so a page can save before exporting), `revert()`, `reload()`, `saveOverLatest()`, `revisions` (newest first, "Edited by you" / "Original OCR output" / "Restored original OCR output"), `dirty`, `conflict` and `toast`. The pieces are exported too: `<ResultGrid columns rows checks baseline readOnly selectedRow onSelectRow onEdit onInvalid filter />` and `<ChecksPanel checks onSelectRow />`.
 
-- `lib/results.ts`: `getResult(api, jobId, revision?)`, `saveEdit(api, jobId, baseRevision, rows)` (`PATCH` with `{base_revision, rows}`; a newer revision rejects with `ApiError` 409 `stale_revision`), `runChecks(rows, columns)` (running balance hint, see below), `formatMoney` (Indian grouping, two decimals) and `parseMoney`.
+- `lib/results.ts`: `getResult(api, jobId, revision?)`, `saveEdit(api, jobId, baseRevision, rows, details?)` (`PATCH` with `{base_revision, rows}` and `details` only when they changed, so a rows-only save keeps the stored ones; a newer revision rejects with `ApiError` 409 `stale_revision`), `runChecks(rows, columns)` (running balance hint, see below), `formatMoney` (Indian grouping, two decimals) and `parseMoney`.
 - Grid: a plain `<table>` with an `<input>` per cell, not AG Grid. AG Grid Community (MIT, 37.0.0) was checked; it is a large dependency for 10 to 500 rows, and the mark column, the ringed failing cell and the ruled look would mean overriding its theme. Tab moves, Enter commits, Escape abandons, an invalid number reverts with "Enter a number, for example 2,13,530.00".
 - Two tabs: a save rejected as `stale_revision` keeps the typed edits and offers "Reload newer revision" (drops them) or "Save mine as a new revision" (on top of the newer one; both stay in the history).
 - Revert loads revision 1 and saves it as a new revision; revision 1 is never overwritten.

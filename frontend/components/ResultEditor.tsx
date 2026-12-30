@@ -5,25 +5,57 @@ import ChecksPanel from '@/components/ChecksPanel';
 import FindPanel from '@/components/FindPanel';
 import Icon from '@/components/Icon';
 import Mark from '@/components/Mark';
-import ResultGrid from '@/components/ResultGrid';
+import ResultGrid, { CellInput, script } from '@/components/ResultGrid';
 import type { Detail } from '@/lib/results';
 import { useFindReplace } from '@/lib/useFindReplace';
 import type { ResultEditorState } from '@/lib/useResultEditor';
 
-/** Read-only label and value pairs from the document, as text only. Nothing for an empty group. */
-function DocDetails({ title, items }: { title: string; items: Detail[] }) {
-  if (!items.length) return null;
+/** Label and value pairs from the document, before or after the table. Read only (`edit` left out): text, and nothing for an empty
+ * group. Editable: a label and a value input per line (Tab moves, Enter commits, Escape abandons), Remove and Add detail.
+ * `items` carry their index in the whole list, which is what `edit` and `remove` take. */
+function DocDetails({ title, place, items, edit }: {
+  title: string;
+  place: Detail['place'];
+  items: { d: Detail; i: number }[];
+  edit?: Pick<ResultEditorState, 'editDetail' | 'addDetail' | 'removeDetail'>;
+}) {
+  const list = useRef<HTMLUListElement>(null);
+  const add = useRef<HTMLButtonElement>(null);
+  if (!edit && !items.length) return null;
+  if (!edit) {
+    return (
+      <details className="doc-details" open>
+        <summary>{title}</summary>
+        <dl tabIndex={0} aria-label={title}>
+          {items.map(({ d, i }) => (
+            // a line without a label/value pair (the backend puts it in label) spans both columns
+            <div key={i}>
+              {d.label && d.value ? <><dt>{d.label}</dt><dd>{d.value}</dd></> : <dd className="wide">{d.label || d.value}</dd>}
+            </div>
+          ))}
+        </dl>
+      </details>
+    );
+  }
   return (
     <details className="doc-details" open>
       <summary>{title}</summary>
-      <dl tabIndex={0} aria-label={title}>
-        {items.map((d, i) => (
-          // a line without a label/value pair (the backend puts it in label) spans both columns
-          <div key={i}>
-            {d.label && d.value ? <><dt>{d.label}</dt><dd>{d.value}</dd></> : <dd className="wide">{d.label || d.value}</dd>}
-          </div>
-        ))}
-      </dl>
+      {items.length > 0 && (
+        <ul className="doc-edit" ref={list}>
+          {items.map(({ d, i }, n) => (
+            <li key={i}>
+              <CellInput label={`${title} label ${n + 1}`} text={d.label} numeric={false} onCommit={(t) => edit.editDetail(i, 'label', t.trim())} lang={script(d.label)} />
+              <CellInput label={`${title} value ${n + 1}`} text={d.value} numeric={false} onCommit={(t) => edit.editDetail(i, 'value', t.trim())} lang={script(d.value)} />
+              <button type="button" className="btn btn-ghost btn-sm btn-icon" aria-label={`Remove ${title} line ${n + 1}`}
+                onClick={() => { edit.removeDetail(i); requestAnimationFrame(() => add.current?.focus()); }}><Icon name="trash" /></button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <button ref={add} type="button" className="btn btn-ghost btn-sm" aria-label={`Add detail to ${title}`}
+        onClick={() => { edit.addDetail(place); requestAnimationFrame(() => list.current?.querySelector<HTMLInputElement>('li:last-child input')?.focus()); }}>
+        <Icon name="plus" />Add detail
+      </button>
     </details>
   );
 }
@@ -38,7 +70,7 @@ export default function ResultEditor({ editor, readOnly, onSelectRow, footer }: 
   /** Rendered at the foot of the data pane, for example export buttons. */
   footer?: ReactNode;
 }) {
-  const { result, rows, checks, dirty, busy, loadError, conflict, revisions, toast } = editor;
+  const { result, rows, details, checks, dirty, busy, loadError, conflict, revisions, toast } = editor;
   const [filter, setFilter] = useState('');
   const [selected, setSelected] = useState<number | null>(null);
   const gridRef = useRef<HTMLDivElement>(null);
@@ -59,6 +91,8 @@ export default function ResultEditor({ editor, readOnly, onSelectRow, footer }: 
   }
   if (!result) return <p className="card card-content muted" aria-busy="true">Loading the extracted data</p>;
 
+  const inPlace = (place: Detail['place']) => details.map((d, i) => ({ d, i })).filter(({ d }) => d.place === place);
+  const detailEdit = readOnly ? undefined : editor;
   const fails = checks.filter((c) => !c.ok && c.row !== undefined).length;
   const status = !checks.length ? '' : fails ? `${fails} ${fails === 1 ? 'row needs' : 'rows need'} review` : 'All rows pass. Ready to export';
 
@@ -104,7 +138,7 @@ export default function ResultEditor({ editor, readOnly, onSelectRow, footer }: 
       )}
 
       <section className="card data-pane" aria-label="Extracted data">
-        <DocDetails title="Document details" items={(result.details ?? []).filter((d) => d.place === 'before')} />
+        <DocDetails title="Document details" place="before" items={inPlace('before')} edit={detailEdit} />
         <div className="toolbar">
           <label className="search">
             <Icon name="search" />
@@ -137,7 +171,7 @@ export default function ResultEditor({ editor, readOnly, onSelectRow, footer }: 
             current={fr.current}
           />
         </div>
-        <DocDetails title="Text after the table" items={(result.details ?? []).filter((d) => d.place === 'after')} />
+        <DocDetails title="Text after the table" place="after" items={inPlace('after')} edit={detailEdit} />
         {footer && <div className="data-foot">{footer}</div>}
       </section>
 

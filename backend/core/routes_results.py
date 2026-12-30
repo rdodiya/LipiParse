@@ -1,4 +1,4 @@
-"""The result of a job: `GET /jobs/{id}/result[?revision=n]` and `PATCH /jobs/{id}/result {base_revision, rows}`.
+"""The result of a job: `GET /jobs/{id}/result[?revision=n]` and `PATCH /jobs/{id}/result {base_revision, rows, details?}`.
 
 A PATCH adds revision N+1 on top of the latest (`base_revision` must be the latest, else 409 `stale_revision`); earlier
 revisions are never touched. Order of checks: tenant (404), job state (409), body (422), stale base (409), the document
@@ -80,12 +80,13 @@ def save_edit(request: Request, job_id: str, who: Caller, store: Store, raw: byt
     if latest is None:
         raise ApiError(404, "not_found", "The job has no result.")
     try:
-        base, rows = results.parse_edit(raw, latest.columns)
+        base, rows, details = results.parse_edit(raw, latest.columns)
     except ValueError as e:
         raise ApiError(422, "invalid_request", str(e))
     if base != latest.revision:
         raise ApiError(409, "stale_revision", STALE)
-    new = JobResult(latest.columns, rows, [], revision=latest.revision + 1, edited_by_user=True, details=latest.details)  # images stay as stored
+    new = JobResult(latest.columns, rows, [], revision=latest.revision + 1, edited_by_user=True,
+                    details=latest.details if details is None else details)  # no details in the body: keep them; images stay as stored
     new.checks = recheck(request.app.state.registry, new)
     try:
         store.save_result(who.client_id, job_id, new, search_rows=index_rows(job.name, new))

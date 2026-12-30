@@ -283,7 +283,7 @@ Errors are always `{code, message, retryable}`.
 | `PUT /me/settings` | Bearer | Body exactly `{"keep_history": true\|false}` (a JSON boolean; any other body or extra key: `422 invalid_request`). Returns the same shape as GET |
 | `GET /search?q=&offset=` | Bearer | `[{job_id, job_name, row, text}]`: `row` is the 0-based result row, `null` when the job name matched; `text` is the plain row text (the frontend marks the term). Only the caller's own jobs (client_id **and** user_id). 50 hits per call, best first; `offset` 0 to 500; `q` over 200 characters or a bad `offset`: `422 invalid_request`. A `q` with no words (`*`, `"`, `(`) returns `[]` |
 | `GET /jobs/{id}/result?revision=` | Bearer | `JobResult` of the latest (or the given) revision. `409 not_ready` (retryable) while `queued`/`running`, `409 job_failed` with the job's message when failed, `404` for another tenant's job or an unknown revision |
-| `PATCH /jobs/{id}/result` | Bearer | Body exactly `{"base_revision": n, "rows": [...]}`; returns the new revision's `JobResult` (`revision` n+1, `edited_by_user: true`, same `columns`, the saved `rows`, recomputed `checks`). Rules and errors in "Result revisions" below |
+| `PATCH /jobs/{id}/result` | Bearer | Body `{"base_revision": n, "rows": [...]}` and optionally `"details": [...]`; returns the new revision's `JobResult` (`revision` n+1, `edited_by_user: true`, same `columns`, the saved `rows`, recomputed `checks`, the saved or kept `details`). Rules and errors in "Result revisions" below |
 | `POST /me/drive/connect` | Bearer | `{authorize_url}` (Google Drive below). Drive off: `404 not_available` (all Drive routes) |
 | `POST /me/drive/callback` | Bearer | Body `{code, state}` from the redirect; `{drive_connected: true}`. `400 invalid_state`, `502 drive_error` |
 | `DELETE /me/drive`, `POST /me/drive/disconnect` | Bearer | Optional body `{delete_server_copies: bool}`; `{drive_connected: false, deleted_jobs}` |
@@ -351,14 +351,20 @@ sent a `period_mismatch` warning; `warnings` is the module's list (`period_misma
 ## Result revisions
 
 Revision 1 is the pipeline's OCR output and is never overwritten. An edit is `PATCH /jobs/{id}/result` with exactly
-`{"base_revision": <int >= 1>, "rows": [{<field>: <string | number | null>}, ...]}` (what `frontend/lib/results.ts`
-`saveEdit` sends) and answers `200` with the new revision's `JobResult`. Every earlier revision stays as it was
+`{"base_revision": <int >= 1>, "rows": [{<field>: <string | number | null>}, ...], "details"?: [{label, value, place}, ...]}`
+(what `frontend/lib/results.ts` `saveEdit` sends) and answers `200` with the new revision's `JobResult`. Every earlier revision stays as it was
 (`GET /jobs/{id}/result?revision=n`); `GET` without `revision`, the export and the search index always use the latest.
 `edited_by_user` is true from revision 2 on, and `edited_by_user` on `GET /jobs` and `GET /jobs/{id}` is true when the
 job has such a revision. The uploaded file is never touched.
 
 - **Columns are not editable.** The new revision keeps the latest revision's `columns`. A body with a `columns` key (or
-  any key other than `base_revision` and `rows`) is `422 invalid_request`.
+  any key other than `base_revision`, `rows` and `details`) is `422 invalid_request`.
+- **Details** (the lines before and after the table). Without `details` the new revision keeps the latest revision's;
+  with it they are replaced by exactly that list (`[]` removes them all), so a change to the details alone is a new
+  revision too. Each item is exactly `{label, value, place}`: `label` and `value` text of at most 2,000 characters
+  (a line with no value is all label), `place` `"before"` or `"after"`; at most 1,000 items, else `422 invalid_request`
+  (`results.py`). Details are saved in the same transaction as the rows and go to the xlsx export; they are not in
+  the search index.
 - **Rows.** Each row may only use `field`s that are columns; it may leave some out (an OCR table can be ragged, and
   restoring revision 1 must work), and the document module's `ragged_row` check reports it. A cell is a string (at most
   10,000 characters), a finite number (whole numbers up to 2**53) or `null`; booleans, lists and objects are refused.
