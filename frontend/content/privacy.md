@@ -21,7 +21,7 @@ Your file, and everything read from it, is stored encrypted on our server: the r
 
 When you upload a file, we keep:
 
-- the file itself;
+- the file itself, as you uploaded it (a PDF, a photo or a Word file are all stored the same way);
 - for a locked PDF, a copy opened with the password you gave, so that it can be read;
 - the rows and the details read from it, the pictures taken from it, and every revision you save;
 - the file name, and the party and template you chose;

@@ -22,7 +22,7 @@ export default function Workspace() {
       <div className="page-head">
         <div>
           <h1>Upload</h1>
-          <p>One file at a time. PDF, JPG, PNG or TIFF{limits ? `, up to ${limits.maxFileMb} MB and ${limits.maxPages} pages` : ''}.</p>
+          <p>One file at a time. PDF, JPG, PNG, TIFF or Word (.docx){limits ? `, up to ${limits.maxFileMb} MB and ${limits.maxPages} pages` : ''}.</p>
         </div>
       </div>
       <div className="up-grid">

@@ -57,7 +57,8 @@ LANGUAGES = {"en": "eng", "hi": "hin", "gu": "guj"}  # contract hint -> Tesserac
 
 # Magic bytes. Accepted: PDF and the image types LiteParse OCRs without LibreOffice.
 ACCEPTED = (b"%PDF", b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"II*\x00", b"MM\x00*")
-KNOWN_UNSUPPORTED = (b"PK\x03\x04", b"GIF8", b"BM", b"RIFF", b"\xd0\xcf\x11\xe0", b"{\\rtf")  # zip/office, gif, bmp, webp, old office, rtf
+ZIP = b"PK\x03\x04"  # a Word .docx (word.py reads it natively and decides whether it is one)
+KNOWN_UNSUPPORTED = (b"GIF8", b"BM", b"RIFF", b"\xd0\xcf\x11\xe0", b"{\\rtf")  # gif, bmp, webp, old office (.doc, or a locked Word file), rtf
 
 
 class ExtractError(Exception):
@@ -103,7 +104,7 @@ SKIP = re.compile(rb"(?:[\s\x00]+|%[^\r\n]*)*")
 REGULAR = re.compile(rb"[^\s\x00()<>\[\]{}/%]+")
 STRING = re.compile(rb"\\.|[()]", re.S)
 BI = re.compile(rb"(?<![^\s\x00()<>\[\]{}/%])BI(?![^\s\x00()<>\[\]{}/%])")  # the operator that starts an inline picture
-DO = re.compile(rb"(?<![^\s\x00()<>\[\]{}/%])Do(?![^\s\x00()<>\[\]{}/%])")  # the operator that draws a form or a picture
+DRAW = re.compile(rb"/([^\s\x00()<>\[\]{}/%]+)[\s\x00]*Do(?![^\s\x00()<>\[\]{}/%])")  # `/Name Do`: draws a form or a picture
 INLINE_KEYS = {b"W": "w", b"Width": "w", b"H": "h", b"Height": "h", b"BPC": "bpc", b"BitsPerComponent": "bpc",
                b"CS": "cs", b"ColorSpace": "cs", b"IM": "mask", b"ImageMask": "mask"}
 COMPONENTS = {b"G": 1, b"DeviceGray": 1, b"CalGray": 1, b"RGB": 3, b"DeviceRGB": 3, b"CalRGB": 3, b"Lab": 3}  # else 4
@@ -209,34 +210,45 @@ def page_pictures(data: bytes) -> list[tuple[int, int]] | None:
     from pypdf import PdfReader
     from pypdf.generic import IndirectObject, StreamObject
 
-    def walk(content: bytes, resources, depth: int, seen: dict) -> tuple[int, int]:
+    def walk(content: bytes, resources, depth: int, seen: dict, inherited: bool = False) -> tuple[int, int]:
+        """`inherited`: `resources` are the parent's (a form or glyph without its own). Its pictures, patterns and fonts were
+        counted with the parent: only what this content draws by name is followed, or every form of a page would read as
+        nested in the one before it, and the sums would grow with the factorial of their number."""
         pixels, size = inline_pictures(content)
         res = resources.get_object() if resources is not None else {}
-        draws = max(1, sum(1 for _ in DO.finditer(content)))
-        children = []  # (reference, stream, times it is opened)
-        for ref in get(res, "/XObject", {}).values():
+        draws = {}  # name -> times `/Name Do` draws it here (names read as the library reads them: #xx is a byte)
+        for m in DRAW.finditer(content):
+            name = re.sub(rb"#([0-9A-Fa-f]{2})", lambda h: bytes([int(h[1], 16)]), m[1]).decode("latin-1")
+            draws["/" + name] = draws.get("/" + name, 0) + 1
+        children = []  # (reference, stream, times it is opened, its own resources)
+        for name, ref in get(res, "/XObject", {}).items():
             x = ref.get_object()
             if get(x, "/Subtype") == "/Image":
+                if inherited:
+                    continue
                 pixels += int(get(x, "/Width", 0)) * int(get(x, "/Height", 0))
                 size += sum(decoded_bytes(m) for m in (get(x, "/SMask"), get(x, "/Mask")) if isinstance(m, StreamObject))
                 filters = get(x, "/Filter")
                 if "/JBIG2Decode" in (filters if isinstance(filters, list) else [filters]):
                     size += decoded_bytes(x)
-            elif get(x, "/Subtype") == "/Form":
-                children.append((ref, x, draws))
-        for ref in get(res, "/Pattern", {}).values():
+            elif get(x, "/Subtype") == "/Form" and name in draws:  # a form this content never draws is not opened
+                children.append((ref, x, draws[name], x.get("/Resources")))
+        for ref in get(res, "/Pattern", {}).values() if not inherited else []:
             if get(ref.get_object(), "/PatternType") == 1:
-                children.append((ref, ref.get_object(), 1))
-        for font in get(res, "/Font", {}).values():
+                children.append((ref, ref.get_object(), 1, ref.get_object().get("/Resources")))
+        for font in get(res, "/Font", {}).values() if not inherited else []:
             if get(font.get_object(), "/Subtype") == "/Type3":
-                children += [(ref, ref.get_object(), 1) for ref in get(font.get_object(), "/CharProcs", {}).values()]
-        for ref, stream, times in children:
+                children += [(ref, ref.get_object(), 1, font.get_object().get("/Resources") or ref.get_object().get("/Resources"))
+                             for ref in get(font.get_object(), "/CharProcs", {}).values()]
+        for ref, stream, times, own in children:
             key = ref.idnum if isinstance(ref, IndirectObject) else id(stream)
             if key not in seen:
-                if depth >= 40:  # deeper nesting is refused, never passed uncounted
-                    raise Unreadable
+                # Past 40 levels nothing further is followed or counted (depth alone is not size); the work stays bounded by
+                # `seen` (each stream is read once), the budget by the sizes counted.
+                if depth >= 40:
+                    continue
                 seen[key] = (0, 0)  # a form that draws itself stops here, as in the library
-                seen[key] = walk(stream.get_data(), stream.get("/Resources") or resources, depth + 1, seen)
+                seen[key] = walk(stream.get_data(), own or resources, depth + 1, seen, own is None)
             pixels, size = pixels + seen[key][0], size + seen[key][1] * times
         return pixels, size
 
@@ -296,11 +308,13 @@ def check_file(data: bytes) -> None:
         raise ExtractError("empty_file", "no file bytes received", 400)
     if len(data) > MAX_BYTES:
         raise ExtractError("file_too_large", f"the file is over {MAX_BYTES // (1024 * 1024)} MB", 413)
-    if data.startswith(ACCEPTED) or b"%PDF" in data[:1024]:
+    if data.startswith(ACCEPTED + (ZIP,)) or b"%PDF" in data[:1024]:
         return
+    if data.startswith(b"\xd0\xcf\x11\xe0"):
+        raise ExtractError("unsupported_type", "old Word (.doc) and password-protected Word files are not supported; save the document as .docx without a password", 415)
     if data.startswith(KNOWN_UNSUPPORTED):
-        raise ExtractError("unsupported_type", "only PDF, PNG, JPEG and TIFF files are supported", 415)
-    raise ExtractError("corrupt_file", "the file is not a readable PDF or image", 400)
+        raise ExtractError("unsupported_type", "only PDF, PNG, JPEG, TIFF and Word (.docx) files are supported", 415)
+    raise ExtractError("corrupt_file", "the file is not a readable PDF, image or Word document", 400)
 
 
 def pick_images(raw: list[dict], pages: list[dict]) -> tuple[list[dict], int]:
@@ -330,9 +344,14 @@ def pick_images(raw: list[dict], pages: list[dict]) -> tuple[list[dict], int]:
 def extract(data: bytes, lang: str | None, engine: Engine) -> dict:
     langs = parse_langs(lang)
     check_file(data)
-    if engine.page_count(data) > MAX_PAGES:
-        raise ExtractError("page_limit", f"the file has more than {MAX_PAGES} pages", 422)
-    result = engine.extract(data, langs)
+    if data.startswith(ZIP) and b"%PDF" not in data[:1024]:  # Word: its text is real, so there is no OCR and no engine
+        from .word import read_docx
+
+        result = read_docx(data, MAX_PAGES, MAX_TEXT_ITEMS, MAX_TEXT_CHARS)
+    else:
+        if engine.page_count(data) > MAX_PAGES:
+            raise ExtractError("page_limit", f"the file has more than {MAX_PAGES} pages", 422)
+        result = engine.extract(data, langs)
     if sum(len(p["blocks"]) for p in result["pages"]) > MAX_TEXT_ITEMS:  # OCRed words and split runs, not counted before
         raise ExtractError("too_much_text", "This file holds more text than can be read. Split the document into smaller parts.", 422)
     out = {"pages": result["pages"]}

@@ -70,7 +70,7 @@ Open sign-in means any Google account can create a workspace and upload document
 
 | Decision | Why it matters | Where it lands |
 |---|---|---|
-| **Free-trial limits and prices** | A free-limit policy module (`policy_demo`: 3 scans per IP address per UTC day, 3 pages per scan) is the only thing that limits use. Leave `policy` out of `modules.yaml` and everything is unlimited. `policy_plans` (paid packs) needs two extra files you create. | `modules.yaml`, `public-config.json`, `backend/modules/policy_plans/README.md` |
+| **Free-trial limits and prices** | A free-limit policy module (`policy_demo`: 10 scans per IP address per UTC day, 5 pages per scan) is the only thing that limits use. Leave `policy` out of `modules.yaml` and everything is unlimited. `policy_plans` (paid packs) needs two extra files you create. | `modules.yaml`, `public-config.json`, `backend/modules/policy_plans/README.md` |
 | **Google Drive save** | Off by default. Turning it on needs Google's app verification for the `drive.file` scope. Leave it off for launch unless you have done that. | `core.env` (RUNBOOK, "Google Drive") |
 | **Crawlers, AI crawlers, analytics** | See 3 and 4. All are decisions, and several need small code changes. | `app/robots.ts`, `lib/csp.ts` |
 
@@ -145,6 +145,7 @@ refuses placeholders (`example`, `replace`, `changeme`, `.invalid`, `your-`) bef
 | `DEMO_CLIENT_IDS` | open mode: yes | Set it to the same value as `DEFAULT_CLIENT_ID`. Then each user sees only their own jobs, parties and templates. Without it, strangers would share one workspace, and the installer refuses the bundle. Leave empty for a private firm. |
 | `DEMO_RETENTION_HOURS` | no, default 720 | Lifetime of files for tenants in `DEMO_CLIENT_IDS`: 720 hours is 30 days, the site's stated period. |
 | `MAX_REQUEST_BODY_KB` | no, default 128 | Whole number, at least 1. The largest JSON request body in KB, counted as the bytes arrive and checked before anything is parsed or sign-in is checked (`413 payload_too_large`). It does not apply to uploads (`limits.maxFileMb`, below) or saved edits (10 MB). |
+| `RATE_LIMIT_IP_PER_MIN`, `RATE_LIMIT_STATUS_PER_MIN`, `RATE_LIMIT_USER_PER_MIN`, `RATE_LIMIT_JOBS_PER_MIN`, `RATE_LIMIT_PASSWORD_ATTEMPTS` | no, defaults 600, 60, 300, 10, 5 | Request rate limits (4.3): per IP (any route; `/status` in a bucket of its own), per signed-in user, uploads per user per minute, and wrong PDF passwords per user and file name per 15 minutes. Whole numbers, `0` switches one off. The per-IP count needs `TRUSTED_PROXIES=127.0.0.1`, or every visitor shares Caddy's address. |
 | `FILE_KEY` | **yes** | The encryption key, 1.5. |
 | `DRIVE_ENABLED`, `DRIVE_CLIENT_ID`, `DRIVE_CLIENT_SECRET`, `DRIVE_REDIRECT_URI`, `DRIVE_TOKEN_KEY` | only for Drive | Leave all commented out unless you completed the Google side. `DRIVE_REDIRECT_URI` is `<site-origin><base path>/workspace/settings/` and must be registered on a separate Web OAuth client. `DRIVE_TOKEN_KEY` is generated with `/opt/lipiparse/venv/bin/python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"` and must be backed up like `FILE_KEY`. Details: RUNBOOK, "Google Drive". |
 | `DEV_LOGIN` | never | Local development only. The installer refuses it. |
@@ -171,6 +172,7 @@ reject ordinary bank statements (many-page PDFs, phone photos, 300 to 500 dpi sc
 | `limits.maxFileMb` | `public-config.json` | 10 | Upload size, MB. Core (`file_too_large`), the site's file check, Caddy and `OCR_MAX_FILE_MB` follow it |
 | `MAX_REQUEST_BODY_KB` | `core.env` | 128 | Largest JSON request body, KB, before it is parsed or sign-in is checked (`payload_too_large`). Caddy's `@small` block in `deploy/Caddyfile` should not be lower |
 | `MAX_CONCURRENT_UPLOADS` | `core.env` | 2 | Uploads read and stored at the same time (`503 uploads_busy`, retryable; the site asks to try again). Each holds about three times the file. An upload without a valid sign-in is refused before its body is read |
+| `RATE_LIMIT_*` | `core.env` | see 1.4 | Requests per minute per IP and per user, uploads per user per minute, wrong PDF passwords (`429 rate_limited`, retryable, `Retry-After`). In-process: reset by a restart, one process only |
 | `MAX_MODULE_RESPONSE_MB` | `core.env` | 12 | Largest module answer the worker reads, MB (`module_response_too_large`, not retried). The largest ordinary OCR answer is about 12 MB |
 | `OCR_MAX_FILE_MB` | `deploy/modules/ocr_liteparse.conf` | 20 | Largest file the OCR module reads. Must stay above `limits.maxFileMb` |
 | `OCR_MAX_PAGE_PIXELS` | `deploy/modules/ocr_liteparse.conf` | 24,000,000 | Pixels of one rendered page or decoded image. A larger PDF page is read at a lower resolution, a larger image is refused (`page_too_large`). 24 megapixels is a 500 dpi A4 scan |
@@ -227,7 +229,7 @@ sudo mkdir -p /var/log/caddy && sudo chown caddy:caddy /var/log/caddy
 sudo systemctl reload caddy
 ```
 
-The Caddyfile has never been run through `caddy validate` (RUNBOOK, "What has NOT been verified"); fix whatever it reports.
+The Caddyfile had never been run through `caddy validate` when this guide was written (RUNBOOK, "What has NOT been verified"); the alpha VM's Caddyfile passed it on 29 and 30 December 2026 (`docs/jan-release-and-firm-roadmap.md`). Fix whatever it reports.
 Certificates are automatic and renew themselves.
 
 ### 1.8 Verify the backend
@@ -245,20 +247,27 @@ The full checklist, which needs the deployed site, is RUNBOOK step 11. Run it af
 
 ### 1.9 Backups
 
-What the repository gives you: the rule "back up the database only, not the documents" (RUNBOOK, "Backups"), because files
-expire after the retention period. **It gives you no backup script, schedule or restore procedure, and none has been
-tested.** What to back up, and keep separate from the key:
+What the repository gives you (full description: RUNBOOK, "Backups and restore"): `deploy/backup_client.sh`, run nightly at
+03:30 by `lipiparse-backup@<id>.timer` (the installer installs and enables it), and `deploy/restore_client.sh`. A backup is one
+archive per client in `/var/backups/lipiparse/<id>/`: a consistent copy of `core.db` (SQLite online backup, the core keeps
+running), the stored files, the policy databases and the non-secret config, encrypted with a passphrase and checksummed, kept
+14 days (`BACKUP_KEEP_DAYS`). **The scripts and the database helper are tested end to end on a real encrypted database
+(`backend/tests/test_backup_restore.py`); the units, `runuser` and a restore on a second VM have not been run.**
 
-- `/var/lib/lipiparse/<id>/core.db` together with its `core.db-wal` and `core.db-shm` files (SQLite write-ahead log). A
-  copy of `core.db` alone, taken while the core runs, may be inconsistent. A safe, untested approach: stop
-  `lipiparse-core@<id>` and `lipiparse-worker@<id>`, copy all three files, start them again.
-- `/etc/lipiparse/<id>/` (config). It contains `core.env`, which holds `FILE_KEY`: either keep that copy in the same
-  vault as the key, or copy everything except `core.env` and keep the key list separately. Do not put it in the same
-  backup as `core.db`.
-- Optionally an Oracle boot-volume backup, as a second layer. Snapshots taken before encryption hold files in the clear
-  (RUNBOOK, "Earlier copies stay plaintext").
+Your part, once:
 
-Restore needs the same `FILE_KEY` list that encrypted the database. Do a test restore on a spare VM before you rely on it.
+1. Create the passphrase file and copy it into your password manager: `sudo sh -c 'umask 077; head -c 32 /dev/urandom | base64 > /etc/lipiparse/backup.pass'`.
+   Until it exists the nightly run fails loudly (`systemctl --failed`).
+2. Keep **`FILE_KEY`** (and **`DRIVE_TOKEN_KEY`** if Drive is on) in the password manager too, in a different place from the
+   archives. **They are deliberately not in the archive.** A backup without the `FILE_KEY` list that was in use is unreadable
+   (the database and every file are encrypted under it); a backup with the key beside it protects nothing.
+3. Copy the archives (with their `.sha256`) off the VM: manual, not built (rsync or rclone example in the RUNBOOK; no credentials
+   are in the repository). Choose the off-VM retention to match the privacy page: a restored backup holds jobs deleted since (see E.5).
+4. Start one by hand, then rehearse a restore on a spare VM or client id before real users arrive:
+   `sudo systemctl start lipiparse-backup@<id>`, then `deploy/restore_client.sh --stage-only`.
+
+Also optional: an Oracle boot-volume backup as a second layer. Snapshots taken before encryption hold files in the clear
+(RUNBOOK, "Earlier copies stay plaintext"). Restore needs the same `FILE_KEY` list that encrypted the database.
 
 Results saved by this version cannot be read by an older version, so a rollback to the old code loses access to them. Pictures kept with a result (up to 5 MB per job) grow the database and its backups.
 
@@ -459,16 +468,17 @@ the page, so on the custom domain consider removing the two `Disallow` lines in 
 |---|---|---|
 | Google ID token on every request except `/public-config` and `/status`; allowlist (`ALLOWED_EMAIL_DOMAINS`, `ALLOWED_EMAILS`) | core | In open mode (`*`) any Google account can sign in |
 | One allowed browser origin (CORS) | core | Browsers only. A script without an `Origin` header is not stopped by it |
+| Request rate limits: per IP (every route; `/status` has its own bucket), per signed-in user, uploads per user per minute, wrong locked-PDF passwords per user and file name and per IP (`RATE_LIMIT_*`, 1.4) | core (`core/ratelimit.py`) | One process, fixed window, forgotten on restart. Per IP needs `TRUSTED_PROXIES`. A Cloudflare or other CDN in front would complement it (coarse connection and bot rules, shared across restarts); behind one, `TRUSTED_PROXIES` must list the CDN's peer address too or every user shares it. Stock Caddy has no rate limiter |
 | Upload ceiling: Caddy `request_body max_size` and the core's `maxFileMb` (413); small JSON ceiling `MAX_REQUEST_BODY_KB` on every other route, counted before parsing and sign-in | Caddy, core | Size only, not request count |
-| Page ceiling (`maxPages`), per-user and per-IP scan limits | `policy_demo` module (3 scans per IP per UTC day, 3 pages per scan) | Only when `policy` is in `modules.yaml`; counts scans, not requests; `policy_plans` is the paid variant |
+| Page ceiling (`maxPages`), per-user and per-IP scan limits | `policy_demo` module (10 scans per IP per UTC day, 5 pages per scan) | Only when `policy` is in `modules.yaml`; counts scans, not requests; `policy_plans` is the paid variant |
 | Per-user data scoping in open mode | `DEMO_CLIENT_IDS` | Isolation, not rate control |
 | Real client IP not forgeable through `X-Forwarded-For` | Caddy plus `TRUSTED_PROXIES=127.0.0.1` | Correct only while Caddy is the sole proxy |
 | Core on loopback only, API docs off (`docs_url=None`), systemd sandbox and memory caps, access log without query strings or credentials | VM units, Caddy | Memory caps contain damage; they do not refuse traffic |
 | Single OCR worker, one job at a time | worker | A queue, not a limit: I found no cap on queued jobs per user outside the policy module |
 
-**Missing, and not built:** request rate limiting of any kind (per IP or per user) in the core or in Caddy (stock Caddy has no
-rate-limit module; it needs a third-party build); a limit on attempts against a locked PDF's password (each attempt is an
-upload); an abuse limit on sign-in attempts or on unauthenticated `/public-config` and `/status`; fail2ban or similar for
+**Missing, and not built:** rate limiting in Caddy (stock Caddy has no rate-limit module; it needs a third-party build) and a
+limit shared across processes or restarts (the core's limits are in-process); a separate, tighter limit on failed sign-ins
+(they count only in the per-IP ceiling); fail2ban or similar for
 the VM's SSH and web logs; a CDN or web application firewall in front of the API; CAPTCHA on sign-in; any alert on error
 rate, disk, memory or an expired certificate; an uptime check. The contact form is a `mailto:` link and has no server-side
 endpoint to abuse. A public, open-to-everyone launch should at least decide on a CDN or rate limiter, and keep `policy_demo`
@@ -480,15 +490,16 @@ in place.
 
 Collected from the sections above, so nothing is assumed:
 
-1. No automated backend deployment; the VM, DNS and Caddy steps are manual. The installer, units and Caddyfile have never
-   been run on a real VM (RUNBOOK, "What has NOT been verified"). Google sign-in has not been exercised end to end.
-2. No backup script, schedule or tested restore; no key escrow beyond your own vault.
+1. No automated backend deployment; the VM, DNS and Caddy steps are manual. The installer, units and Caddyfile had never
+   been run on a real VM when this was written (RUNBOOK, "What has NOT been verified"); `install_client.sh` was run once on an Oracle VM on 29 and 30 December 2026 (alpha; see `docs/jan-release-and-firm-roadmap.md`), and the public cutover is still open. Google sign-in has not been exercised end to end.
+2. Backups are scripted and scheduled (1.9) but never run on a VM, with no restore rehearsal yet; the off-VM copy is manual; no key
+   escrow beyond your own vault.
 3. `pages.yml` hard-codes the project base path and derives `NEXT_PUBLIC_SITE_ORIGIN` from the repository owner; a custom domain
    needs a workflow edit. A deploy with defaults succeeds but points at `localhost` until `config.json` is changed.
 4. `robots.txt` and the sitemap are served under the project path on `github.io`, where crawlers ignore robots.txt.
 5. No AI-crawler rules, no search-engine verification file or tag.
 6. No structured data, manifest or `hreflang`. No analytics (by choice; the privacy page says so).
-7. No rate limiting, WAF, CDN, fail2ban, monitoring or alerting (4.3).
+7. Rate limiting is in the core only (in-process, 4.3); no WAF, CDN, fail2ban, monitoring or alerting.
 8. No redirect mechanism for renamed or removed pages; navigation lists are hard-coded in three files (3.1).
 9. OCR languages beyond English, Hindi and Gujarati need a code change as well as data files (1.6).
 10. The terms and privacy pages are drafts written from the code, with no company name, address or governing law. Not reviewed
@@ -532,11 +543,11 @@ what needs a deployment step or a decision, below. Placeholders as in the rest o
    the consent screen's home-page and privacy links, and whether a `github.io` project path is accepted there, are not in this
    repository: check them in the console. A custom domain removes that doubt.
 5. Open sign-in abuse limits: the example bundle has **no `policy` module**, so open mode would be unlimited. Add the `policy:` line
-   to `modules.yaml` (`../second-example`). `policy_demo` allows 2 lifetime scans per user, 3 scans per IP address per UTC day
-   and 3 pages per scan (the table in section 0 omits the per-user limit). Neither it nor anything else limits request rate (4.3):
-   put a CDN or rate limiter in front of `<api-host>` before announcing widely, and install fail2ban on the VM.
+   to `modules.yaml` (`../second-example`). `policy_demo` allows 10 lifetime scans per user, 10 scans per IP address per UTC day
+   and 5 pages per scan (the table in section 0 omits the per-user limit). The core limits request rate itself (`RATE_LIMIT_*`, 4.3):
+   consider a CDN in front of `<api-host>` before announcing widely, and install fail2ban on the VM.
 6. Monitoring: an outside uptime check on `https://<api-host>/status` (needs no sign-in) with an e-mail alert; one on the site.
-7. Backups and a test restore (1.9).
+7. Backups: the passphrase file, a first run, the off-VM copy and a test restore (1.9).
 
 **B. Right after the deploy (about 10 minutes)**
 
@@ -605,8 +616,8 @@ legal basis, no right of access or erasure, no processor or controller roles, an
 4. A `policy:` line is in `modules.yaml` (A.5). The privacy page says the free-trial record holds the account ID, the IP address,
    the time and the pages used, and that deleting a job does not remove it. **Nothing deletes those rows.** Decide a period and
    add a job for it, or accept that they stay, and say which on the page.
-5. Backups (1.9): a restored backup holds jobs that were deleted since. The privacy page does not mention backups because none is
-   defined yet. When one is, add a sentence with its retention.
+5. Backups (1.9): a restored backup holds jobs that were deleted since. The privacy page does not mention backups yet. Backups
+   now exist (encrypted, 14 days on the VM, `BACKUP_KEEP_DAYS`, plus whatever you keep off it): add a sentence with that retention.
 6. "A party name cannot be deleted in the app yet: write to us and we will remove it": there is no delete button for a party,
    so you remove it by hand in `core.db`. Add the button, or change the sentence.
 7. "We do not store your email address": true of the core and of `policy_demo` and `policy_plans`. A different policy module

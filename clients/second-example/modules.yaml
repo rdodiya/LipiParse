@@ -5,6 +5,6 @@ modules:
   document.table: http://127.0.0.1:8106   # not shipped here: whoever runs it must listen on this port
   export: http://127.0.0.1:8103
   compare: http://127.0.0.1:8105          # modules/compare_ledger
-  policy: http://127.0.0.1:8104           # modules/policy_demo: 2 free scans per user, 3 pages
+  policy: http://127.0.0.1:8104           # modules/policy_demo: 10 free scans per user, 5 pages
 pipelines:
   table: [ocr, document.table, export]

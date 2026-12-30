@@ -10,8 +10,9 @@ import { useAuth } from '@/lib/auth';
 import type { AppConfig } from '@/lib/config';
 import type { Job } from '@/lib/useJobPoll';
 
-const TYPES = ['pdf', 'jpg', 'jpeg', 'png', 'tif', 'tiff']; // what the OCR module reads; Word (.docx) is not supported yet
-const ACCEPT = TYPES.map((t) => `.${t}`).join(',');
+const TYPES = ['pdf', 'jpg', 'jpeg', 'png', 'tif', 'tiff', 'docx']; // what the OCR module reads; Word is .docx only (not .doc or .docm)
+const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+export const ACCEPT = [...TYPES.map((t) => `.${t}`), DOCX_MIME].join(',');
 const MB = 1024 * 1024;
 
 export type UploadProblem = 'too_large' | 'empty' | 'unsupported_type';
@@ -37,7 +38,7 @@ export function uploadMessage(reason: UploadProblem, file: Candidate, limits: Ap
     case 'empty':
       return `${file.name} is empty. Choose a file that has pages in it.`;
     case 'unsupported_type':
-      return `${file.name} is not a type LipiParse can read. Choose a PDF, JPG, PNG or TIFF file.`;
+      return `${file.name} is not a type LipiParse can read. Choose a PDF, JPG, PNG, TIFF or Word (.docx) file.`;
   }
 }
 
@@ -114,10 +115,10 @@ export default function UploadBox({
         onDrop={onDrop}
       >
         <span className="drop-icon"><Icon name="upload" className="i-lg" /></span>
-        <span className="drop-title">Drop a PDF or image file here</span>
+        <span className="drop-title">Drop a PDF, image or Word file here</span>
         <span className="muted">or <span className="link">choose a file</span>. Up to {limits.maxFileMb} MB and {limits.maxPages} pages.</span>
         <span className="types-row" aria-hidden="true">
-          {['PDF', 'JPG', 'PNG', 'TIFF'].map((t) => <span key={t} className="badge badge-outline">{t}</span>)}
+          {['PDF', 'JPG', 'PNG', 'TIFF', 'DOCX'].map((t) => <span key={t} className="badge badge-outline">{t}</span>)}
         </span>
         <input
           type="file"

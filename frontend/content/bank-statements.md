@@ -1,6 +1,6 @@
 ---
 title: Bank statements to Excel
-description: Upload a bank statement as a PDF, scan or phone photo. LipiParse reads each transaction into a row, shows it beside the original, and lets you fix any cell before you export.
+description: Upload a bank statement as a PDF, scan, phone photo or Word file. LipiParse reads each transaction into a row, shows it beside the original, and lets you fix any cell before you export.
 cta: Upload a file
 ctaHref: /workspace/
 status: First release
@@ -8,7 +8,8 @@ status: First release
 
 ## What you give it
 
-- **Input.** Digital PDF, scanned PDF, JPG or PNG. Locked PDFs ask for the password once and never store it.
+- **Input.** Digital PDF, scanned PDF, phone photo (JPG, PNG or TIFF) or Word file (.docx). Locked PDFs ask for the password once and never store it.
+- **Word files.** Text and tables are read directly. Pictures inside a Word file are not read. Old .doc, macro-enabled .docm and password-protected Word files are not accepted.
 - **Languages.** English, Gujarati and Hindi narrations stay in their own script.
 
 ## What you get back

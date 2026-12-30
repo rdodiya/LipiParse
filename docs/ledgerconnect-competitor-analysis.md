@@ -1,6 +1,6 @@
 # LedgerConnect (ledgerconnect.in): competitor analysis
 
-Checked: 19 December 2026. Referenced from section 2.1 of `ca-doc-extractor-prd-v0.5 (1).md`.
+Checked: 19 December 2026 (the Tally voucher notes at the end were added 30 December 2026). Referenced from section 2.1 of `ca-doc-extractor-prd-v0.5 (1).md`.
 
 ## 0. How this was gathered, and its limits
 
@@ -93,3 +93,32 @@ What I take from this (my reading, not their words):
 ## 8. Sources (all public pages, read 19 Dec 2026)
 
 ledgerconnect.in (home), /pricing, /solutions/bank-statement-to-tally, /solutions/invoice-scan, /solutions/import-gstr-2a-2b, /solutions/audit-ledger, /solutions/tally-connector, /api-docs, /about-us. Screenshots of the blocked demo attempt were saved in the session scratchpad only, not in this folder.
+
+## Tally voucher types and ledger names (competitors, from public pages read 30 Dec 2026)
+
+Added 30 Dec 2026 for the Tally export decision (roadmap section 3C). Only what two competitors' public pages say is recorded; nothing here was tested, and the logged-in products were not seen.
+
+**Doxify** (doxify.in, "Bank statement to Tally" page):
+- Exports Tally XML with **Payment and Receipt vouchers**, for Tally Prime and Tally ERP, plus CSV and Excel (columns Date, Narration, Debit, Credit, Balance).
+- The user reviews each transaction and **replaces the ledger assignment** before export.
+- Digital bank-issued PDFs only: scanned images and photographed statements are **not** supported. One to 100 pages per statement.
+- 20 free pages after signup (the page says for 10 days, no card).
+
+**LedgerConnect** (ledgerconnect.in):
+- Bank statements to Tally XML, Miracle Excel, Excel/CSV, or Send to Tally through the Tally Connector (the reviewed vouchers go into the open Tally company, or the user downloads the XML and imports it).
+- **Recon AI** groups similar narrations and suggests a ledger, which the accountant applies to all of them in one click; custom rules (narration contains X, ledger Y, optionally with an amount range).
+- For invoices the four voucher types are sales, sales return, purchase and purchase return.
+- The public pages read **do not state the bank-statement voucher types** (Payment, Receipt, Contra, Journal) **or how the bank ledger and any suspense ledger are named**.
+- Also on that page: LedgerConnect describes TallyPrime's own bank statement import (Excel/CSV, and digital PDFs through "Docs by Ira"; scans and photos not supported) and says Tally creates vouchers from Bank Reconciliation as optional vouchers. That is LedgerConnect's description of Tally, not checked against Tally's own help pages.
+
+**Unknown for both** (not stated on the pages read, so not to be assumed):
+- How Contra (bank to bank or cash) and Journal entries are handled.
+- How the bank ledger name and the default or suspense ledger for an unassigned row are chosen.
+- Narration length limits in the XML.
+- GUID and duplicate handling when the same file is imported twice.
+
+These must be confirmed with a CA and a real import into Tally Prime before anything is built.
+
+**Implication (a proposal, not decided and not built).** A minimal LipiParse Tally XML export would write one **Payment** voucher for each row with an amount in the debit (withdrawal) column and one **Receipt** voucher for each row in the credit (deposit) column, with a **bank ledger name the user sets** and a **default party or suspense ledger** that the user can change per row in the editor. The items on the unknown list (Contra, Journal, duplicates, narration length) would be left out of a first version or settled with the CA first. This does not conflict with the product's scope: PRODUCT.md says Tally posting is out of scope, and that means sending vouchers into Tally the way LedgerConnect's Tally Connector does. An XML **file** that the user imports into Tally on their own is a different, smaller thing; it is the only form considered here.
+
+Sources: doxify.in (home and the Bank Statement to Tally page, including its FAQ), ledgerconnect.in/solutions/bank-statement-to-tally and the pages in section 8, read 30 Dec 2026.

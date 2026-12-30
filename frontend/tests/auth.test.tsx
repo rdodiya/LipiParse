@@ -243,9 +243,9 @@ describe('login page', () => {
     await screen.findByRole('button', { name: 'Continue as dev user' });
     expect(document.body.textContent).not.toMatch(/scans?|trial/i); // no invented claim
     cleanup();
-    stubNetwork({ extra: { trial: { scans: 2, pages: 3 } } });
+    stubNetwork({ extra: { trial: { scans: 10, pages: 5 } } });
     app(<LoginPage />);
-    expect(await screen.findByText('The free trial includes 2 scans of up to 3 pages each.')).toBeTruthy();
+    expect(await screen.findByText('The free trial includes 10 scans of up to 5 pages each.')).toBeTruthy();
   });
 
   it('landing page makes no trial claim of its own', () => {

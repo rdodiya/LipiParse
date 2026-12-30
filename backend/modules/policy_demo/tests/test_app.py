@@ -17,7 +17,7 @@ from modules.policy_demo.app import create_app
 from modules.policy_demo.service import DemoPolicy
 
 BACKEND = Path(__file__).resolve().parents[3]
-TOKENS = {f"t-{u}": ("demo", f"{u}@local") for u in ("u1", "u2", "u3")}
+TOKENS = {f"t-{u}": ("demo", f"{u}@local") for u in (f"u{i}" for i in range(1, 13))}
 
 
 def h(user, forwarded=None):
@@ -38,7 +38,7 @@ def core(tmp_path, modules: dict[str, str], **overrides):
     steps = [k for k in ("ocr", "document.table") if k in modules]
     yaml.write_text(f"modules:\n{lines}" + (f"pipelines:\n  table: [{', '.join(steps)}]\n" if steps else ""), encoding="utf-8")
     config = Config(file_key=FILE_KEY, cors_origin="http://localhost:3000", data_dir=str(tmp_path / "data"), modules_file=str(yaml),
-                    dev_login=True, tokens=TOKENS, **overrides)
+                    dev_login=True, tokens=TOKENS, **{"rate_limit_jobs_per_min": 0, **overrides})  # these tests count scans, not minutes
     with TestClient(create_core(config)) as client:
         yield client
 
@@ -60,7 +60,7 @@ def test_manifest(tmp_path):
 def test_authorize_and_usage_over_http(tmp_path):
     client = TestClient(create_app(str(tmp_path / "p.db")))
     caller = {"client_id": "demo", "user_id": "u1", "ip": "203.0.113.7"}
-    for _ in range(2):
+    for _ in range(10):
         assert client.post("/authorize", json={"caller": caller, "action": "scan"}).json()["allow"] is True
     denied = client.post("/authorize", json={"caller": caller, "action": "scan"}).json()
     assert denied["allow"] is False and denied["reason"] == "trial_exhausted"
@@ -77,20 +77,20 @@ def test_bad_requests_use_the_error_shape(tmp_path):
 
 # ---- through the core ----------------------------------------------------------------------------------------------
 
-def test_third_demo_scan_refused_with_trial_exhausted(tmp_path):
+def test_eleventh_demo_scan_refused_with_trial_exhausted(tmp_path):
     with demo_policy(tmp_path) as (url, _), core(tmp_path, {"policy": url}) as client:
-        assert upload(client, h("u1")).status_code == 200
-        assert upload(client, h("u1")).status_code == 200
-        third = upload(client, h("u1"))
-        assert third.status_code == 402
-        assert third.json()["code"] == "trial_exhausted" and third.json()["retryable"] is False
-        assert len(client.get("/jobs", headers=h("u1")).json()) == 2  # the refused upload stored nothing
+        for _ in range(10):
+            assert upload(client, h("u1")).status_code == 200
+        eleventh = upload(client, h("u1"))
+        assert eleventh.status_code == 402
+        assert eleventh.json()["code"] == "trial_exhausted" and eleventh.json()["retryable"] is False
+        assert len(client.get("/jobs", headers=h("u1")).json()) == 10  # the refused upload stored nothing
 
 
 def test_policy_removed_allows_scan(tmp_path):
     with demo_policy(tmp_path) as (url, _):
         with core(tmp_path, {"policy": url}) as client:
-            for _ in range(2):
+            for _ in range(10):
                 upload(client, h("u1"))
             assert upload(client, h("u1")).status_code == 402
         with core(tmp_path, {}) as client:  # same data, `policy` taken out of modules.yaml
@@ -99,31 +99,31 @@ def test_policy_removed_allows_scan(tmp_path):
 
 def test_per_ip_daily_limit_through_the_core(tmp_path):
     with demo_policy(tmp_path) as (url, _), core(tmp_path, {"policy": url}) as client:
-        for user in ("u1", "u1", "u2"):
+        for user in (f"u{i}" for i in range(1, 11)):
             assert upload(client, h(user)).status_code == 200
-        assert upload(client, h("u3")).json()["code"] == "trial_exhausted"
+        assert upload(client, h("u11")).json()["code"] == "trial_exhausted"
 
 
 def test_x_forwarded_for_ignored_unless_trusted(tmp_path):
     with demo_policy(tmp_path) as (url, _), core(tmp_path, {"policy": url}) as client:
-        for user in ("u1", "u1", "u2"):
+        for user in (f"u{i}" for i in range(1, 11)):
             upload(client, h(user, forwarded="203.0.113.1"))
         # A spoofed header from an untrusted peer does not buy a fresh IP allowance.
-        assert upload(client, h("u3", forwarded="203.0.113.99")).status_code == 402
+        assert upload(client, h("u11", forwarded="203.0.113.99")).status_code == 402
 
 
 def test_x_forwarded_for_used_from_a_trusted_proxy(tmp_path):
     # TestClient's peer address is "testclient"; trusting it stands in for Caddy on 127.0.0.1.
     with demo_policy(tmp_path) as (url, _), core(tmp_path, {"policy": url}, trusted_proxies=frozenset({"testclient"})) as client:
-        for user in ("u1", "u1", "u2"):
+        for user in (f"u{i}" for i in range(1, 11)):
             assert upload(client, h(user, forwarded="203.0.113.1")).status_code == 200
-        assert upload(client, h("u3", forwarded="203.0.113.1")).status_code == 402
-        assert upload(client, h("u3", forwarded="203.0.113.2")).status_code == 200
+        assert upload(client, h("u11", forwarded="203.0.113.1")).status_code == 402
+        assert upload(client, h("u11", forwarded="203.0.113.2")).status_code == 200
 
 
-def four_page_ocr():
+def six_page_ocr():
     app = create_stub("ocr")
-    pages = [{"page": i, "width": 100, "height": 100, "blocks": [{"text": "Hello", "bbox": [0, 0, 10, 10]}]} for i in range(1, 5)]
+    pages = [{"page": i, "width": 100, "height": 100, "blocks": [{"text": "Hello", "bbox": [0, 0, 10, 10]}]} for i in range(1, 7)]
 
     @app.middleware("http")
     async def four_pages(request, call_next):
@@ -131,8 +131,8 @@ def four_page_ocr():
     return app
 
 
-def test_page_limit_3_fails_the_job_in_the_worker(tmp_path):
-    with demo_policy(tmp_path) as (url, _), serve_in_thread(four_page_ocr()) as ocr, \
+def test_page_limit_5_fails_the_job_in_the_worker(tmp_path):
+    with demo_policy(tmp_path) as (url, _), serve_in_thread(six_page_ocr()) as ocr, \
             serve_in_thread(create_stub("document")) as doc, \
             core(tmp_path, {"policy": url, "ocr": ocr, "document.table": doc}) as client:
         job = upload(client, h("u1")).json()

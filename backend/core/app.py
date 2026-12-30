@@ -18,6 +18,7 @@ from .jobs import ApiError, router as jobs_router
 from .parties import router as parties_router
 from .plan import router as plan_router
 from .policy_client import PolicyClient
+from .ratelimit import RateLimitMiddleware, RateLimited, RateLimiter, too_many
 from .registry import load_registry
 from .routes_compare import router as compare_router
 from .routes_export import router as export_router
@@ -50,6 +51,7 @@ def create_app(config: Config | None = None) -> FastAPI:
     app.state.config, app.state.registry = config, registry
     app.state.store = Store(str(data / "core.db"), str(data / "files"), file_key=config.file_key)
     app.state.policy = PolicyClient(registry)
+    app.state.limiter = RateLimiter()  # tests replace it to inject a clock
     app.state.google_transport = CertsTransport()  # tests replace it, so no test fetches Google's certificates
     app.state.clock = lambda: datetime.now(timezone.utc)  # tests replace it
     app.state.drive_keys = drive.keys(config) if config.drive_enabled else None
@@ -72,7 +74,12 @@ def create_app(config: Config | None = None) -> FastAPI:
     async def too_large(_: Request, e: BodyTooLarge):
         return error(413, e.code, e.message)
 
+    @app.exception_handler(RateLimited)
+    async def rate_limited(_: Request, e: RateLimited):
+        return too_many(e.wait, e.message)
+
     app.add_middleware(BodyLimitMiddleware, config=config)  # added first, so it is innermost: its 413 still carries CORS headers
+    app.add_middleware(RateLimitMiddleware, config=config)  # outside the body limit (a flood is refused before anything is read), inside CORS
     app.add_middleware(CORSMiddleware, allow_origins=[config.cors_origin], allow_headers=["Authorization", "Content-Type"],
                        expose_headers=["Content-Disposition"], allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"])
 

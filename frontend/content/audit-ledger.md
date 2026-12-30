@@ -6,7 +6,7 @@ status: Planned
 
 ## How it will work
 
-- **Input.** Two ledger PDFs.
+- **Input.** Two ledgers, each uploaded and read first: a PDF, scan, photo or Word file.
 - **Result.** Matched. Only in ledger 1. Only in ledger 2. Amount differs.
 - **Safety.** A warning appears when the two ledgers cover different periods.
 

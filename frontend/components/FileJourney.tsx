@@ -5,7 +5,7 @@ import Icon, { type IconName } from '@/components/Icon';
 // table, edit history, search text) are stored encrypted; a job is deleted after 30 days or at once from History.
 
 const STEPS: { title: string; icon: IconName; text: string }[] = [
-  { title: 'Upload', icon: 'upload', text: 'A PDF, a scan or a phone photo.' },
+  { title: 'Upload', icon: 'upload', text: 'A PDF, a scan, a phone photo or a Word file.' },
   { title: 'Stored encrypted', icon: 'lock', text: 'The file, its rows, the text around the table, your edits and the search text.' },
   { title: 'Reviewed by you', icon: 'eye', text: 'Compare, fix any cell, then export.' },
   { title: 'Deleted', icon: 'trash', text: 'Files and results are deleted after 30 days, or at once from History.' },

@@ -26,7 +26,7 @@ export interface ResultGridProps {
   current?: { row: number; field: string; tick: number } | null;
 }
 
-const script = (s: string) => (/[\u0A80-\u0AFF]/.test(s) ? 'gu' : /[\u0900-\u097F]/.test(s) ? 'hi' : undefined);
+export const script = (s: string) => (/[\u0A80-\u0AFF]/.test(s) ? 'gu' : /[\u0900-\u097F]/.test(s) ? 'hi' : undefined);
 
 /** The extracted rows as a ruled table (DESIGN.md "The data grid"). Plain inputs, so every cell is keyboard operable:
  * Tab moves, Enter commits, Escape abandons the typing, an invalid number reverts with a message. */
@@ -103,7 +103,7 @@ export default function ResultGrid({ columns, rows, checks = [], baseline, readO
 }
 
 /** Shows the saved value; while the user types it holds a draft, committed on Enter or leaving the cell. */
-function CellInput({ label, text, numeric, onCommit }: { label: string; text: string; numeric: boolean; onCommit: (t: string) => void }) {
+export function CellInput({ label, text, numeric, onCommit, lang }: { label: string; text: string; numeric: boolean; onCommit: (t: string) => void; lang?: string }) {
   const [draft, setDraft] = useState<string | null>(null);
   const commit = () => {
     if (draft !== null && draft !== text) onCommit(draft);
@@ -116,6 +116,7 @@ function CellInput({ label, text, numeric, onCommit }: { label: string; text: st
   return (
     <input
       aria-label={label}
+      lang={lang}
       value={draft ?? text}
       inputMode={numeric ? 'decimal' : undefined}
       spellCheck={false}

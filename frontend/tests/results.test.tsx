@@ -29,8 +29,8 @@ const rows = () => SAMPLE.map(([date, narration, dr, cr, balance]) => ({ date, n
 const COLUMNS = ['date', 'narration', 'debit', 'credit', 'balance'].map((f) => ({ field: f, header: f[0].toUpperCase() + f.slice(1) }));
 const result = (revision: number, r = rows()): JobResult => ({ revision, edited_by_user: revision > 1, columns: COLUMNS, rows: r, checks: runChecks(r, COLUMNS) });
 
-function Page({ jobId }: { jobId: string }) {
-  return <ResultEditor editor={useResultEditor(jobId)} />;
+function Page({ jobId, readOnly }: { jobId: string; readOnly?: boolean }) {
+  return <ResultEditor editor={useResultEditor(jobId)} readOnly={readOnly} />;
 }
 const balanceInput = (row: number) => screen.getByRole('textbox', { name: `Balance, row ${row}` }) as HTMLInputElement;
 function type(input: HTMLInputElement, text: string) {
@@ -187,9 +187,9 @@ describe('ResultEditor', () => {
     expect(fake.api.get).toHaveBeenCalledWith('/jobs/7/result', undefined);
   });
 
-  it('shows the document details above the grid, read only', async () => {
+  it('shows the document details above the grid, read only when the editor is read only', async () => {
     fake.api.get.mockResolvedValue({ ...result(1), details: [{ label: 'Account Name', value: 'Mr. A B Example', place: 'before' }] });
-    render(<Page jobId="7" />);
+    render(<Page jobId="7" readOnly />);
     const group = await screen.findByRole('group');
     expect(within(group).getByText('Account Name')).toBeTruthy();
     expect(within(group).getByText('Mr. A B Example')).toBeTruthy();
@@ -208,7 +208,7 @@ describe('ResultEditor', () => {
         { label: '<b>Closing note</b>', value: '', place: 'after' },
       ],
     });
-    render(<Page jobId="7" />);
+    render(<Page jobId="7" readOnly />);
     const after = (await screen.findByText('Text after the table')).closest('details')!;
     const note = within(after).getByText('<b>Closing note</b>');
     // a line with no label/value pair spans both columns, in normal text colour (no muted label)
@@ -222,10 +222,10 @@ describe('ResultEditor', () => {
     expect(screen.getByRole('table').compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('shows no details section for a result without details', async () => {
+  it('shows no details section for a read-only result without details', async () => {
     fake.api.get.mockResolvedValue(result(1));
-    render(<Page jobId="7" />);
-    await screen.findByRole('textbox', { name: 'Balance, row 1' });
+    render(<Page jobId="7" readOnly />);
+    await screen.findByRole('table');
     expect(screen.queryByText('Document details')).toBeNull();
     expect(screen.queryByText('Text after the table')).toBeNull();
   });
@@ -234,7 +234,7 @@ describe('ResultEditor', () => {
     const long = 'A very long label '.repeat(20);
     const details = Array.from({ length: 40 }, (_, i) => ({ label: i === 0 ? long : `Field ${i}`, value: `Value ${i}`, place: 'before' as const }));
     fake.api.get.mockResolvedValue({ ...result(1), details });
-    render(<Page jobId="7" />);
+    render(<Page jobId="7" readOnly />);
     const group = await screen.findByRole('group');
     expect(group.querySelectorAll('dt')).toHaveLength(40);
     const dl = group.querySelector('dl')!;
@@ -250,12 +250,12 @@ describe('ResultEditor', () => {
     fake.api.get.mockResolvedValue({ ...result(1), details });
     fake.api.patch.mockResolvedValue({ ...result(2), details });
     render(<Page jobId="7" />);
-    await screen.findByText('Mr. A B Example');
+    await screen.findByDisplayValue('Mr. A B Example');
     type(balanceInput(7), '2,13,530');
     fireEvent.click(screen.getByRole('button', { name: 'Save revision' }));
     await screen.findByText(/revision 2, edited by you/i);
-    expect(screen.getByText('Mr. A B Example')).toBeTruthy();
-    expect(screen.getByText('Closing note')).toBeTruthy();
+    expect(screen.getByDisplayValue('Mr. A B Example')).toBeTruthy();
+    expect(screen.getByDisplayValue('Closing note')).toBeTruthy();
   });
 
   it('editing row 7 balance clears its failure and marks the change unsaved', async () => {

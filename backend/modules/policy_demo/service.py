@@ -1,4 +1,4 @@
-"""The free demo's rules (PRD 5), no HTTP: 2 lifetime scans per user, 3 pages per scan, 3 scans per IP per UTC day.
+"""The free demo's rules (PRD 5), no HTTP: 10 lifetime scans per user, 5 pages per scan, 10 scans per IP per UTC day.
 
 State is this module's own SQLite file. A scan is counted when `authorize` allows it (check and insert in one
 write transaction), not when the job finishes: otherwise a burst of uploads would all pass before any job is done.
@@ -15,12 +15,12 @@ import yaml
 from .schemas import Manifest
 
 MANIFEST_PATH = Path(__file__).with_name("manifest.yaml")
-LIFETIME_SCANS = 2
-MAX_PAGES = 3
-SCANS_PER_IP_PER_DAY = 3
-# PRD 5: "the Excel download is watermarked or limited to the first rows". The PRD gives no number: 20 is a placeholder,
-# set DEMO_EXPORT_MAX_ROWS to the PRD value once it is decided.
-EXPORT_MAX_ROWS = 20
+LIFETIME_SCANS = 10
+MAX_PAGES = 5
+SCANS_PER_IP_PER_DAY = 10
+# PRD 5: "the Excel download is watermarked or limited to the first rows". January 2027 alpha: 100 rows.
+# DEMO_EXPORT_MAX_ROWS overrides it per deployment (app.py).
+EXPORT_MAX_ROWS = 100
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS scans (

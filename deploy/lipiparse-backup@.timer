@@ -1,0 +1,13 @@
+[Unit]
+Description=LipiParse encrypted backup, daily (%i)
+
+[Timer]
+# After the nightly retention run (02:15), so the backup does not carry what retention has just deleted.
+OnCalendar=*-*-* 03:30:00
+# A run missed because the VM was off happens at the next boot.
+Persistent=true
+# Two clients on one VM do not start at the same second.
+RandomizedDelaySec=600
+
+[Install]
+WantedBy=timers.target

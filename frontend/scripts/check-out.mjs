@@ -41,6 +41,20 @@ export function checkOut(out) {
     if (!existsSync(join(out, href.split('/').pop()))) errors.push(`index.html: ${tag} names a file that is not in out/`);
   }
   if (!/<link rel="apple-touch-icon"/.test(home)) errors.push('index.html: missing apple-touch-icon link');
+  // Structured data: every JSON-LD block on the home page parses, and it holds a SoftwareApplication and an Organization, with
+  // no Offer (prices are not set) and no ratings or reviews (none exist).
+  const ld = [...home.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+  const types = [];
+  for (const body of ld) {
+    try {
+      const data = JSON.parse(body);
+      types.push(data['@type']);
+      if (/"(offers|aggregateRating|review)"/.test(body)) errors.push(`index.html: JSON-LD must not carry offers, ratings or reviews`);
+    } catch (e) {
+      errors.push(`index.html: JSON-LD is not valid JSON: ${e.message}`);
+    }
+  }
+  for (const t of ['SoftwareApplication', 'Organization']) if (!types.includes(t)) errors.push(`index.html: missing ${t} JSON-LD`);
   // Not for search engines: sign-in and the workspace say noindex, and the sitemap leaves them out and lists terms.
   for (const f of ['login/index.html', 'workspace/index.html']) {
     if (!/<meta name="robots" content="[^"]*noindex/.test(read(f))) errors.push(`${f}: missing <meta name="robots" content="noindex">`);

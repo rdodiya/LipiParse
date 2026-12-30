@@ -13,6 +13,7 @@ types or business rules and never imports `modules/`; it reaches modules over HT
 | `parties.py` | `GET /parties`, `POST /parties {name}`: a tenant's client workspaces; `clean_name` holds the name rules |
 | `templates.py` | `/templates` routes, `apply_mapping(columns, rows, mapping)` and `use_template(...)` (the worker's call): saved column mappings, see Templates below |
 | `pdf_unlock.py` | `unlock_pdf(data, password) -> bytes` and `open_pdf(...) -> (bytes, pages)`: opens a locked PDF in memory with pypdf; `PdfError` `password_required` / `password_wrong` / `corrupt_file` |
+| `word.py` | `word_kind(data) -> "docx" \| "macro" \| "legacy" \| None`: is an upload a Word .docx, by its zip directory (nothing unpacked) |
 | `storage.py` | `Storage` protocol (`put/get/delete/list`) and `LocalStorage(root, file_key)`: gzip then AES-256-GCM at rest (`FILE_KEY`), strict keys `<client_id>/<job_id>` |
 | `encrypt_files.py` | `python -m core.encrypt_files`: converts files written before encryption (`.gz` or raw) to `.enc`; see Storage |
 | `history.py` | The per-user `keep_history` rule: 7-day grace when off, `delete_after`, candidates for retention |
@@ -28,6 +29,8 @@ types or business rules and never imports `modules/`; it reaches modules over HT
 | `policy_client.py` | `PolicyClient.authorize(..., email=, ip=) -> Decision` before a job, `PolicyClient.usage(...)` after, `PolicyClient.balance(...)` for `/me/plan`: allow when no `policy` module is configured |
 | `plan.py` | `GET /me/plan` |
 | `identity.py` | `verify_google_token(id_token, config, transport) -> Caller{client_id, user_id, email}`, `client_ip(request, trusted_proxies)` |
+| `ratelimit.py` | `RateLimiter` (fixed window, bounded memory), `RateLimitMiddleware` (per IP), `RateLimited` / `too_many` (the 429): see Rate limiting |
+| `backup_db.py` | `python -m core.backup_db core DEST \| sqlite DEST SRC... \| verify DB`: consistent copies of `core.db` (still encrypted) and the policy databases through SQLite's online backup API, for `deploy/backup_client.sh` (see `deploy/RUNBOOK.md`, "Backups and restore") |
 | `retention.py` | `run_retention(now) -> RetentionReport` and the `python -m core.retention` CLI |
 | `config.py` | `Config`, `load_config()`: reads `core.env`, then the environment; `drive_problem(config)` |
 | `drive.py` | Google Drive: `DriveClient` protocol, `HttpDriveClient` (OAuth + Drive v3 over httpx), `keys(config)` (Fernet), the `/me/drive/*` and `/jobs/{id}/drive/retry` routes |
@@ -57,6 +60,11 @@ process environment, which wins.
 | `MAX_REQUEST_BODY_KB` | `128` | Largest JSON request body, in KB, counted while it arrives and checked before the body is parsed and before sign-in (`413 payload_too_large`). Uploads (`POST /jobs`) are capped at `limits.maxFileMb` of the public config plus 1 MB of multipart envelope (`413 file_too_large`) and a result edit (`PATCH /jobs/{id}/result`) at 10 MB; the upload limit is the one value that the core, the site's file check and the docs for Caddy and the ocr module follow |
 | `MAX_CONCURRENT_UPLOADS` | `2` | Uploads (`POST /jobs`) read and stored at the same time; one more is answered `503 uploads_busy` (retryable: the site says to try again in a moment). An upload is also signed in before its body is read (no or a bad token: `401`, body unread). Each upload holds about three times the file while it is checked and stored (a 6.8 MB PDF added about 21 MB), against `MemoryMax=128M` |
 | `MAX_MODULE_RESPONSE_MB` | `12` | Largest answer the worker reads from a module, MB, counted as it arrives; past it the job fails with `module_response_too_large`, without a retry. The largest ordinary OCR answer (20,000 blocks holding 1,000,000 Gujarati characters, and 20 pictures within 5 MB) is about 12 MB; measured on Windows, reading and decoding it takes the worker from 66 MB to 116 MB |
+| `RATE_LIMIT_IP_PER_MIN` | `600` | Requests per minute per client IP, on every route, counted before sign-in or any body is read (`429 rate_limited`, retryable, `Retry-After`). High on purpose: a firm's office shares one address and the site polls job status. `0` switches it off. See Rate limiting below |
+| `RATE_LIMIT_STATUS_PER_MIN` | `60` | `GET /status` per IP, in a bucket of its own: the uptime check is never counted against `RATE_LIMIT_IP_PER_MIN`. `0` = off |
+| `RATE_LIMIT_USER_PER_MIN` | `300` | Requests per minute per signed-in user (tenant and user id), after the token is checked. `0` = off |
+| `RATE_LIMIT_JOBS_PER_MIN` | `10` | Uploads (`POST /jobs`) per minute per user, checked after sign-in and before the body is read. `0` = off |
+| `RATE_LIMIT_PASSWORD_ATTEMPTS` | `5` | Wrong passwords for a locked PDF per user and file name per 15 minutes; one IP may fail 4 times that across all files. `0` = off |
 | `RETENTION_DAYS` | `30` | Every job's lifetime (PRD 10.1). The history-off grace is fixed at 7 days (`history.GRACE`) |
 | `DRIVE_ENABLED` | off | `1` turns Google Drive on (`drive: true` in `/public-config`). Then the four below are required: the core and the worker refuse to start without them or with a malformed key |
 | `DRIVE_CLIENT_ID` | (empty) | The Web OAuth client used for Drive (a separate client from sign-in is fine) |
@@ -92,6 +100,27 @@ running never looks at the token, so a token that expires mid-job does not affec
   `X-Forwarded-For` read, taking its rightmost address that is not a trusted proxy (addresses to its left come from the
   client and can be forged).
 
+## Rate limiting
+
+`ratelimit.py`: `RateLimiter` is an in-process fixed-window counter (injectable clock, at most 50,000 keys: expired keys are
+swept first, then the oldest dropped, so memory is bounded). Four ceilings, all `429 {code: "rate_limited", retryable: true}`
+with `Retry-After` (seconds), in the order a request meets them:
+
+1. **Per IP, every route** (`RateLimitMiddleware`, outside the body limit and inside CORS, so the 429 carries CORS headers):
+   `RATE_LIMIT_IP_PER_MIN`. The IP is `identity.client_ip`, so `X-Forwarded-For` counts only when the peer is in
+   `TRUSTED_PROXIES` (the rightmost hop that is not a proxy). Without `TRUSTED_PROXIES` behind Caddy every user would share
+   `127.0.0.1`: the installer requires it. `GET /status` has its own bucket (`RATE_LIMIT_STATUS_PER_MIN`), so the uptime check
+   never fails because the API is busy. CORS preflights are answered before this runs and are not counted.
+2. **Per user, uploads** (`body_limit`, after the sign-in it already does, before the body is read): `RATE_LIMIT_JOBS_PER_MIN`.
+3. **Per user, any signed-in route** (`jobs.caller`): `RATE_LIMIT_USER_PER_MIN`.
+4. **Wrong passwords** (`jobs.read_pdf_guarded`): only a `password_wrong` answer counts (the first upload of a locked file has
+   no password and is the normal prompt). Keys: user plus file name, and IP (4 times the per-file limit), 15 minute window.
+   At the limit even the right password is refused until the window ends, which is what stops guessing.
+
+Limits live in one process and reset when it restarts; the window is fixed, so a burst can straddle two windows. This is the
+inner layer that knows users; Caddy or Cloudflare in front (connection and request ceilings, bot rules) is the outer one and
+complements it. The `policy` module's scan counts (trial, per IP per day) are separate and still apply.
+
 ## Retention
 
 `run_retention(now) -> RetentionReport` deletes jobs (file, row, results and search rows, all in `Store.delete_job`, the
@@ -108,7 +137,9 @@ the run carries on. `now` is injectable for tests (the API's clock is `app.state
 The nightly CLI needs `FILE_KEY` in the same `core.env` as the app, because it opens the encrypted `core.db`. With no key,
 or a key that does not open it, it prints one line to stderr and exits 1 (no traceback, nothing created or changed).
 
-`Store.delete_job` deletes the file first, then the row, results and search rows in one transaction. If the file delete
+`Store.delete_job` deletes the file first, then the row, results, pictures and search rows in one transaction, then folds the
+WAL back and truncates it (`wal_checkpoint(TRUNCATE)`): `secure_delete` zeroes the freed pages, but the WAL would otherwise
+keep the earlier versions, readable with the key (`tests/test_access_audit.py` decrypts the pages to check). If the file delete
 fails, nothing changes; if the database step fails after it, the job stays listed without its file (download: `404`)
 and the next run finishes the delete. Document content is never left behind with no job pointing at it.
 
@@ -271,7 +302,7 @@ Errors are always `{code, message, retryable}`.
 |---|---|---|
 | `GET /public-config` | none | `{brand:{name}, googleClientId, devLogin, documentTypes[], limits:{maxPages,maxFileMb}, screens[], plans?}` |
 | `GET /status` | none | `{core:"ok", modules:{name:{name,url,status,kind,version,contract_version,error}}}` |
-| `POST /jobs` | Bearer | multipart `file`, `party_id?`, `template_id?` (see Templates), `password?` (used in memory, never stored: see Locked PDFs). Before the body is read: a declared size over the limit (`413 file_too_large`), the sign-in (`401`/`403`, the body stays unread) and the number of uploads being read (`503 uploads_busy`, retryable, over `MAX_CONCURRENT_UPLOADS`). Then, each before the policy so a mistake never uses up a demo scan: size (`413 file_too_large`), type (`415 unsupported_type` unless the first bytes are PDF, PNG, JPEG or TIFF, the OCR module's rule; Word `.docx` is not supported yet), `party_id` (`404 not_found` unless it is this tenant's party), `template_id` (`404 not_found` unless it is this tenant's template; `422 template_party_mismatch` when the template has a party and the job has another or none), locked PDF (`422 password_required` / `password_wrong`). Then policy `authorize` (with the file's page count when it is a readable PDF, `caller.email` and `caller.ip`): a denial returns the policy's reason as `code` (`trial_exhausted` 402, `page_limit` 422, `policy_unavailable` 503, other reasons 403). An allowed scan's `limits.max_pages` is stored on the job; the worker fails a longer file with `page_limit`. Over `limits.maxFileMb`: `413 file_too_large`. Stores the file and a `queued` job |
+| `POST /jobs` | Bearer | multipart `file`, `party_id?`, `template_id?` (see Templates), `password?` (used in memory, never stored: see Locked PDFs). Before the body is read: a declared size over the limit (`413 file_too_large`), the sign-in (`401`/`403`, the body stays unread) and the number of uploads being read (`503 uploads_busy`, retryable, over `MAX_CONCURRENT_UPLOADS`). Then, each before the policy so a mistake never uses up a demo scan: size (`413 file_too_large`), type (`415 unsupported_type` unless the first bytes are PDF, PNG, JPEG or TIFF, or the file is a Word `.docx` by its zip content (`word.py`, never by its name: `[Content_Types].xml` and `word/document.xml` present, declared as a plain Word document); old `.doc` / locked Word files and macro-enabled `.docm` get their own message. A `.docx` has no page count at upload: the OCR module estimates its pages and the worker enforces `limits.max_pages` as it does for images; the original is stored as uploaded and served as a download), `party_id` (`404 not_found` unless it is this tenant's party), `template_id` (`404 not_found` unless it is this tenant's template; `422 template_party_mismatch` when the template has a party and the job has another or none), locked PDF (`422 password_required` / `password_wrong`). Then policy `authorize` (with the file's page count when it is a readable PDF, `caller.email` and `caller.ip`): a denial returns the policy's reason as `code` (`trial_exhausted` 402, `page_limit` 422, `policy_unavailable` 503, other reasons 403). An allowed scan's `limits.max_pages` is stored on the job; the worker fails a longer file with `page_limit`. Over `limits.maxFileMb`: `413 file_too_large`. Stores the file and a `queued` job |
 | `GET /parties` | Bearer | `[{id, name}]`, this tenant's parties in creation order (the frontend's `PartyPicker`) |
 | `POST /parties` | Bearer | Body `{"name": "..."}`; answers `200 {id, name}`. Name rules and duplicates in Parties below; a bad body or name is `422 invalid_request` |
 | `GET /jobs?party_id=` | Bearer | The caller's tenant's jobs, newest first; with `party_id` only that party's (an id of another tenant, or an unknown one, matches nothing) |
@@ -283,7 +314,7 @@ Errors are always `{code, message, retryable}`.
 | `PUT /me/settings` | Bearer | Body exactly `{"keep_history": true\|false}` (a JSON boolean; any other body or extra key: `422 invalid_request`). Returns the same shape as GET |
 | `GET /search?q=&offset=` | Bearer | `[{job_id, job_name, row, text}]`: `row` is the 0-based result row, `null` when the job name matched; `text` is the plain row text (the frontend marks the term). Only the caller's own jobs (client_id **and** user_id). 50 hits per call, best first; `offset` 0 to 500; `q` over 200 characters or a bad `offset`: `422 invalid_request`. A `q` with no words (`*`, `"`, `(`) returns `[]` |
 | `GET /jobs/{id}/result?revision=` | Bearer | `JobResult` of the latest (or the given) revision. `409 not_ready` (retryable) while `queued`/`running`, `409 job_failed` with the job's message when failed, `404` for another tenant's job or an unknown revision |
-| `PATCH /jobs/{id}/result` | Bearer | Body exactly `{"base_revision": n, "rows": [...]}`; returns the new revision's `JobResult` (`revision` n+1, `edited_by_user: true`, same `columns`, the saved `rows`, recomputed `checks`). Rules and errors in "Result revisions" below |
+| `PATCH /jobs/{id}/result` | Bearer | Body `{"base_revision": n, "rows": [...]}` and optionally `"details": [...]`; returns the new revision's `JobResult` (`revision` n+1, `edited_by_user: true`, same `columns`, the saved `rows`, recomputed `checks`, the saved or kept `details`). Rules and errors in "Result revisions" below |
 | `POST /me/drive/connect` | Bearer | `{authorize_url}` (Google Drive below). Drive off: `404 not_available` (all Drive routes) |
 | `POST /me/drive/callback` | Bearer | Body `{code, state}` from the redirect; `{drive_connected: true}`. `400 invalid_state`, `502 drive_error` |
 | `DELETE /me/drive`, `POST /me/drive/disconnect` | Bearer | Optional body `{delete_server_copies: bool}`; `{drive_connected: false, deleted_jobs}` |
@@ -351,14 +382,20 @@ sent a `period_mismatch` warning; `warnings` is the module's list (`period_misma
 ## Result revisions
 
 Revision 1 is the pipeline's OCR output and is never overwritten. An edit is `PATCH /jobs/{id}/result` with exactly
-`{"base_revision": <int >= 1>, "rows": [{<field>: <string | number | null>}, ...]}` (what `frontend/lib/results.ts`
-`saveEdit` sends) and answers `200` with the new revision's `JobResult`. Every earlier revision stays as it was
+`{"base_revision": <int >= 1>, "rows": [{<field>: <string | number | null>}, ...], "details"?: [{label, value, place}, ...]}`
+(what `frontend/lib/results.ts` `saveEdit` sends) and answers `200` with the new revision's `JobResult`. Every earlier revision stays as it was
 (`GET /jobs/{id}/result?revision=n`); `GET` without `revision`, the export and the search index always use the latest.
 `edited_by_user` is true from revision 2 on, and `edited_by_user` on `GET /jobs` and `GET /jobs/{id}` is true when the
 job has such a revision. The uploaded file is never touched.
 
 - **Columns are not editable.** The new revision keeps the latest revision's `columns`. A body with a `columns` key (or
-  any key other than `base_revision` and `rows`) is `422 invalid_request`.
+  any key other than `base_revision`, `rows` and `details`) is `422 invalid_request`.
+- **Details** (the lines before and after the table). Without `details` the new revision keeps the latest revision's;
+  with it they are replaced by exactly that list (`[]` removes them all), so a change to the details alone is a new
+  revision too. Each item is exactly `{label, value, place}`: `label` and `value` text of at most 2,000 characters
+  (a line with no value is all label), `place` `"before"` or `"after"`; at most 1,000 items, else `422 invalid_request`
+  (`results.py`). Details are saved in the same transaction as the rows and go to the xlsx export; they are not in
+  the search index.
 - **Rows.** Each row may only use `field`s that are columns; it may leave some out (an OCR table can be ragged, and
   restoring revision 1 must work), and the document module's `ragged_row` check reports it. A cell is a string (at most
   10,000 characters), a finite number (whole numbers up to 2**53) or `null`; booleans, lists and objects are refused.
@@ -463,7 +500,7 @@ the OCR input does not need byte fidelity, only readable pages. The decrypted co
 `page_limit` (422, retryable `false`) can come from three places, all with the same code:
 
 - **At upload**, for a readable PDF (also a locked one, once opened): the page count is sent to the policy's `authorize`, which
-  answers `page_limit` for a file over its ceiling (the demo: 3 pages). Nothing is stored and no scan is counted (the
+  answers `page_limit` for a file over its ceiling (the demo: 5 pages). Nothing is stored and no scan is counted (the
   demo policy checks the page count before it counts a scan). The message names both numbers.
 - **In the worker**, when the OCR returns more pages than the `limits.max_pages` stored on the job at upload.
 - **In the OCR module** itself (`modules/ocr_liteparse`: more than 50 pages), passed on with its own code and message.
@@ -564,5 +601,5 @@ The frontend (`frontend/public/config.json` has `apiBase` `http://localhost:8000
 ## Test
 
 ```
-python -m pytest tests/test_tenancy.py tests/test_pipeline.py tests/test_export.py tests/test_identity.py tests/test_retention.py tests/test_history_search.py tests/test_revisions.py tests/test_pdf_unlock.py tests/test_locked_pdf.py tests/test_parties.py tests/test_drive.py tests/test_templates.py tests/test_compare.py tests/test_db_encryption.py -q
+python -m pytest tests/test_tenancy.py tests/test_pipeline.py tests/test_export.py tests/test_identity.py tests/test_retention.py tests/test_history_search.py tests/test_revisions.py tests/test_pdf_unlock.py tests/test_locked_pdf.py tests/test_parties.py tests/test_drive.py tests/test_templates.py tests/test_compare.py tests/test_db_encryption.py tests/test_ratelimit.py tests/test_backup_restore.py -q
 ```

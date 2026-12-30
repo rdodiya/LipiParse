@@ -119,6 +119,16 @@ describe('landing page', () => {
     expect(grid.querySelectorAll('thead th:not(.c-dc)')).toHaveLength(4); // #, Date, Narration, Balance
   });
 
+  it('lists every input type, says what a Word file gives up, and claims no Tally export', () => {
+    reducedMotion(false);
+    render(<Landing />);
+    const text = document.body.textContent ?? '';
+    expect(text).toMatch(/Digital PDFs, scanned PDFs, phone photos \(JPG, PNG, TIFF\) and Word files \(\.docx\)/);
+    expect(text).toMatch(/pictures inside it are not read/);
+    expect(text).toMatch(/A PDF, a scan, a phone photo or a Word file/);
+    expect(text).not.toMatch(/tally/i);
+  });
+
   it('says Google Drive saving is planned and claims no working Drive', () => {
     reducedMotion(false);
     render(<Landing />);

@@ -10,16 +10,21 @@ from .config import max_file_mb
 from .identity import AuthError, Caller, caller_from_header, client_ip
 from .pdf_unlock import PdfError, looks_like_pdf, open_pdf
 from .policy_client import Decision
+from .ratelimit import PASSWORD_WINDOW, RateLimited, password_keys
 from .storage import StorageError
 from .store import Job, Store
+from .word import word_kind
 
 log = logging.getLogger("core.jobs")
 
-MIME = {"pdf": "application/pdf", "png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg"}
+MIME = {"pdf": "application/pdf", "png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg",
+        "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}
 # What the OCR module reads (modules/ocr_liteparse/service.py ACCEPTED; the core may not import it): PNG, JPEG, TIFF by
-# their first bytes, PDF by `%PDF` in the first 1024 bytes (looks_like_pdf). Word (.docx) is not supported yet.
+# their first bytes, PDF by `%PDF` in the first 1024 bytes (looks_like_pdf), Word .docx by its zip content (word_kind).
 IMAGE_MAGIC = (b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"II*\x00", b"MM\x00*")
-SUPPORTED = "PDF, PNG, JPG/JPEG and TIFF"
+SUPPORTED = "PDF, PNG, JPG/JPEG, TIFF or Word (.docx)"
+WORD_REFUSED = {"macro": "Macro-enabled Word files (.docm) are not supported. Save the document as .docx and upload that.",
+                "legacy": "Old Word (.doc) and password-protected Word files are not supported. Save the document as .docx without a password and upload that."}
 
 
 class ApiError(Exception):
@@ -31,11 +36,15 @@ class ApiError(Exception):
 
 def caller(request: Request) -> Caller:
     """Checked on every request and only then: a job already queued or running never depends on the token."""
+    config = request.app.state.config
     try:
-        return caller_from_header(request.headers.get("authorization"), request.app.state.config,
-                                  request.app.state.google_transport)
+        who = caller_from_header(request.headers.get("authorization"), config, request.app.state.google_transport)
     except AuthError as e:
         raise ApiError(e.status, e.code, e.message, e.retryable)
+    if config.rate_limit_user_per_min > 0 and (wait := request.app.state.limiter.hit(
+            f"user:{who.client_id}:{who.user_id}", config.rate_limit_user_per_min, 60)):
+        raise RateLimited(wait)
+    return who
 
 
 def authorize(request: Request, who: Caller, action: str, pages: int | None = None) -> Decision:
@@ -83,6 +92,23 @@ def read_pdf(data: bytes, password: str | None) -> tuple[bytes | None, int | Non
     return (readable if readable is not data else None), pages
 
 
+def read_pdf_guarded(request: Request, who: Caller, name: str, data: bytes, password: str | None):
+    """`read_pdf` with a cap on wrong passwords (a locked bank PDF's password is a guessable secret): each wrong one counts
+    against this user and file name and against this address; at the cap even the right password waits until the window ends."""
+    config, limiter = request.app.state.config, request.app.state.limiter
+    keys = password_keys(config, who, name, client_ip(request, config.trusted_proxies)) if password else []
+    for key, limit in keys:
+        if wait := limiter.check(key, limit, PASSWORD_WINDOW):
+            raise RateLimited(wait, f"Too many wrong passwords for this file. Try again in {max(1, round(wait / 60))} minutes.")
+    try:
+        return read_pdf(data, password)
+    except ApiError as e:
+        if e.code == "password_wrong":
+            for key, _ in keys:
+                limiter.add(key, PASSWORD_WINDOW)
+        raise
+
+
 def owned_job(job_id: str, who: Caller, store: Store) -> Job:
     job = store.get_job(who.client_id, job_id, who.owner)
     if not job:
@@ -105,7 +131,10 @@ def create_job(request: Request, file: UploadFile = File(...), party_id: str | N
         raise ApiError(422, "invalid", "No file in the upload.")
     # Everything that can refuse the upload for the user's own mistake (type, party, locked PDF) runs before `authorize`:
     # the demo policy counts a scan when it allows one, so a wrong file, password or party must not use one up.
-    if not (data.startswith(IMAGE_MAGIC) or looks_like_pdf(data)):
+    word = word_kind(data)  # a Word file has no pages to count here: the ocr module estimates them and the worker enforces the limit
+    if word in WORD_REFUSED:
+        raise ApiError(415, "unsupported_type", WORD_REFUSED[word])
+    if not (word or data.startswith(IMAGE_MAGIC) or looks_like_pdf(data)):
         raise ApiError(415, "unsupported_type", f"This file type is not supported. Upload a {SUPPORTED} file.")
     if party_id and not store.has_party(who.client_id, party_id, who.owner):
         raise ApiError(404, "not_found", "No such party.")
@@ -115,11 +144,11 @@ def create_job(request: Request, file: UploadFile = File(...), party_id: str | N
             raise ApiError(404, "not_found", "No such template.")
         if template["party_id"] and template["party_id"] != (party_id or None):
             raise ApiError(422, "template_party_mismatch", "That template belongs to another party.")
-    decrypted, pages = read_pdf(data, password)
+    name = (file.filename or "upload").replace("\\", "/").rsplit("/", 1)[-1][:255] or "upload"
+    decrypted, pages = read_pdf_guarded(request, who, name, data, password)
     decision = authorize(request, who, "scan", pages)
     max_pages = decision.limits.get("max_pages")
     max_pages = max_pages if isinstance(max_pages, int) and not isinstance(max_pages, bool) else None
-    name = (file.filename or "upload").replace("\\", "/").rsplit("/", 1)[-1][:255] or "upload"
     job = store.create_job(who.client_id, who.user_id, name, data, party_id or None, file.content_type, max_pages=max_pages,
                            decrypted=decrypted, template_id=template_id or None)
     return public_job(job)

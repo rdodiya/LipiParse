@@ -1,6 +1,6 @@
 # LipiParse frontend
 
-A static website for LipiParse: upload a PDF or scan, follow its status, and (in later tasks) preview the original beside the extracted data, edit and search it, and export. It is built with Next.js `output: 'export'` into plain files in `out/`, served from GitHub Pages. There is no Node server at runtime. The browser talks only to the core API, over HTTPS, with `Authorization: Bearer <token>` (no cookies).
+A static website for LipiParse: upload a PDF, scan, photo or Word file, follow its status, and (in later tasks) preview the original beside the extracted data, edit and search it, and export. It is built with Next.js `output: 'export'` into plain files in `out/`, served from GitHub Pages. There is no Node server at runtime. The browser talks only to the core API, over HTTPS, with `Authorization: Bearer <token>` (no cookies).
 
 Today the app has: landing page, Google sign-in (and a dev login), a guarded workspace with a sidebar, the upload page (upload box, locked-PDF password prompt, live job status, recent jobs), and the runtime config and API client. The job page (split view, editing, export), history with search and party filter, parties and settings are built, and so are the real landing page and the prerendered content pages (privacy, terms, pricing, bank statements, invoices, audit ledger, how-to and convert pages), with a sitemap and robots.txt. See `docs/superpowers/plans/2026-12-19-lipiparse-frontend.md`.
 
@@ -35,7 +35,7 @@ lib/
   auth.tsx              AuthProvider, useAuth, safeNext
   preview.ts            previewKind(filename): pdf | image | grid | text | none
   results.ts            getResult, saveEdit, runChecks, formatMoney, parseMoney, JobResult, Check
-  useResultEditor.ts    draft rows, live checks, save, revert, stale-revision conflict, revisions, toast
+  useResultEditor.ts    draft rows and document details, live checks, save, revert, stale-revision conflict, revisions, toast
   useJobPoll.ts         polls GET /jobs/{id} until done or failed
   currentJob.ts         remembers the job id for the sidebar's "Current job"
   download.ts           saveBlob(blob, fileName): download a blob fetched with the bearer token
@@ -74,7 +74,9 @@ NEXT_PUBLIC_BASE_PATH=/LipiParse npm run build && npm run check:out
 
 `NEXT_PUBLIC_SITE_ORIGIN` (default `https://rdodiya.github.io`, no trailing slash; `pages.yml` sets it from the repository owner) is the origin used for canonical links, the absolute `og:image` URL, `sitemap.xml` and `robots.txt`. Set it when the site moves to a custom domain, and leave `NEXT_PUBLIC_BASE_PATH` empty there.
 
-The favicon (`public/icon.svg`, `public/icon-32.png`), the apple touch icon (`public/apple-touch-icon.png`) and the social preview (`public/og.png`, 1200x630) are plain files drawn from the logo mark and the tokens in `globals.css`. `app/layout.tsx` links them with the base path in front, and `OG_IMAGE` in `lib/site.ts` gives the preview's absolute URL; a page that sets its own `openGraph` must repeat `images: [OG_IMAGE]`. Sign-in and the workspace set `noindex` in their layouts (on a project path `robots.txt` is ignored).
+The favicon (`public/icon.svg`, `public/icon-32.png`), the apple touch icon (`public/apple-touch-icon.png`) and the social preview (`public/og.png`, 1200x630) are plain files drawn from the logo mark and the tokens in `globals.css`. `app/layout.tsx` links them with the base path in front, and `OG_IMAGE` in `lib/site.ts` gives the preview's absolute URL; a page that sets its own `openGraph` must repeat `images: [OG_IMAGE]`. Sign-in and the workspace set `noindex` in their layouts. On a project path such as `/LipiParse/` (GitHub Pages) crawlers ignore `robots.txt`, because they only read it at the host root, so `noindex` is what keeps those pages out; `robots.txt` and the sitemap take effect on a custom domain with an empty base path.
+
+The home page carries two JSON-LD blocks (`lib/jsonld.ts`, `components/JsonLd.tsx`): a `SoftwareApplication` (category `FinanceApplication`, operating system `Web`) and an `Organization` (name, URL, logo). There is no `Offer` (prices are not set), no rating or review and no address or phone, and no `FAQPage` because no page shows questions and answers. They are inert data under the CSP, and `npm run check:out` fails if the home page's JSON-LD does not parse, lacks either type, or carries `offers`, `aggregateRating` or `review`.
 
 ## Landing and content pages
 
@@ -124,15 +126,15 @@ Rendering is native, chosen after checking the Open File Viewer packages on npm 
 | md, txt | plain text in a `<pre>` (never parsed as HTML), first 200,000 characters | browser |
 | xlsx and anything else | "No preview, download only" and a Download button | none: no MIT spreadsheet parser was vetted; the extracted rows are in the result grid (Task 6) |
 
-Word (.docx) is neither uploaded nor previewed: the OCR module cannot read it, so the upload box refuses it (and the core answers `415 unsupported_type`). The earlier `docx-preview` renderer was removed with it: it set links from the document as `href` with no scheme check, and the CSP's `'unsafe-inline'` would have let a `javascript:` link run.
+Word (.docx) is uploaded (the OCR module reads its text and tables natively) but never previewed: it is a download-only card, like any other type without a viewer. Only Word 2007+ is accepted (the file chooser lists `.docx` and its MIME type); old `.doc` and macro-enabled `.docm` are refused in the browser and by the core (`415 unsupported_type`). The earlier `docx-preview` renderer stays removed: it set links from the document as `href` with no scheme check, and the CSP's `'unsafe-inline'` would have let a `javascript:` link run.
 
 The CSP allows exactly this: `frame-src blob:` and `img-src blob: data:` (checked in a real browser: the PDF viewer renders under `object-src 'none'`).
 
 ## Result grid, checks and revisions
 
-Compose with `const editor = useResultEditor(jobId)` (`lib/useResultEditor.ts`) and `<ResultEditor editor={editor} readOnly? />`. The hook loads `GET /jobs/{id}/result`, keeps the user's draft rows apart from the saved revision, re-runs checks live, and exposes `save()` (returns `true` on success, so a page can save before exporting), `revert()`, `reload()`, `saveOverLatest()`, `revisions` (newest first, "Edited by you" / "Original OCR output" / "Restored original OCR output"), `dirty`, `conflict` and `toast`. The pieces are exported too: `<ResultGrid columns rows checks baseline readOnly selectedRow onSelectRow onEdit onInvalid filter />` and `<ChecksPanel checks onSelectRow />`.
+Compose with `const editor = useResultEditor(jobId)` (`lib/useResultEditor.ts`) and `<ResultEditor editor={editor} readOnly? />`. The hook loads `GET /jobs/{id}/result`, keeps the user's draft rows and document details (the lines before and after the table: editable label and value, Add detail, Remove; Tab moves, Enter commits, Escape abandons) apart from the saved revision, re-runs checks live, and exposes `save()` (returns `true` on success, so a page can save before exporting), `revert()`, `reload()`, `saveOverLatest()`, `revisions` (newest first, "Edited by you" / "Original OCR output" / "Restored original OCR output"), `dirty`, `conflict` and `toast`. The pieces are exported too: `<ResultGrid columns rows checks baseline readOnly selectedRow onSelectRow onEdit onInvalid filter />` and `<ChecksPanel checks onSelectRow />`.
 
-- `lib/results.ts`: `getResult(api, jobId, revision?)`, `saveEdit(api, jobId, baseRevision, rows)` (`PATCH` with `{base_revision, rows}`; a newer revision rejects with `ApiError` 409 `stale_revision`), `runChecks(rows, columns)` (running balance hint, see below), `formatMoney` (Indian grouping, two decimals) and `parseMoney`.
+- `lib/results.ts`: `getResult(api, jobId, revision?)`, `saveEdit(api, jobId, baseRevision, rows, details?)` (`PATCH` with `{base_revision, rows}` and `details` only when they changed, so a rows-only save keeps the stored ones; a newer revision rejects with `ApiError` 409 `stale_revision`), `runChecks(rows, columns)` (running balance hint, see below), `formatMoney` (Indian grouping, two decimals) and `parseMoney`.
 - Grid: a plain `<table>` with an `<input>` per cell, not AG Grid. AG Grid Community (MIT, 37.0.0) was checked; it is a large dependency for 10 to 500 rows, and the mark column, the ringed failing cell and the ruled look would mean overriding its theme. Tab moves, Enter commits, Escape abandons, an invalid number reverts with "Enter a number, for example 2,13,530.00".
 - Two tabs: a save rejected as `stale_revision` keeps the typed edits and offers "Reload newer revision" (drops them) or "Save mine as a new revision" (on top of the newer one; both stay in the history).
 - Revert loads revision 1 and saves it as a new revision; revision 1 is never overwritten.

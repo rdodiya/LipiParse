@@ -229,10 +229,87 @@ def test_vertical_margin_text_is_not_a_cell():
     assert [r["date"] for r in rows] == [f"{i:02d}/01/2026" for i in range(1, 9)]
 
 
+def test_an_amount_line_under_a_dated_line_without_figures_is_the_same_row():
+    """'19 Jan | WOOLWORTHS' and, a little lower, 'Card xx7937 | 50.95 | 1,473.70': one transaction, not two."""
+    blocks = head4(100) + row4(125, "19/01/2026", "WOOLWORTHS ST KILDA", "") + row4(136, "", "Card xx7937", "50.95", "1,473.70")
+    blocks += row4(170, "20/01/2026", "VIC ROADS", "") + row4(181, "", "Card xx7937", "57.70", "1,415.99")
+    _, rows = parse(s.ocr(s.page(1, blocks)))
+    assert rows == [{"date": "19/01/2026", "narration": "WOOLWORTHS ST KILDA Card xx7937", "amount": "50.95", "balance": "1,473.70"},
+                    {"date": "20/01/2026", "narration": "VIC ROADS Card xx7937", "amount": "57.70", "balance": "1,415.99"}]
+
+
+def test_a_second_amount_line_under_a_row_with_figures_is_still_its_own_row():
+    blocks = head4(100) + row4(125, "19/01/2026", "WOOLWORTHS", "50.95", "1,473.70") + row4(136, "", "Refund", "5.00", "1,478.70")
+    _, rows = parse(s.ocr(s.page(1, blocks)))
+    assert [r["narration"] for r in rows] == ["WOOLWORTHS", "Refund"]
+
+
 def test_a_text_line_well_below_the_last_row_is_not_glued_to_it():
     blocks = head4(100) + rows4(3) + s.words("Reverted from 1 April to 30 April", 120, 220)  # 55 pt under the last row
     _, rows = parse(s.ocr(s.page(1, blocks)))
     assert rows[2]["narration"] == "Payment 1-3"
+
+
+def test_a_margin_note_just_above_the_header_is_not_a_header_line():
+    """A noticeboard in the right margin whose last line sits a few points above the table header: no column of its own."""
+    blocks = [s.block("Protected by the scheme", 545, 88)] + head4(100) + rows4(3)
+    columns, _ = parse(s.ocr(s.page(1, blocks)))
+    assert [c["header"] for c in columns] == HEAD4
+
+
+def test_lines_after_the_last_dated_row_that_repeat_the_balance_are_not_rows():
+    """Some text layers print the running balance down the whole page, so a closing line and the next section's text
+    all look like rows; the table ends at the last dated line."""
+    blocks = head4(100) + rows4(3) + row4(185, "30/01/2026", "End balance", "", "102.00")
+    blocks += row4(199, "Help", "", "", "102.00") + row4(213, "Rates", "", "", "102.00")
+    blocks += [s.block("Bank", 40, 227), s.right("102.00", 520, 227)]
+    _, rows, details = service.parse(ParseRequest(ocr=s.ocr(s.page(1, blocks)), document_type="table").ocr)
+    assert [r["date"] for r in rows] == ["01/01/2026", "02/01/2026", "03/01/2026", "30/01/2026"]
+    assert {"Help", "Rates", "Bank"} <= {d["label"] for d in details if d["place"] == "after"}
+
+
+def test_a_row_with_a_new_amount_after_the_last_recognised_date_is_still_a_row():
+    """A date the reader cannot recognise (a garbled digit) must not turn the rest of the page into a footer."""
+    blocks = head4(100) + rows4(2) + row4(165, "0l/03/2026", "Garbled date", "5.00", "97.00") + row4(179, "Apr", "Next", "6.00", "91.00")
+    _, rows = parse(s.ocr(s.page(1, blocks)))
+    assert [r["narration"] for r in rows][-2:] == ["Garbled date", "Next"]
+
+
+def sectioned(variant: str = "Description", co: bool = False) -> list[dict]:
+    """A statement with sub-tables under one header (as printed): rows, a 'Total' line, a section title, the header again
+    (its middle word may differ), more rows. `co`: a short token at a drifting x between the narration and the amount."""
+    def section(y0: float, n: int, sign: str) -> list[dict]:
+        out = []
+        for i in range(n):
+            y = y0 + 20 * i
+            out += s.statement_row(y, f"0{i + 1}/07/24", f"CARD PURCHASE {i + 1}", f"{sign}{i + 1}0.00")
+            if co and i == 1:
+                out.append(s.block("CO", 330 + 4 * len(out), y))
+        return out
+    blocks = [s.block("Date", 40, 100), s.block("Description", 120, 100), s.right("Amount", 520, 100)] + section(125, 4, "")
+    blocks += [s.block("Total deposits", 120, 205), s.right("$100.00", 520, 205), s.block("Other subtractions", 40, 245)]
+    blocks += [s.block("Date", 40, 270), s.block(variant, 120, 270), s.right("Amount", 520, 270)] + section(295, 4, "-")
+    blocks += [s.block("Total other subtractions", 120, 375), s.right("-$100.00", 520, 375)]
+    return blocks
+
+
+def test_a_repeated_header_whose_middle_word_differs_is_a_header_not_a_row():
+    columns, rows, _ = service.parse(ParseRequest(ocr=s.ocr(s.page(1, sectioned("Transaction description"))), document_type="table").ocr)
+    assert [c["header"] for c in columns] == ["Date", "Description", "Amount"]
+    assert [r["date"] for r in rows if r["date"]] == [f"0{i}/07/24" for i in (1, 2, 3, 4)] * 2
+    assert not [r for r in rows if "Transaction description" in str(r)]
+
+
+def test_section_titles_and_total_lines_inside_a_dated_table_are_details_not_rows():
+    _, rows, details = service.parse(ParseRequest(ocr=s.ocr(s.page(1, sectioned())), document_type="table").ocr)
+    assert len(rows) == 8 and all(r["date"] for r in rows)
+    assert {"Other subtractions", "Total deposits", "Total other subtractions"} <= {d["label"] for d in details}
+
+
+def test_a_few_stray_tokens_between_the_narration_and_the_amount_make_no_column():
+    columns, rows, _ = service.parse(ParseRequest(ocr=s.ocr(s.page(1, sectioned(co=True))), document_type="table").ocr)
+    assert [c["header"] for c in columns] == ["Date", "Description", "Amount"]
+    assert sum("CO" in r["description"].split() for r in rows) == 2
 
 
 def test_page_furniture_repeated_on_every_page_is_not_a_row():

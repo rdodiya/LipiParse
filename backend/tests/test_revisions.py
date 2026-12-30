@@ -49,16 +49,16 @@ def system(tmp_path, document=None, pipelines=True):
             yield client, client.app.state.store, client.app
 
 
-def done_job(store, tenant="tenant-a", user="a@local", name="statement.pdf", rows=ROWS):
+def done_job(store, tenant="tenant-a", user="a@local", name="statement.pdf", rows=ROWS, details=()):
     job = store.create_job(tenant, user, name, PDF)
-    store.save_result(tenant, job.id, JobResult(COLUMNS, rows, [{"id": "original", "ok": True, "message": "from OCR"}]))
+    store.save_result(tenant, job.id, JobResult(COLUMNS, rows, [{"id": "original", "ok": True, "message": "from OCR"}], details=list(details)))
     finish(store, job.id, "done")
     reindex(store, tenant, job.id)
     return job
 
 
-def patch(client, job, base, rows, headers=A):
-    return client.patch(f"/jobs/{job.id}/result", json={"base_revision": base, "rows": rows}, headers=headers)
+def patch(client, job, base, rows, headers=A, **extra):
+    return client.patch(f"/jobs/{job.id}/result", json={"base_revision": base, "rows": rows, **extra}, headers=headers)
 
 
 def revisions(store, job) -> list[int]:
@@ -283,6 +283,93 @@ def test_unicode_cells_survive(tmp_path):
         assert patch(client, job, 1, rows).json()["rows"] == rows
         assert client.get(f"/jobs/{job.id}/result", headers=A).json()["rows"] == rows
         assert [h["row"] for h in hits(client, "ભાડું")] == [0]
+
+
+# ---- document details are editable with the revision ---------------------------------------------------------------------
+
+DETAILS = [{"label": "Account Name", "value": "Mr. A B Example", "place": "before"},
+           {"label": "Computer generated statement.", "value": "", "place": "after"}]
+EDITED_DETAILS = [{"label": "Account Name", "value": "Mrs. C D Sample", "place": "before"},
+                  {"label": "ખાતા નંબર", "value": "१२३४", "place": "before"}]
+
+
+def test_absent_details_keep_the_stored_ones(tmp_path):
+    with system(tmp_path) as (client, store, _):
+        job = done_job(store, details=DETAILS)
+        assert patch(client, job, 1, EDITED).json()["details"] == DETAILS  # an old client sends rows only
+
+
+def test_details_replace_the_stored_ones_in_the_new_revision_only(tmp_path):
+    with system(tmp_path) as (client, store, _):
+        job = done_job(store, details=DETAILS)
+        r = patch(client, job, 1, EDITED, details=EDITED_DETAILS)
+        assert r.status_code == 200 and r.json()["details"] == EDITED_DETAILS and r.json()["revision"] == 2
+        assert client.get(f"/jobs/{job.id}/result", headers=A).json()["details"] == EDITED_DETAILS
+        assert client.get(f"/jobs/{job.id}/result?revision=1", headers=A).json()["details"] == DETAILS  # the OCR output stays
+        assert patch(client, job, 2, EDITED, details=[]).json()["details"] == []  # all of them can be removed
+
+
+def test_a_details_only_edit_is_a_new_revision(tmp_path):
+    with system(tmp_path) as (client, store, _):
+        job = done_job(store, details=DETAILS)
+        r = patch(client, job, 1, ROWS, details=EDITED_DETAILS)  # rows exactly as stored
+        assert r.status_code == 200 and r.json()["revision"] == 2 and r.json()["edited_by_user"] is True and r.json()["rows"] == ROWS
+        assert revisions(store, job) == [1, 2]
+        assert patch(client, job, 1, ROWS, details=DETAILS).status_code == 409  # stale as for rows
+
+
+def test_edited_details_reach_the_excel_export(tmp_path):
+    from openpyxl import load_workbook
+    with system(tmp_path) as (client, store, _):
+        job = done_job(store, details=DETAILS)
+        patch(client, job, 1, ROWS, details=EDITED_DETAILS)
+        ws = load_workbook(io.BytesIO(client.get(f"/jobs/{job.id}/export?format=xlsx", headers=A).content)).active
+        cells = {c.value for row in ws.iter_rows() for c in row}
+        assert "Mrs. C D Sample" in cells and "ખાતા નંબર" in cells and "Mr. A B Example" not in cells
+
+
+def test_details_are_not_searched(tmp_path):
+    with system(tmp_path) as (client, store, _):
+        job = done_job(store, details=DETAILS)
+        patch(client, job, 1, EDITED, details=EDITED_DETAILS)
+        assert hits(client, "Sample") == [] and hits(client, "Mrs") == []  # the index holds rows and the job name only
+
+
+GOOD = {"label": "a", "value": "b", "place": "before"}
+BAD_DETAILS = {
+    "not a list": {},
+    "null": None,
+    "item is a string": ["a"],
+    "item is null": [None],
+    "no label": [{"value": "b", "place": "before"}],
+    "no value": [{"label": "a", "place": "before"}],
+    "no place": [{"label": "a", "value": "b"}],
+    "label is a number": [{**GOOD, "label": 1}],
+    "value is null": [{**GOOD, "value": None}],
+    "place is unknown": [{**GOOD, "place": "middle"}],
+    "place is not a string": [{**GOOD, "place": ["before"]}],
+    "extra key": [{**GOOD, "extra": 1}],
+    "label too long": [{**GOOD, "label": "x" * (results.MAX_DETAIL_CHARS + 1)}],
+    "value too long": [{**GOOD, "value": "x" * (results.MAX_DETAIL_CHARS + 1)}],
+    "too many": [GOOD] * (results.MAX_DETAILS + 1),
+}
+
+
+@pytest.mark.parametrize("details", BAD_DETAILS.values(), ids=BAD_DETAILS.keys())
+def test_invalid_details_are_422_and_save_nothing(tmp_path, details):
+    with system(tmp_path) as (client, store, _):
+        job = done_job(store, details=DETAILS)
+        r = patch(client, job, 1, ROWS, details=details)
+        assert r.status_code == 422 and r.json() == {"code": "invalid_request", "message": r.json()["message"], "retryable": False}
+        assert "detail" in r.json()["message"].lower() and "x" * 50 not in r.json()["message"]
+        assert revisions(store, job) == [1]
+
+
+def test_details_at_the_ceilings_are_saved(tmp_path):
+    with system(tmp_path) as (client, store, _):
+        job = done_job(store)
+        full = [{"label": "l" * results.MAX_DETAIL_CHARS, "value": "v" * results.MAX_DETAIL_CHARS, "place": "after"}] * results.MAX_DETAILS
+        assert patch(client, job, 1, ROWS, details=full).status_code == 200
 
 
 # ---- the document module is needed to save -----------------------------------------------------------------------------
