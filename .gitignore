@@ -11,4 +11,6 @@ __pycache__/
 clients/*/core.env
 clients/*/secrets/
 clients/alpha/
+# Third-party sample statements for local testing (backend/ci/run_samples.py): never committed
+backend/samples/
 tsconfig.tsbuildinfo
