@@ -91,6 +91,9 @@ Deployment instructions: [`deploy/DEPLOYMENT.md`](../deploy/DEPLOYMENT.md) and [
 ## 3. Remaining for Private CA Firms & Later Releases
 
 ### A. Private Firm Deployments & Licensing
+
+Options, firm-wide limits, extra work, sign-in methods and firm package dimensions: [`firm-service-architecture.md`](firm-service-architecture.md). No firms page; firms get in touch directly, and nothing is built until the first conversation.
+- [ ] **Firm-wide page pool** in `policy_plans` (limits are per user today; first build item when a firm signs).
 - [ ] Per-firm tenant configuration (`ALLOWED_EMAIL_DOMAINS=<firm-domain>` or `ALLOWED_EMAILS`, separate `CORE_PORT`, separate `FILE_KEY`, optional `deploy/merged_modules.py` if hosting multiple clients on a small VM).
 - [ ] On-prem licensing & quota control:
   - First 1–5 firms: annual contract + configured `policy_plans` YAML (no runtime dependency on your solo VM).
