@@ -9,6 +9,7 @@ from core.app import create_app
 from core.config import Config
 from core.registry import load_registry
 from core.store import Store
+from modules.policy_demo.service import LIFETIME_SCANS
 
 ORIGIN = "http://localhost:3000"
 TOKENS = {"token-a": ("tenant-a", "a@local"), "token-b": ("tenant-b", "b@local")}
@@ -24,7 +25,8 @@ def write_modules(tmp_path, modules: dict[str, str]) -> str:
 
 def make_client(tmp_path, modules: dict[str, str] | None = None) -> TestClient:
     config = Config(file_key=FILE_KEY, cors_origin=ORIGIN, data_dir=str(tmp_path / "data"),
-                    modules_file=write_modules(tmp_path, modules or {}), tokens=TOKENS, dev_login=True)
+                    modules_file=write_modules(tmp_path, modules or {}), tokens=TOKENS, dev_login=True,
+                    rate_limit_jobs_per_min=0)  # 0 = off: these loops test the demo policy, not the POST /jobs rate limit
     return TestClient(create_app(config))
 
 
@@ -122,7 +124,16 @@ def test_policy_deny_returns_reason(tmp_path):
         assert c.get("/jobs", headers=A).json() == []  # no job created
 
 
-@pytest.mark.parametrize("name, data", [("statement.docx", b"PK\x03\x04word/document.xml"), ("a.gif", b"GIF89a..."),
+def _zip_without_word_document() -> bytes:
+    import io
+    import zipfile
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("readme.txt", "an archive, not a Word file")
+    return buf.getvalue()
+
+
+@pytest.mark.parametrize("name, data", [("archive.zip", _zip_without_word_document()), ("a.gif", b"GIF89a..."),
                                         ("notes.txt", b"just some text")])
 def test_unsupported_type_is_415_before_the_policy_counts_a_scan(tmp_path, name, data):
     from modules.policy_demo.app import create_app as create_policy
@@ -131,7 +142,7 @@ def test_unsupported_type_is_415_before_the_policy_counts_a_scan(tmp_path, name,
         assert r.status_code == 415, r.text
         assert r.json()["code"] == "unsupported_type" and "PDF" in r.json()["message"]
         assert c.get("/jobs", headers=A).json() == []
-        assert [upload(c, A).status_code for _ in range(2)] == [200, 200]  # both demo scans are still there
+        assert [upload(c, A).status_code for _ in range(LIFETIME_SCANS)] == [200] * LIFETIME_SCANS  # every demo scan is still there
         png = c.post("/jobs", headers=A, files={"file": ("s.png", b"\x89PNG\r\n\x1a\n...", "image/png")})
         assert png.status_code == 402  # a supported type does reach the policy
 

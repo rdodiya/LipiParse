@@ -23,6 +23,7 @@ from core.config import Config
 from core.retention import run_retention
 from core.worker import run_once
 from modules.policy_demo.app import create_app as create_demo_policy
+from modules.policy_demo.service import LIFETIME_SCANS, MAX_PAGES
 from tests.pdfs import make_pdf, page_texts
 
 ORIGIN = "http://localhost:3000"
@@ -230,13 +231,14 @@ def test_failed_password_does_not_consume_a_demo_scan(tmp_path):
     with contextlib.ExitStack() as stack:
         policy = stack.enter_context(serve_in_thread(create_demo_policy(str(tmp_path / "policy.db"))))
         (tmp_path / "modules.yaml").write_text(f"modules:\n  policy: {policy}\n", encoding="utf-8")
-        config = Config(file_key=FILE_KEY, cors_origin=ORIGIN, data_dir=str(tmp_path / "data"), modules_file=str(tmp_path / "modules.yaml"), tokens=TOKENS, dev_login=True)
+        config = Config(file_key=FILE_KEY, cors_origin=ORIGIN, data_dir=str(tmp_path / "data"), modules_file=str(tmp_path / "modules.yaml"), tokens=TOKENS, dev_login=True, rate_limit_jobs_per_min=0)
         with TestClient(create_app(config)) as client:
             locked, plain = make_pdf(password=PASSWORD), make_pdf()
             for attempt in (None, "wrong", "wrong2", None, "wrong3"):
                 assert_error(upload(client, locked, password=attempt, headers=DEMO), 422, "password_required" if attempt is None else "password_wrong")
             assert upload(client, locked, password=PASSWORD, headers=DEMO).status_code == 200  # scan 1 of 2
-            assert upload(client, plain, headers=DEMO).status_code == 200  # scan 2 of 2
+            for scan in range(2, LIFETIME_SCANS + 1):  # the locked scan was scan 1
+                assert upload(client, plain, headers=DEMO).status_code == 200, f"scan {scan} of {LIFETIME_SCANS}"
             assert upload(client, plain, headers=DEMO).status_code == 402
 
 
@@ -244,11 +246,11 @@ def test_an_invalid_party_does_not_consume_a_demo_scan(tmp_path):
     with contextlib.ExitStack() as stack:
         policy = stack.enter_context(serve_in_thread(create_demo_policy(str(tmp_path / "policy.db"))))
         (tmp_path / "modules.yaml").write_text(f"modules:\n  policy: {policy}\n", encoding="utf-8")
-        config = Config(file_key=FILE_KEY, cors_origin=ORIGIN, data_dir=str(tmp_path / "data"), modules_file=str(tmp_path / "modules.yaml"), tokens=TOKENS, dev_login=True)
+        config = Config(file_key=FILE_KEY, cors_origin=ORIGIN, data_dir=str(tmp_path / "data"), modules_file=str(tmp_path / "modules.yaml"), tokens=TOKENS, dev_login=True, rate_limit_jobs_per_min=0)
         with TestClient(create_app(config)) as client:
             for _ in range(3):
                 assert upload(client, make_pdf(), party_id="no-such-party", headers=DEMO).status_code == 404
-            assert [upload(client, make_pdf(), headers=DEMO).status_code for _ in range(3)] == [200, 200, 402]
+            assert [upload(client, make_pdf(), headers=DEMO).status_code for _ in range(LIFETIME_SCANS + 1)] == [200] * LIFETIME_SCANS + [402]
 
 
 # ---- the derived copy's life ---------------------------------------------------------------------------------------
@@ -334,11 +336,11 @@ def test_page_limit_at_upload_keeps_the_demo_policy_rule_and_burns_no_scan(tmp_p
     with contextlib.ExitStack() as stack:
         policy = stack.enter_context(serve_in_thread(create_demo_policy(str(tmp_path / "policy.db"))))
         (tmp_path / "modules.yaml").write_text(f"modules:\n  policy: {policy}\n", encoding="utf-8")
-        config = Config(file_key=FILE_KEY, cors_origin=ORIGIN, data_dir=str(tmp_path / "data"), modules_file=str(tmp_path / "modules.yaml"), tokens=TOKENS, dev_login=True)
+        config = Config(file_key=FILE_KEY, cors_origin=ORIGIN, data_dir=str(tmp_path / "data"), modules_file=str(tmp_path / "modules.yaml"), tokens=TOKENS, dev_login=True, rate_limit_jobs_per_min=0)
         with TestClient(create_app(config)) as client:
             for _ in range(3):
-                assert_error(upload(client, make_pdf(4), headers=DEMO), 422, "page_limit")
-            assert [upload(client, make_pdf(3), headers=DEMO).status_code for _ in range(3)] == [200, 200, 402]
+                assert_error(upload(client, make_pdf(MAX_PAGES + 1), headers=DEMO), 422, "page_limit")
+            assert [upload(client, make_pdf(3), headers=DEMO).status_code for _ in range(LIFETIME_SCANS + 1)] == [200] * LIFETIME_SCANS + [402]
 
 
 def test_no_policy_means_no_page_ceiling_at_upload(tmp_path):
