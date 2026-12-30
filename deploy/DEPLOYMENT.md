@@ -247,20 +247,27 @@ The full checklist, which needs the deployed site, is RUNBOOK step 11. Run it af
 
 ### 1.9 Backups
 
-What the repository gives you: the rule "back up the database only, not the documents" (RUNBOOK, "Backups"), because files
-expire after the retention period. **It gives you no backup script, schedule or restore procedure, and none has been
-tested.** What to back up, and keep separate from the key:
+What the repository gives you (full description: RUNBOOK, "Backups and restore"): `deploy/backup_client.sh`, run nightly at
+03:30 by `lipiparse-backup@<id>.timer` (the installer installs and enables it), and `deploy/restore_client.sh`. A backup is one
+archive per client in `/var/backups/lipiparse/<id>/`: a consistent copy of `core.db` (SQLite online backup, the core keeps
+running), the stored files, the policy databases and the non-secret config, encrypted with a passphrase and checksummed, kept
+14 days (`BACKUP_KEEP_DAYS`). **The scripts and the database helper are tested end to end on a real encrypted database
+(`backend/tests/test_backup_restore.py`); the units, `runuser` and a restore on a second VM have not been run.**
 
-- `/var/lib/lipiparse/<id>/core.db` together with its `core.db-wal` and `core.db-shm` files (SQLite write-ahead log). A
-  copy of `core.db` alone, taken while the core runs, may be inconsistent. A safe, untested approach: stop
-  `lipiparse-core@<id>` and `lipiparse-worker@<id>`, copy all three files, start them again.
-- `/etc/lipiparse/<id>/` (config). It contains `core.env`, which holds `FILE_KEY`: either keep that copy in the same
-  vault as the key, or copy everything except `core.env` and keep the key list separately. Do not put it in the same
-  backup as `core.db`.
-- Optionally an Oracle boot-volume backup, as a second layer. Snapshots taken before encryption hold files in the clear
-  (RUNBOOK, "Earlier copies stay plaintext").
+Your part, once:
 
-Restore needs the same `FILE_KEY` list that encrypted the database. Do a test restore on a spare VM before you rely on it.
+1. Create the passphrase file and copy it into your password manager: `sudo sh -c 'umask 077; head -c 32 /dev/urandom | base64 > /etc/lipiparse/backup.pass'`.
+   Until it exists the nightly run fails loudly (`systemctl --failed`).
+2. Keep **`FILE_KEY`** (and **`DRIVE_TOKEN_KEY`** if Drive is on) in the password manager too, in a different place from the
+   archives. **They are deliberately not in the archive.** A backup without the `FILE_KEY` list that was in use is unreadable
+   (the database and every file are encrypted under it); a backup with the key beside it protects nothing.
+3. Copy the archives (with their `.sha256`) off the VM: manual, not built (rsync or rclone example in the RUNBOOK; no credentials
+   are in the repository). Choose the off-VM retention to match the privacy page: a restored backup holds jobs deleted since (see E.5).
+4. Start one by hand, then rehearse a restore on a spare VM or client id before real users arrive:
+   `sudo systemctl start lipiparse-backup@<id>`, then `deploy/restore_client.sh --stage-only`.
+
+Also optional: an Oracle boot-volume backup as a second layer. Snapshots taken before encryption hold files in the clear
+(RUNBOOK, "Earlier copies stay plaintext"). Restore needs the same `FILE_KEY` list that encrypted the database.
 
 Results saved by this version cannot be read by an older version, so a rollback to the old code loses access to them. Pictures kept with a result (up to 5 MB per job) grow the database and its backups.
 
@@ -485,7 +492,8 @@ Collected from the sections above, so nothing is assumed:
 
 1. No automated backend deployment; the VM, DNS and Caddy steps are manual. The installer, units and Caddyfile had never
    been run on a real VM when this was written (RUNBOOK, "What has NOT been verified"); `install_client.sh` was run once on an Oracle VM on 29 and 30 December 2026 (alpha; see `docs/jan-release-and-firm-roadmap.md`), and the public cutover is still open. Google sign-in has not been exercised end to end.
-2. No backup script, schedule or tested restore; no key escrow beyond your own vault.
+2. Backups are scripted and scheduled (1.9) but never run on a VM, with no restore rehearsal yet; the off-VM copy is manual; no key
+   escrow beyond your own vault.
 3. `pages.yml` hard-codes the project base path and derives `NEXT_PUBLIC_SITE_ORIGIN` from the repository owner; a custom domain
    needs a workflow edit. A deploy with defaults succeeds but points at `localhost` until `config.json` is changed.
 4. `robots.txt` and the sitemap are served under the project path on `github.io`, where crawlers ignore robots.txt.
@@ -539,7 +547,7 @@ what needs a deployment step or a decision, below. Placeholders as in the rest o
    and 5 pages per scan (the table in section 0 omits the per-user limit). The core limits request rate itself (`RATE_LIMIT_*`, 4.3):
    consider a CDN in front of `<api-host>` before announcing widely, and install fail2ban on the VM.
 6. Monitoring: an outside uptime check on `https://<api-host>/status` (needs no sign-in) with an e-mail alert; one on the site.
-7. Backups and a test restore (1.9).
+7. Backups: the passphrase file, a first run, the off-VM copy and a test restore (1.9).
 
 **B. Right after the deploy (about 10 minutes)**
 
@@ -608,8 +616,8 @@ legal basis, no right of access or erasure, no processor or controller roles, an
 4. A `policy:` line is in `modules.yaml` (A.5). The privacy page says the free-trial record holds the account ID, the IP address,
    the time and the pages used, and that deleting a job does not remove it. **Nothing deletes those rows.** Decide a period and
    add a job for it, or accept that they stay, and say which on the page.
-5. Backups (1.9): a restored backup holds jobs that were deleted since. The privacy page does not mention backups because none is
-   defined yet. When one is, add a sentence with its retention.
+5. Backups (1.9): a restored backup holds jobs that were deleted since. The privacy page does not mention backups yet. Backups
+   now exist (encrypted, 14 days on the VM, `BACKUP_KEEP_DAYS`, plus whatever you keep off it): add a sentence with that retention.
 6. "A party name cannot be deleted in the app yet: write to us and we will remove it": there is no delete button for a party,
    so you remove it by hand in `core.db`. Add the button, or change the sentence.
 7. "We do not store your email address": true of the core and of `policy_demo` and `policy_plans`. A different policy module

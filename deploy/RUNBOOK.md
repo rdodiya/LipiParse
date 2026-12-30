@@ -148,10 +148,9 @@ files are gone or re-encrypted (a re-encrypt pass is not built). Keep the backup
 **The `sqlite3` command-line tool cannot read `core.db`.** It is encrypted: `sqlite3 core.db` reports "file is not a
 database". Do not try to open it with a key you type on the command line.
 
-**Backups.** The rule is unchanged: back up the database only, not the documents. The
-backed-up `core.db` is now encrypted, so a copy is useless without `FILE_KEY`; keep that key backup separate as above.
-To back it up, stop the core and the worker, then copy `core.db` and, if it exists, `core.db-wal` (a copy of `core.db`
-alone can miss the latest writes). Start them again afterwards.
+**Backups.** See "Backups and restore" below: a nightly encrypted archive (`deploy/backup_client.sh`), with a restore
+script. The key rules stay: the backed-up `core.db` is encrypted, so a copy is useless without `FILE_KEY`; keep that key
+backup separate as above.
 
 **No rollback below this release.** Older code cannot read `.enc` files, and its retention would never delete them
 (it only knows `.gz` and raw names). A decrypt pass is not built, so do not install an older release over converted
@@ -333,6 +332,80 @@ Read the numbers from step 9 first. If the sum of idle RSS plus the OCR peak plu
 2. Still too tight: leave `policy` out of `modules.yaml` for clients that need no limits (everything is allowed); keep one client per VM; or scale the VM (PRD 8.5).
 3. Re-run step 9 and fill the table.
 
+## Backups and restore
+
+What a backup is: one archive per night per client, `lipiparse-<id>-<UTC time>.tar.gz.enc`, in
+`/var/backups/lipiparse/<id>/` (root only), made by `deploy/backup_client.sh` (installed as `/opt/lipiparse/bin/lipiparse-backup`)
+and run by `lipiparse-backup@<id>.timer` at 03:30, after the 02:15 retention run. It holds:
+
+- `core.db`: a consistent copy taken with SQLite's online backup API (`python -m core.backup_db core`), so the core and the
+  worker **keep running** and the copy includes every committed write, WAL included. Never `cp` a live `core.db`. The copy
+  is still SQLCipher-encrypted under the same key.
+- `files/`: the stored documents (already `.enc`, AES-256-GCM under `FILE_KEY`). They expire after 30 days, so this is
+  the part that grows; the database is copied first, so a job row never points at a file the archive lacks (the reverse, a file
+  with no row, is harmless).
+- `modules/policy_demo.db`, `modules/policy_plans.db` when they exist (the free-trial and pack counters; shared by every
+  client on the VM).
+- `config/`: `modules.yaml`, `public-config.json`, `service.env`. **Never `core.env`, never `secrets/`.**
+- `MANIFEST`.
+
+The whole archive is then encrypted with `openssl enc -aes-256-cbc -pbkdf2 -iter 600000` under a passphrase read from
+`/etc/lipiparse/backup.pass`, read back (decrypted and listed) before it is kept, and a `.sha256` is written beside it.
+Archives older than 14 days (`BACKUP_KEEP_DAYS`, or `--keep`) are deleted, only after a new one succeeded. The `.sha256` guards
+against corruption; it is not an authenticity check, so keep the archives where only you can write.
+
+**Two secrets are NOT in the archive and not on the VM's backup folder, and without both a backup is useless:**
+`FILE_KEY` (and `DRIVE_TOKEN_KEY` if Drive is on) from `core.env`, and the backup passphrase. Keep both in a password manager,
+apart from each other's storage and apart from any copy of the archives. A backup that sits beside its keys protects nothing.
+
+**One-time setup** (the installer installs the units and warns while the passphrase is missing; until then the nightly run fails
+loudly in `systemctl --failed`, rather than quietly doing nothing):
+
+```
+sudo sh -c 'umask 077; head -c 32 /dev/urandom | base64 > /etc/lipiparse/backup.pass'
+sudo cat /etc/lipiparse/backup.pass        # copy it into the password manager now
+sudo systemctl start lipiparse-backup@<id>.service && journalctl -u lipiparse-backup@<id> -n 20     # first run by hand
+sudo ls -l /var/backups/lipiparse/<id>/
+```
+
+The run prints the archive path, size and SHA-256. Manual run: `sudo sh deploy/backup_client.sh [--out DIR] [--keep DAYS] [--passfile FILE] <id>`.
+Settings: `BACKUP_DIR`, `BACKUP_KEEP_DAYS`, `BACKUP_PASSFILE` (environment of a drop-in, `sudo systemctl edit lipiparse-backup@.service`).
+
+**Copy it off the VM (manual; the repository holds no credentials).** The VM's disk is one failure; an Oracle boot-volume
+backup is a second layer, not a replacement. Examples, from your own machine or a cron job there:
+
+```
+rsync -a --include='lipiparse-<id>-*' --exclude='*' -e ssh <user>@<vm>:/var/backups/lipiparse/<id>/ ~/lipiparse-backups/<id>/   # needs a read-only login on the VM
+# or on the VM, with an rclone remote you configured yourself (rclone config; credentials stay in ~/.config/rclone, not here):
+sudo rclone copy /var/backups/lipiparse/<id> <remote>:lipiparse-backups/<id> --include 'lipiparse-<id>-*'
+```
+
+Copy each archive **with its `.sha256`**. The archives are encrypted, so a cloud bucket without the passphrase learns nothing,
+but a privacy page that promises deletion after 30 days must account for these copies: a restored backup holds jobs deleted since.
+Set the off-VM retention to match (`BACKUP_KEEP_DAYS` covers the VM only).
+
+**Restore** (do a rehearsal on a spare VM or a spare client id before you need it; none has been run on a VM yet):
+
+```
+sudo systemctl stop lipiparse-retention@<id>.timer lipiparse-retention@<id>.service lipiparse-core@<id> lipiparse-worker@<id>
+sudo sh deploy/restore_client.sh --stage-only <id> /path/to/lipiparse-<id>-<time>.tar.gz.enc    # checks only, touches nothing live
+sudo sh deploy/restore_client.sh <id> /path/to/lipiparse-<id>-<time>.tar.gz.enc
+sudo systemctl start lipiparse-core@<id> lipiparse-worker@<id> lipiparse-retention@<id>.timer
+```
+
+It verifies the `.sha256`, decrypts into a staging folder (`/var/lib/lipiparse/restore-<id>-<time>`), checks that the `FILE_KEY` in
+`/etc/lipiparse/<id>/core.env` opens the database copy and that the archive is for this client, then puts `core.db` and `files/`
+in place. It **refuses while the client's core, worker or retention is running** unless `--force` (a running core keeps the old
+database open and would overwrite the restored one). Replaced data is kept as `core.db.pre-restore-<time>` and
+`files.pre-restore-<time>`; a stale `-wal` is moved aside, never replayed into the restored database. The policy databases are
+only unpacked into staging unless you pass `--with-modules` (they are shared by every client). Config is never restored; compare
+`<staging>/config` with `/etc/lipiparse/<id>/`. A restore onto a new VM: run `install_client.sh` first (it creates the user and
+folders), put the original `FILE_KEY` list in `core.env`, then restore. Wrong key, wrong passphrase, a damaged or foreign archive:
+it stops before changing anything. Check afterwards: `/status`, History, an old job's file; then delete the staging folder and the
+`*.pre-restore-*` copies (they are not covered by the retention run).
+
+**Reading an archive by hand** (no script): `openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -pass file:/etc/lipiparse/backup.pass -in <archive> | tar -xzf - -C <empty folder>`.
+
 ## What has NOT been verified (no VM was available)
 
 *Update 30 December 2026: `install_client.sh` was run once on an Oracle VM (client `alpha`) and the services came up; the live checks and the tessdata checksums passed, per `docs/jan-release-and-firm-roadmap.md`. The list below was written before that run and has not been re-ticked item by item. The VM OCR benchmark, Google sign-in end to end and the second-client install are still not done.*
@@ -347,4 +420,8 @@ the `AssertPathExists` and the drop-ins are unchecked syntax-wise and behaviour-
 `caddy validate`; the log `filter` syntax and Caddy's default handling of `X-Forwarded-For` are from memory of its docs),
 the apt and Oracle firewall commands, `systemd-run` in step 9, the VM benchmark and every memory and pages-per-hour
 number (the `MemoryMax` values are estimates from the laptop's 166 MB OCR peak and the PRD's 40 to 70 MB idle guess),
-Google sign-in end to end, and the deployed Pages site.
+Google sign-in end to end, and the deployed Pages site. **Backups:** the scripts and `core.backup_db` are tested end to end
+(`backend/tests/test_backup_restore.py`, a real encrypted database, run under Git Bash on Windows); never run: the two units
+(`lipiparse-backup@`), `runuser` to the service users (and to `lipiparse`, the owner of the policy databases), a backup as
+root on Ubuntu, the nightly timer, and a restore onto a second VM. Try each once (`sudo systemctl start lipiparse-backup@<id>`,
+then a `--stage-only` restore, then a full restore on a spare machine).

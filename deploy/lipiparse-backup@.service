@@ -1,0 +1,35 @@
+# Encrypted backup of one client (deploy/backup_client.sh): database, files, policy databases and non-secret config in one
+# archive encrypted with the passphrase in /etc/lipiparse/backup.pass. Started by lipiparse-backup@<id>.timer.
+# Runs as root on purpose: it must read the policy databases, which belong to the `lipiparse` user and are shared by every
+# client, and it runs the copy of each database as the file's own service user (runuser), so no root-owned -wal or -shm
+# file is ever created beside a live database. The sandbox below is what limits it. FILE_KEY is read from core.env by the
+# database helper only; it is never written into the archive.
+# No Restart=: a failed run shows in `systemctl --failed` until the next night; fix the cause, then
+# `sudo systemctl start lipiparse-backup@<id>`.
+[Unit]
+Description=LipiParse encrypted backup (%i)
+ConditionPathExists=/etc/lipiparse/%i/core.env
+
+[Service]
+Type=oneshot
+ExecStart=/opt/lipiparse/bin/lipiparse-backup %i
+Nice=10
+IOSchedulingClass=idle
+# tar and gzip stream; the database helper holds one page cache.
+MemoryMax=256M
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+UMask=0077
+# Reads data and config; writes the copies into the backup folder, and the -shm files SQLite keeps beside a database it opens.
+ReadWritePaths=/var/backups/lipiparse /var/lib/lipiparse

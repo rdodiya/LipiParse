@@ -230,9 +230,15 @@ EOF
 fi
 
 step "systemd units"
-for u in lipiparse-core@.service lipiparse-worker@.service lipiparse-module@.service lipiparse-retention@.service lipiparse-retention@.timer; do
+for u in lipiparse-core@.service lipiparse-worker@.service lipiparse-module@.service lipiparse-retention@.service lipiparse-retention@.timer \
+         lipiparse-backup@.service lipiparse-backup@.timer; do
   run install -m 644 -o root -g root "$here/$u" "$UNITS/$u"
 done
+# The backup and restore scripts the backup unit runs (root-owned; they read secrets as root): deploy/RUNBOOK.md, 'Backups and restore'
+run install -d -m 755 -o root -g root "$PREFIX/bin"
+run install -m 755 -o root -g root "$here/backup_client.sh" "$PREFIX/bin/lipiparse-backup"
+run install -m 755 -o root -g root "$here/restore_client.sh" "$PREFIX/bin/lipiparse-restore"
+run install -d -m 700 -o root -g root /var/backups/lipiparse
 known_ports=""
 used=""
 for conf in "$here"/modules/*.conf; do
@@ -272,6 +278,11 @@ run systemctl enable "lipiparse-core@$client.service" "lipiparse-worker@$client.
 run systemctl restart "lipiparse-core@$client.service" || warn "lipiparse-core@$client did not start: journalctl -u lipiparse-core@$client"
 run systemctl restart "lipiparse-worker@$client.service" || warn "lipiparse-worker@$client did not start: journalctl -u lipiparse-worker@$client"
 run systemctl start "lipiparse-retention@$client.timer"
+run systemctl enable "lipiparse-backup@$client.timer"
+run systemctl start "lipiparse-backup@$client.timer"
+if [ "$dry" -eq 0 ] && [ ! -s "$ETC/backup.pass" ]; then
+  warn "no backup passphrase at $ETC/backup.pass: the nightly backup will FAIL until you create it (RUNBOOK, 'Backups and restore') and copy it into your password manager"
+fi
 
 step "done"
 if [ "$dry" -eq 1 ]; then

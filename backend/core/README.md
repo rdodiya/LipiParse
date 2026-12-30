@@ -30,6 +30,7 @@ types or business rules and never imports `modules/`; it reaches modules over HT
 | `plan.py` | `GET /me/plan` |
 | `identity.py` | `verify_google_token(id_token, config, transport) -> Caller{client_id, user_id, email}`, `client_ip(request, trusted_proxies)` |
 | `ratelimit.py` | `RateLimiter` (fixed window, bounded memory), `RateLimitMiddleware` (per IP), `RateLimited` / `too_many` (the 429): see Rate limiting |
+| `backup_db.py` | `python -m core.backup_db core DEST \| sqlite DEST SRC... \| verify DB`: consistent copies of `core.db` (still encrypted) and the policy databases through SQLite's online backup API, for `deploy/backup_client.sh` (see `deploy/RUNBOOK.md`, "Backups and restore") |
 | `retention.py` | `run_retention(now) -> RetentionReport` and the `python -m core.retention` CLI |
 | `config.py` | `Config`, `load_config()`: reads `core.env`, then the environment; `drive_problem(config)` |
 | `drive.py` | Google Drive: `DriveClient` protocol, `HttpDriveClient` (OAuth + Drive v3 over httpx), `keys(config)` (Fernet), the `/me/drive/*` and `/jobs/{id}/drive/retry` routes |
@@ -598,5 +599,5 @@ The frontend (`frontend/public/config.json` has `apiBase` `http://localhost:8000
 ## Test
 
 ```
-python -m pytest tests/test_tenancy.py tests/test_pipeline.py tests/test_export.py tests/test_identity.py tests/test_retention.py tests/test_history_search.py tests/test_revisions.py tests/test_pdf_unlock.py tests/test_locked_pdf.py tests/test_parties.py tests/test_drive.py tests/test_templates.py tests/test_compare.py tests/test_db_encryption.py tests/test_ratelimit.py -q
+python -m pytest tests/test_tenancy.py tests/test_pipeline.py tests/test_export.py tests/test_identity.py tests/test_retention.py tests/test_history_search.py tests/test_revisions.py tests/test_pdf_unlock.py tests/test_locked_pdf.py tests/test_parties.py tests/test_drive.py tests/test_templates.py tests/test_compare.py tests/test_db_encryption.py tests/test_ratelimit.py tests/test_backup_restore.py -q
 ```
