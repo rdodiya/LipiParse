@@ -473,6 +473,8 @@ def join_wrapped(table: list[list[str]], where: list[tuple[int, float]], height:
                     and all(table[r][i] for i, cell in enumerate(table[k]) if cell and i not in amounts)]
             if t is not None and not filled(k) & filled(t):
                 owner[k] = t
+            elif k - 1 in dated and not filled(k - 1) and distance(k - 1, k) <= WRAP * height:
+                owner[k] = k - 1  # the figures of the dated line right above, which has none: one transaction
             elif same:
                 owner[k] = min(same, key=lambda r: distance(r, k))
             else:

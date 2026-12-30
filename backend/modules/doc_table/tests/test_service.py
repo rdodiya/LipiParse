@@ -229,6 +229,21 @@ def test_vertical_margin_text_is_not_a_cell():
     assert [r["date"] for r in rows] == [f"{i:02d}/01/2026" for i in range(1, 9)]
 
 
+def test_an_amount_line_under_a_dated_line_without_figures_is_the_same_row():
+    """'19 Jan | WOOLWORTHS' and, a little lower, 'Card xx7937 | 50.95 | 1,473.70': one transaction, not two."""
+    blocks = head4(100) + row4(125, "19/01/2026", "WOOLWORTHS ST KILDA", "") + row4(136, "", "Card xx7937", "50.95", "1,473.70")
+    blocks += row4(170, "20/01/2026", "VIC ROADS", "") + row4(181, "", "Card xx7937", "57.70", "1,415.99")
+    _, rows = parse(s.ocr(s.page(1, blocks)))
+    assert rows == [{"date": "19/01/2026", "narration": "WOOLWORTHS ST KILDA Card xx7937", "amount": "50.95", "balance": "1,473.70"},
+                    {"date": "20/01/2026", "narration": "VIC ROADS Card xx7937", "amount": "57.70", "balance": "1,415.99"}]
+
+
+def test_a_second_amount_line_under_a_row_with_figures_is_still_its_own_row():
+    blocks = head4(100) + row4(125, "19/01/2026", "WOOLWORTHS", "50.95", "1,473.70") + row4(136, "", "Refund", "5.00", "1,478.70")
+    _, rows = parse(s.ocr(s.page(1, blocks)))
+    assert [r["narration"] for r in rows] == ["WOOLWORTHS", "Refund"]
+
+
 def test_a_text_line_well_below_the_last_row_is_not_glued_to_it():
     blocks = head4(100) + rows4(3) + s.words("Reverted from 1 April to 30 April", 120, 220)  # 55 pt under the last row
     _, rows = parse(s.ocr(s.page(1, blocks)))
