@@ -25,6 +25,7 @@ IMAGE_MAGIC = (b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"II*\x00", b"MM\x00*")
 SUPPORTED = "PDF, PNG, JPG/JPEG, TIFF or Word (.docx)"
 WORD_REFUSED = {"macro": "Macro-enabled Word files (.docm) are not supported. Save the document as .docx and upload that.",
                 "legacy": "Old Word (.doc) and password-protected Word files are not supported. Save the document as .docx without a password and upload that."}
+TOO_BIG = "This Word file holds more than can be read. Split the document into smaller parts."  # the ocr module's own wording and code
 
 
 class ApiError(Exception):
@@ -132,6 +133,8 @@ def create_job(request: Request, file: UploadFile = File(...), party_id: str | N
     # Everything that can refuse the upload for the user's own mistake (type, party, locked PDF) runs before `authorize`:
     # the demo policy counts a scan when it allows one, so a wrong file, password or party must not use one up.
     word = word_kind(data)  # a Word file has no pages to count here: the ocr module estimates them and the worker enforces the limit
+    if word == "too_big":
+        raise ApiError(422, "too_much_text", TOO_BIG)
     if word in WORD_REFUSED:
         raise ApiError(415, "unsupported_type", WORD_REFUSED[word])
     if not (word or data.startswith(IMAGE_MAGIC) or looks_like_pdf(data)):
