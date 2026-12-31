@@ -18,7 +18,7 @@ The response body is the file; `Content-Type` is `application/vnd.openxmlformats
 | | xlsx | csv | md |
 |---|---|---|---|
 | Header | bold row, frozen (`A2`) | first record | `\| Date \| ... \|` then `\| --- \| ... \|` |
-| Cells | strings stay strings: format `@` (text), never converted to numbers or dates. `2,13,530.00` and `007` arrive as typed. JSON numbers stay numbers | stdlib `csv`, CRLF record ends, every field quoted (`QUOTE_ALL`; commas, quotes, line breaks inside a cell are safe) | `\|` and `\` escaped, line breaks become `<br>` |
+| Cells | strings stay strings: format `@` (text), never converted to numbers or dates. `2,13,530.00` and `007` arrive as typed. JSON numbers stay numbers | stdlib `csv`, CRLF record ends, every field quoted (`QUOTE_ALL`; commas, quotes, line breaks inside a cell are safe) | `<` `>` `&` become entities; `\` `\|` `[` `]` `!` and backtick are backslash-escaped (no HTML, links or images from cell text); line breaks become `<br>` |
 | Encoding | UTF-8 inside the zip | **UTF-8 with BOM**, so Excel reads Gujarati and Hindi correctly | UTF-8, no BOM |
 | Column widths | from the longest line of header or cell, 8 to 60 characters | n/a | n/a |
 | `null` | empty cell | empty field | empty cell |

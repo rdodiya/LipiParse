@@ -50,6 +50,14 @@ def test_md_escapes_pipes_backslashes_and_newlines():
     assert out.splitlines()[2] == "| a\\|b | x\\\\ | l1<br>l2 |"
 
 
+def test_md_cannot_turn_text_into_html_links_or_images():
+    hostile = '<img src=x onerror=alert(1)> [a](http://x) ![i](http://x/p.png) `c` &amp; x>y'
+    out = render("md", [{"date": hostile, "narration": "n", "amount": "1"}], [{"field": "date", "header": "<b>H</b>"}, *COLUMNS[1:]])[0].decode()
+    assert out.splitlines()[0] == "| &lt;b&gt;H&lt;/b&gt; | Narration | Amount |"
+    assert out.splitlines()[2] == ("| &lt;img src=x onerror=alert(1)&gt; \\[a\\](http://x) \\!\\[i\\](http://x/p.png) \\`c\\` &amp;amp; x&gt;y | n | 1 |")
+    assert "<" not in out.replace("<br>", "")
+
+
 def test_csv_is_utf8_with_bom_crlf_and_round_trips_gujarati_and_hindi():
     row = {"date": "૦૭/૦૪/૨૦૨૬", "narration": "वेतन जमा, \"ABC\"\nનોંધ", "amount": "2,13,530.00"}
     data, media = render("csv", [row])

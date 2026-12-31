@@ -117,7 +117,9 @@ def to_csv(headers, table, watermark) -> bytes:
 
 
 def md_cell(value) -> str:
-    return re.sub(r"\r\n|\r|\n", "<br>", str(value).replace("\\", "\\\\").replace("|", "\\|"))
+    text = str(value).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")  # no raw HTML
+    text = re.sub(r"[\\|\[\]!`]", lambda m: "\\" + m.group(), text)  # no links, images or code spans
+    return re.sub(r"\r\n|\r|\n", "<br>", text)
 
 
 def to_md(headers, table, watermark) -> bytes:
