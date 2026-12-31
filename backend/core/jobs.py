@@ -159,6 +159,14 @@ def create_job(request: Request, file: UploadFile = File(...), party_id: str | N
             raise ApiError(404, "not_found", "No such template.")
         if template["party_id"] and template["party_id"] != (party_id or None):
             raise ApiError(422, "template_party_mismatch", "That template belongs to another party.")
+    # Before the PDF is parsed and before `authorize`: a refused upload costs no scan and no hold. Failed jobs keep their file
+    # (History download), so they count. ponytail: read then insert, so two parallel uploads can pass the cap together by one
+    # file each (MAX_CONCURRENT_UPLOADS bounds that); a count inside create_job's transaction if the cap must be exact.
+    config = request.app.state.config
+    stored_jobs, stored_bytes = store.stored_usage(who.client_id, who.user_id)
+    if stored_jobs >= config.max_stored_jobs or stored_bytes + len(data) > config.max_stored_mb * 1024 * 1024:
+        raise ApiError(429, "storage_limit", f"You have reached the limit of stored files ({config.max_stored_jobs} files or "
+                                             f"{config.max_stored_mb} MB). Delete some from History and try again.")
     name = (file.filename or "upload").replace("\\", "/").rsplit("/", 1)[-1][:255] or "upload"
     decrypted, pages = read_pdf_guarded(request, who, name, data, password)
     decision = authorize(request, who, "scan", pages)

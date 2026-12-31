@@ -39,6 +39,8 @@ class Config:
     max_body_kb: int = 128  # largest JSON request body, in KB (uploads and result edits have their own ceilings)
     max_uploads: int = 2  # uploads (POST /jobs) read at the same time; one more is answered 503 busy, retryable
     max_module_response_mb: int = 12  # largest module answer the worker reads, MB (the OCR JSON of a job)
+    max_stored_jobs: int = 1000  # stored jobs per user, failed ones included (retention is 30 days: 33 a day); more is 429 storage_limit
+    max_stored_mb: int = 1000  # stored upload bytes per user, MB (original plus any decrypted copy); at 10 MB a file that is 100 files
     retention_days: int = 30
     demo_retention_hours: int = 720  # 30 days, matching the site's "kept for 30 days"
     # Rate limits (core/ratelimit.py), per minute unless noted; 0 switches one off.
@@ -125,6 +127,8 @@ def load_config(env_file: str = "core.env") -> Config:
     config.max_body_kb = int(env.get("MAX_REQUEST_BODY_KB", config.max_body_kb))
     config.max_uploads = int(env.get("MAX_CONCURRENT_UPLOADS", config.max_uploads))
     config.max_module_response_mb = int(env.get("MAX_MODULE_RESPONSE_MB", config.max_module_response_mb))
+    config.max_stored_jobs = int(env.get("MAX_STORED_JOBS_PER_USER", config.max_stored_jobs))
+    config.max_stored_mb = int(env.get("MAX_STORED_MB_PER_USER", config.max_stored_mb))
     config.retention_days = int(env.get("RETENTION_DAYS", config.retention_days))
     config.demo_retention_hours = int(env.get("DEMO_RETENTION_HOURS", config.demo_retention_hours))
     for name in RATE_LIMITS:
@@ -144,7 +148,8 @@ def load_config(env_file: str = "core.env") -> Config:
     if config.retention_days < 1 or config.demo_retention_hours < 1:
         raise ValueError("RETENTION_DAYS and DEMO_RETENTION_HOURS must be at least 1")
     for name, value in (("MAX_REQUEST_BODY_KB", config.max_body_kb), ("MAX_CONCURRENT_UPLOADS", config.max_uploads),
-                        ("MAX_MODULE_RESPONSE_MB", config.max_module_response_mb)):
+                        ("MAX_MODULE_RESPONSE_MB", config.max_module_response_mb),
+                        ("MAX_STORED_JOBS_PER_USER", config.max_stored_jobs), ("MAX_STORED_MB_PER_USER", config.max_stored_mb)):
         if value < 1:
             raise ValueError(f"{name} must be at least 1")
     limit = config.public_config.get("limits", {}).get("maxFileMb", 10)
