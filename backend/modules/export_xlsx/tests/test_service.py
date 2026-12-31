@@ -94,9 +94,30 @@ def test_formula_injection_is_escaped_with_a_leading_quote(fmt):
     got = [r[0] for r in grid_of(fmt, data)]
     if fmt == "xlsx":  # XML parsing turns a stored CR into LF; the quote in front is what matters
         got = [v.replace("\n", "\r") for v in got]
-    assert got == ["'=BAD()", *("'" + v for v in HOSTILE)]
+    # csv also guards the part after a tab, so "\t=1" becomes "'\t'=1" there
+    assert got == ["'=BAD()", *("'" + (v.replace("\t=", "\t'=") if fmt == "csv" else v) for v in HOSTILE)]
     if fmt == "xlsx":  # never a formula cell, whatever the text
         assert {c.data_type for r in sheet(data).iter_rows() for c in r} == {"s"}
+
+
+@pytest.mark.parametrize("fmt", ["xlsx", "csv"])
+def test_leading_line_feed_and_full_width_formula_signs_are_escaped(fmt):
+    hostile = ["\n=1+1", "＝1+1", "＋1", "－1", "＠SUM(A1)"]  # LF, then U+FF1D, U+FF0B, U+FF0D, U+FF20
+    data, _ = render(fmt, [{"date": v, "narration": "n", "amount": "1"} for v in hostile])
+    got = [r[0] for r in grid_of(fmt, data)[1:]]
+    assert [g.lstrip("'") for g in got] == hostile and all(g.startswith("'") for g in got)
+
+
+def test_csv_guards_formulas_after_semicolon_and_tab_inside_a_value():
+    hostile = ["a;=1+1", "a;@SUM(A1)", "a\t=1", "a;b;+2", "x;-cmd|' /C calc'!A0"]
+    data, _ = render("csv", [{"date": v, "narration": "n", "amount": "1"} for v in hostile])
+    assert [r[0] for r in grid_of("csv", data)[1:]] == ["a;'=1+1", "a;'@SUM(A1)", "a\t'=1", "a;b;'+2", "x;'-cmd|' /C calc'!A0"]
+    assert [r[0] for r in grid_of("csv", render("csv", [{"date": "a;-5;b", "narration": "n", "amount": "1"}])[0])[1:]] == ["a;-5;b"]
+
+
+def test_csv_quotes_every_field():
+    data = render("csv")[0].decode("utf-8-sig")
+    assert data.splitlines()[0] == '"Date","Narration","Amount"' and data.splitlines()[1] == '"01/04/2026","Row 1","1,000.50"'
 
 
 @pytest.mark.parametrize("fmt", ["xlsx", "csv"])
