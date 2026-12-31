@@ -355,6 +355,14 @@ main:focus { outline: none; }
 .side-nav .nav-off { opacity: 0.6; cursor: not-allowed; }
 .side-nav .btn { margin-top: 12px; color: var(--primary-foreground); }
 .side-foot { margin-top: auto; padding: 12px 10px 4px; border-top: 1px solid var(--border); font-size: 0.8125rem; display: grid; gap: 4px; }
+/* Usage (components/Usage.tsx): ruled label and value lines, figures in tabular numerals. In the Account card it takes its own line. */
+.usage { display: grid; gap: 4px; padding-bottom: 8px; }
+.usage-title { font-weight: 600; }
+.usage dl { display: grid; margin: 0; }
+.usage dl > div { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; border-top: 1px solid var(--border); }
+.usage dt { color: var(--muted-foreground); }
+.usage dd { margin: 0; font-weight: 500; font-variant-numeric: tabular-nums; text-align: right; }
+.usage-wide { flex-basis: 100%; max-width: 28rem; padding-bottom: 0; font-size: 0.875rem; }
 .sign-out { display: inline-flex; align-items: center; gap: 8px; justify-self: start; padding: 6px 0; border: 0; background: none; color: var(--muted-foreground); font-weight: 500; cursor: pointer; transition: scale var(--t-feedback) var(--ease); }
 .sign-out:hover { color: var(--foreground); }
 /* Collapse toggle: one chevron that turns (transform only, 240ms) to point the way the sidebar will go. */
@@ -370,6 +378,7 @@ main:focus { outline: none; }
   .shell[data-side="collapsed"] .side-nav :is(a, .nav-off) { justify-content: center; padding: 0; }
   .shell[data-side="collapsed"] .side-label { height: 1px; margin: 8px 6px; padding: 0; overflow: hidden; background: var(--border); color: transparent; } /* a hairline where "Tools" and "Account" were */
   .shell[data-side="collapsed"] .side-foot { padding-inline: 0; }
+  .shell[data-side="collapsed"] .side .usage { display: none; } /* too wide for the rail; Settings has it */
   .shell[data-side="collapsed"] .who, .shell[data-side="collapsed"] .sign-out { justify-self: center; justify-content: center; }
 }
 .shell-main { min-width: 0; padding: 32px 32px 96px; }

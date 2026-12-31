@@ -1,11 +1,9 @@
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
 import Mark from '@/components/Mark';
 import RequireScreen from '@/components/RequireScreen';
-import { ApiError } from '@/lib/api';
-import { useAuth } from '@/lib/auth';
 import { useConfig } from '@/lib/configContext';
+import { usePlan } from '@/lib/usePlan';
 
 export default function PlansPage() {
   return (
@@ -18,13 +16,8 @@ export default function PlansPage() {
 const count = new Intl.NumberFormat('en-IN');
 
 function Plans() {
-  const { api } = useAuth();
   const plans = useConfig()?.plans; // every price on this page comes from here
-  const status = useQuery<{ trial_pages_left?: number }, ApiError>({
-    queryKey: ['plan'],
-    queryFn: () => api.get('/me/plan'),
-    retry: false,
-  });
+  const status = usePlan();
 
   const price = (n: number) =>
     new Intl.NumberFormat('en-IN', { style: 'currency', currency: plans?.currency ?? 'INR', maximumFractionDigits: Number.isInteger(n) ? 0 : 2 }).format(n);
