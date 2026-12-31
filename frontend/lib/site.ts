@@ -11,7 +11,7 @@ export const absUrl = (path: string) => `${SITE_ORIGIN}${BASE_PATH}${path}`;
 export const OG_IMAGE = { url: absUrl('/og.png'), width: 1200, height: 630, alt: 'LipiParse: PDFs and scans in, reviewed Excel out' };
 
 /** The footer's "Built by" links (components/BuiltBy.tsx). Paste the LinkedIn profile address here; while it is empty the LinkedIn link is not shown. */
-export const LINKEDIN_URL = '';
+export const LINKEDIN_URL = 'https://www.linkedin.com/in/rdodiya/';
 export const AUTHOR_EMAIL = 'rdodiya2601@gmail.com';
 
 /** The public links in the header and footer (DESIGN.md Navigation). Contact is the firms enquiry form on the landing page. */

@@ -7,8 +7,7 @@ afterEach(cleanup);
 
 describe('Built by line', () => {
   it('has the email link, and no LinkedIn link while no address is set', () => {
-    expect(LINKEDIN_URL).toBe(''); // set the real address in lib/site.ts
-    render(<BuiltBy />);
+    render(<BuiltBy linkedin="" />);
     expect(screen.getByText(/Built by rdodiya/)).toBeTruthy();
     const mail = screen.getByRole('link', { name: 'Email' });
     expect(mail.getAttribute('href')).toBe('mailto:rdodiya2601@gmail.com');
@@ -23,6 +22,12 @@ describe('Built by line', () => {
     expect(link.getAttribute('target')).toBe('_blank');
     expect(link.getAttribute('rel')).toBe('noopener noreferrer');
     expect(screen.getAllByRole('link')).toHaveLength(2);
+  });
+
+  it('links the configured LinkedIn profile by default', () => {
+    expect(LINKEDIN_URL).toMatch(/^https:\/\/www\.linkedin\.com\/in\//);
+    render(<BuiltBy />);
+    expect(screen.getByRole('link', { name: 'LinkedIn' }).getAttribute('href')).toBe(LINKEDIN_URL);
   });
 
   it('opens the email link in a new tab too, with the same rel', () => {
