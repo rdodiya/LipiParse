@@ -423,6 +423,8 @@ main:focus { outline: none; }
 .foot nav { display: flex; flex-wrap: wrap; gap: 8px 20px; }
 .foot a { text-decoration: none; }
 .foot-made { flex-basis: 100%; }
+.foot-made a { color: var(--accent-foreground); font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
+.foot-made a:hover { color: var(--foreground); }
 .foot a:hover { color: var(--foreground); text-decoration: underline; }
 .auth { min-height: calc(100vh - var(--header-h)); display: grid; place-items: center; padding: 40px 16px 96px; }
 .auth-inner { display: grid; justify-items: center; gap: 16px; width: min(420px, 100%); }
