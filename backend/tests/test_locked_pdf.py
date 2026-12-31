@@ -24,7 +24,7 @@ from core.retention import run_retention
 from core.worker import run_once
 from modules.policy_demo.app import create_app as create_demo_policy
 from modules.policy_demo.service import LIFETIME_SCANS, MAX_PAGES
-from tests.pdfs import make_pdf, page_texts
+from tests.pdfs import make_pdf, objstm_bomb_pdf, page_texts
 
 ORIGIN = "http://localhost:3000"
 TOKENS = {"token-a": ("tenant-a", "a@local"), "token-b": ("tenant-b", "b@local"), "demo-u": ("demo", "u@local")}
@@ -341,6 +341,17 @@ def test_page_limit_at_upload_keeps_the_demo_policy_rule_and_burns_no_scan(tmp_p
             for _ in range(3):
                 assert_error(upload(client, make_pdf(MAX_PAGES + 1), headers=DEMO), 422, "page_limit")
             assert [upload(client, make_pdf(3), headers=DEMO).status_code for _ in range(LIFETIME_SCANS + 1)] == [200] * LIFETIME_SCANS + [402]
+
+
+def test_a_pdf_over_the_hard_ceiling_or_a_decompression_bomb_is_a_clean_422_before_authorize(tmp_path):
+    policy = limited_policy(100)
+    with system(tmp_path, policy=policy) as (client, store, registry, ocr_bodies):
+        too_long = assert_error(upload(client, make_pdf(51)), 422, "page_limit")
+        assert "51 pages" in too_long["message"]
+        assert_error(upload(client, make_pdf(51, PASSWORD), password=PASSWORD), 422, "page_limit")
+        assert_error(upload(client, objstm_bomb_pdf()), 422, "pdf_too_complex")
+        assert policy.asked == [] and ocr_bodies == [] and client.get("/jobs", headers=A).json() == [] and stored_files(tmp_path) == []
+        assert upload(client, make_pdf(50)).status_code == 200
 
 
 def test_no_policy_means_no_page_ceiling_at_upload(tmp_path):

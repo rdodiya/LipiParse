@@ -505,8 +505,15 @@ the OCR input does not need byte fidelity, only readable pages. The decrypted co
 - **In the worker**, when the OCR returns more pages than the `limits.max_pages` stored on the job at upload.
 - **In the OCR module** itself (`modules/ocr_liteparse`: more than 50 pages), passed on with its own code and message.
 
-Without a policy module there is no ceiling at upload (`limits.maxPages` in `/public-config` is what the frontend shows,
-not something the core enforces).
+Without a policy module there is no policy ceiling at upload (`limits.maxPages` in `/public-config` is what the frontend
+shows, not something the core enforces). The core has one hard ceiling of its own, `MAX_PDF_PAGES` (50, the OCR module's):
+a PDF with more pages is refused `422 page_limit` while it is read at upload, before a decrypted copy is built and before
+`authorize`.
+
+Reading a PDF at upload runs inside the core, before `authorize`, so pypdf is held to limits that fit the core's memory
+(`core/pdf_unlock.py` `_limits`: 16 MB per decoded stream and 10,000 array items, dictionary pairs or page-tree entries,
+instead of 75 MB and 100,000). A PDF that hits one (a small file that inflates far beyond the file size limit) is refused
+`422 pdf_too_complex`, never a 500.
 
 ## Pipeline and worker
 
