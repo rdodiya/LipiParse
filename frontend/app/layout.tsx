@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { Inter, Noto_Sans_Devanagari, Noto_Sans_Gujarati } from 'next/font/google';
 import Link from 'next/link';
+import BuiltBy from '@/components/BuiltBy';
 import PublicOnly from '@/components/PublicOnly';
 import SiteHeader from '@/components/SiteHeader';
 import { API_ORIGIN, buildCsp } from '@/lib/csp';
@@ -63,19 +64,20 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <a className="skip" href="#main">Skip to content</a>
           <SiteHeader />
           <main id="main" tabIndex={-1}>{children}</main>
-          <PublicOnly>
-            <footer className="foot">
-              <div className="wrap">
+          {/* One footer for every page; the site links are for public pages only (the workspace has its own sidebar). */}
+          <footer className="foot">
+            <div className="wrap">
+              <PublicOnly>
                 <nav aria-label="More">
                   {[...PUBLIC_NAV, ...FOOT_LINKS].map((l) => (
                     <Link key={l.href} href={l.href}>{l.label}</Link>
                   ))}
                 </nav>
                 <p>Your files and their data are stored encrypted, and kept for 30 days.</p>
-                <p className="foot-made">Made with love by Indian Raj</p>
-              </div>
-            </footer>
-          </PublicOnly>
+              </PublicOnly>
+              <BuiltBy />
+            </div>
+          </footer>
         </Providers>
       </body>
     </html>

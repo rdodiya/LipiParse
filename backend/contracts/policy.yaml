@@ -76,6 +76,10 @@ components:
         trial_pages_left: { type: integer, minimum: 0, description: "Free trial pages not yet used" }
         pages_left: { type: integer, minimum: 0, description: "Pages left from granted packs" }
         annual_until: { type: string, description: "ISO 8601 time the annual plan ends, only while it is active" }
+        scans_used: { type: integer, minimum: 0, description: "Scans this user has started (a demo policy that counts scans)" }
+        scans_left: { type: integer, minimum: 0, description: "Scans this user may still start" }
+        pages_used: { type: integer, minimum: 0, description: "Pages of this user's finished scans" }
+        max_pages_per_scan: { type: integer, minimum: 0, description: "Most pages one scan may have" }
     Caller:
       type: object
       required: [client_id, user_id]
@@ -99,7 +103,7 @@ components:
         reason: { type: [string, "null"], description: "Required when allow is false: a code such as trial_exhausted" }
         limits:
           type: object
-          description: "For example max_pages, max_rows, watermark; the core passes them to the other modules"
+          description: "For example max_pages, max_rows, watermark; the core passes them to the other modules. A trial_exhausted denial may carry pages_left (an integer): the core then says how many pages are left"
       if:
         properties: { allow: { const: false } }
       then:

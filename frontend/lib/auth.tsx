@@ -30,9 +30,17 @@ export function useAuth(): Auth {
   return a;
 }
 
-/** Only in-app paths under /workspace are valid return targets (no open redirect). */
+/** Only in-app paths under /workspace are valid return targets (no open redirect). The path is resolved first, so dot
+ * segments (`/workspace/../..//host`) cannot leave /workspace, and backslashes and control characters are refused. */
 export function safeNext(next: string | null | undefined): string | null {
-  return next && /^\/workspace(?:[/?#]|$)/.test(next) ? next : null;
+  if (!next || /[\\\u0000-\u001f\u007f]/.test(next)) return null;
+  try {
+    const u = new URL(next, 'http://x');
+    if (u.origin !== 'http://x' || !/^\/workspace(?:\/|$)/.test(u.pathname)) return null;
+    return u.pathname + u.search + u.hash;
+  } catch {
+    return null;
+  }
 }
 
 

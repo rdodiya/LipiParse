@@ -151,11 +151,22 @@ def test_usage_recorded_after_a_finished_job(tmp_path):
         assert DemoPolicy(db).pages_used({"client_id": "demo", "user_id": "u1@local"}) == 1  # the ocr stub's one page
 
 
-def test_demo_has_no_balance_so_me_plan_is_empty(tmp_path):
-    """The optional GET /balance is a 404 in the error shape here (the demo counts scans, not pages): the core shows nothing."""
-    assert TestClient(create_app(str(tmp_path / "p.db"))).get("/balance", params={"client_id": "c", "user_id": "u"}).status_code == 404
-    with demo_policy(tmp_path) as (url, _), core(tmp_path, {"policy": url}) as client:
-        assert client.get("/me/plan", headers=h("u1")).json() == {}
+def test_balance_reports_scans_and_pages_used_and_left(tmp_path):
+    """Replaces the old "demo has no balance (404)" test: GET /balance now reports the demo's scans and pages."""
+    client = TestClient(create_app(str(tmp_path / "p.db")))
+    me, other = {"client_id": "c", "user_id": "u"}, {"client_id": "c", "user_id": "v"}
+    assert client.get("/balance", params=me).json() == {"scans_used": 0, "scans_left": 10, "pages_used": 0, "max_pages_per_scan": 5}
+    for n in range(3):
+        assert client.post("/authorize", json={"caller": me, "action": "scan"}).json()["allow"]
+    client.post("/usage", json={"caller": me, "action": "scan", "pages": 4, "job_id": "j1"})
+    client.post("/usage", json={"caller": other, "action": "scan", "pages": 5, "job_id": "j2"})
+    assert client.get("/balance", params=me).json() == {"scans_used": 3, "scans_left": 7, "pages_used": 4, "max_pages_per_scan": 5}
+    assert client.get("/balance", params={"client_id": "c"}).status_code == 422  # both ids are required
+    with demo_policy(tmp_path) as (url, _), core(tmp_path, {"policy": url}) as client:  # the core passes it on for GET /me/plan
+        assert client.get("/me/plan", headers=h("u1")).json() == {"scans_used": 0, "scans_left": 10, "pages_used": 0, "max_pages_per_scan": 5}
+        assert upload(client, h("u1")).status_code == 200
+        assert client.get("/me/plan", headers=h("u1")).json()["scans_used"] == 1
+        assert client.get("/me/plan", headers=h("u2")).json()["scans_used"] == 0
 
 
 def test_contract_suite_passes_against_the_real_module(tmp_path):

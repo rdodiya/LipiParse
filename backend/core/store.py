@@ -218,6 +218,8 @@ class Store:
                 db.execute("ALTER TABLE jobs ADD COLUMN drive_revision INTEGER")
             if "template_id" not in columns:  # a B2-B12 database
                 db.execute("ALTER TABLE jobs ADD COLUMN template_id TEXT")
+            if "size" not in columns:  # stored upload bytes, for the per-user cap; rows from before count 0
+                db.execute("ALTER TABLE jobs ADD COLUMN size INTEGER NOT NULL DEFAULT 0")
             for table in ("parties", "templates"):  # the owner on demo tenants (Caller.owner); NULL: the whole tenant
                 if "user_id" not in {r["name"] for r in db.execute(f"PRAGMA table_info({table})")}:  # constant names
                     db.execute(f"ALTER TABLE {table} ADD COLUMN user_id TEXT")
@@ -269,14 +271,21 @@ class Store:
         try:
             with self._db() as db:
                 db.execute("INSERT INTO jobs (id, client_id, user_id, name, party_id, content_type, created_at, max_pages, "
-                           "locked, template_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                           "locked, template_id, size) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                            (job_id, client_id, user_id, name, party_id, content_type, created, max_pages,
-                            decrypted is not None, template_id))
+                            decrypted is not None, template_id, len(data) + len(decrypted or b"")))
         except BaseException:  # no row: retention would never find these files, so remove them now
             self.storage.delete(self._input_key(client_id, job_id))
             self.storage.delete(self._key(client_id, job_id))
             raise
         return self.get_job(client_id, job_id)
+
+    def stored_usage(self, client_id: str, user_id: str) -> tuple[int, int]:
+        """(jobs, upload bytes) this user still has stored, whatever their status: what the upload caps count."""
+        with self._db() as db:
+            row = db.execute("SELECT COUNT(*), COALESCE(SUM(size), 0) FROM jobs WHERE client_id = ? AND user_id = ?",
+                             (client_id, user_id)).fetchone()
+        return row[0], row[1]
 
     # `owner` (Caller.owner): on a demo tenant only that user's rows; None: the whole tenant. Another user's job is
     # then simply not found, so routes answer 404, never 403.

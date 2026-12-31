@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from contracts.stubs import create_stub, serve_in_thread
 from core.app import create_app
 from core.config import Config
+from core.policy_client import Decision
 from core.worker import run_once
 from modules.doc_table.app import create_app as create_document
 from modules.ocr_liteparse.app import create_app as create_ocr
@@ -104,6 +105,27 @@ def test_other_office_files_are_415_with_a_clear_message(tmp_path, what):
         assert "Macro" in r.json()["message"]
     if what == "legacy doc":
         assert "Old Word" in r.json()["message"]
+
+
+@pytest.mark.parametrize("what", ["one huge xml part", "all parts together", "too many parts"])
+def test_a_docx_that_unpacks_past_the_ocr_limits_is_refused_before_it_is_stored_or_counted(tmp_path, what):
+    base = zipfile.ZipFile(io.BytesIO(statement()))
+    parts = {n: base.read(n) for n in base.namelist()}
+    extra = {"one huge xml part": {"word/big.xml": b" " * (9 * 1024 * 1024)},
+             "all parts together": {f"word/media/p{i}.bin": b" " * (9 * 1024 * 1024) for i in range(8)},
+             "too many parts": {f"word/media/p{i}.bin": b"x" for i in range(501)}}[what]
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, content in {**parts, **extra}.items():
+            z.writestr(name, content)
+    assert len(out.getvalue()) < 1024 * 1024  # the upload limit sees a small file
+    with system(tmp_path) as client:
+        asked = []
+        client.app.state.policy.authorize = lambda *a, **k: asked.append(a) or Decision(True)
+        r = post(client, "bomb.docx", out.getvalue())
+        assert r.status_code == 422 and r.json()["code"] == "too_much_text" and r.json()["retryable"] is False, r.text
+        assert asked == [] and client.get("/jobs", headers=A).json() == []
+        assert post(client, "ok.docx", statement()).status_code == 200
 
 
 def test_a_docx_the_module_cannot_read_fails_the_job_with_corrupt_file(tmp_path):

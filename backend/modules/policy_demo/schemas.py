@@ -48,3 +48,10 @@ class UsageRequest(BaseModel):
 
 class UsageResult(BaseModel):
     ok: bool = True
+
+
+class BalanceResult(BaseModel):
+    scans_used: int
+    scans_left: int
+    pages_used: int
+    max_pages_per_scan: int

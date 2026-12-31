@@ -9,6 +9,7 @@ import TemplatePicker from '@/components/TemplatePicker';
 import UploadBox from '@/components/UploadBox';
 import { useConfig } from '@/lib/configContext';
 import { setCurrentJob } from '@/lib/currentJob';
+import { PLAN_KEY } from '@/lib/usePlan';
 
 export default function Workspace() {
   const limits = useConfig()?.limits; // the layout renders this page only once config has loaded
@@ -48,6 +49,7 @@ export default function Workspace() {
                 setJobId(job.id);
                 setCurrentJob(job.id);
                 void queryClient.invalidateQueries({ queryKey: ['jobs'] });
+                void queryClient.invalidateQueries({ queryKey: PLAN_KEY }); // the upload may already count against the plan
               }}
             />
           )}

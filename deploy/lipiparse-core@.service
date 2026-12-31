@@ -23,6 +23,10 @@ RestartSec=3
 TimeoutStopSec=30
 # Ceiling, not a reservation. Idle FastAPI is 40 to 70 MB (PRD 8.1); headroom for an upload and a result in memory.
 MemoryMax=128M
+# An uploaded PDF is opened in a short-lived child of the core (core/pdf_unlock.py), inside this same cgroup and its
+# MemoryMax. If the kernel kills that child for memory, the core and the other jobs must keep running, and only that
+# upload fails (422 pdf_too_complex); the default policy would stop the whole unit. A killed core still restarts (Restart).
+OOMPolicy=continue
 
 NoNewPrivileges=yes
 ProtectSystem=strict

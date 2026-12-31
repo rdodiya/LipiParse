@@ -4,6 +4,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Who } from '@/components/Avatar';
 import Icon from '@/components/Icon';
+import Usage from '@/components/Usage';
 import WorkspaceNav from '@/components/WorkspaceNav';
 import { useAuth } from '@/lib/auth';
 import { RequireConfig } from '@/lib/configContext';
@@ -51,7 +52,8 @@ export default function WorkspaceShell({ children }: { children: ReactNode }) {
         </div>
         <WorkspaceNav compact={collapsed} />
         <div className="side-foot">
-          {user && <Who user={user} title={collapsed ? user.email : undefined} />}
+          <Usage />
+          {user &&<Who user={user} title={collapsed ? user.email : undefined} />}
           <button type="button" className="sign-out" title={collapsed ? 'Sign out' : undefined} onClick={signOut}><Icon name="out" /><span className="side-text">Sign out</span></button>
         </div>
       </aside>

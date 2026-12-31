@@ -8,7 +8,7 @@ from fastapi.responses import Response
 
 from .config import max_file_mb
 from .identity import AuthError, Caller, caller_from_header, client_ip
-from .pdf_unlock import PdfError, looks_like_pdf, open_pdf
+from .pdf_unlock import PdfError, looks_like_pdf, open_pdf_isolated
 from .policy_client import Decision
 from .ratelimit import PASSWORD_WINDOW, RateLimited, password_keys
 from .storage import StorageError
@@ -25,6 +25,7 @@ IMAGE_MAGIC = (b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"II*\x00", b"MM\x00*")
 SUPPORTED = "PDF, PNG, JPG/JPEG, TIFF or Word (.docx)"
 WORD_REFUSED = {"macro": "Macro-enabled Word files (.docm) are not supported. Save the document as .docx and upload that.",
                 "legacy": "Old Word (.doc) and password-protected Word files are not supported. Save the document as .docx without a password and upload that."}
+TOO_BIG = "This Word file holds more than can be read. Split the document into smaller parts."  # the ocr module's own wording and code
 
 
 class ApiError(Exception):
@@ -54,12 +55,24 @@ def authorize(request: Request, who: Caller, action: str, pages: int | None = No
     decision = request.app.state.policy.authorize(who.client_id, who.user_id, action, pages, email=who.email, ip=ip)
     if not decision.allow:
         status = {"trial_exhausted": 402, "page_limit": 422, "policy_unavailable": 503}.get(decision.reason, 403)
-        message = f"This {action} is not allowed."
-        limit = decision.limits.get("max_pages")
-        if decision.reason == "page_limit" and pages and isinstance(limit, int):
-            message = f"This file has {pages} pages; the limit is {limit}."
-        raise ApiError(status, decision.reason, message, retryable=status == 503)
+        raise ApiError(status, decision.reason, denial_message(action, decision, pages), retryable=status == 503)
     return decision
+
+
+def denial_message(action: str, decision: Decision, pages: int | None) -> str:
+    """What the user reads when the policy says no: what is left, not just that it is refused."""
+    limit, left = decision.limits.get("max_pages"), decision.limits.get("pages_left")
+    if decision.reason == "page_limit" and pages and isinstance(limit, int):
+        return f"This file has {pages} pages; the limit is {limit}."
+    if decision.reason == "trial_exhausted" and action == "scan":
+        if isinstance(left, int) and not isinstance(left, bool) and left >= 0:  # a page balance (policy_plans)
+            if pages and pages > left:
+                return f"This file has {pages} page{'s' * (pages != 1)} but you have {left} page{'s' * (left != 1)} left."
+            return "You have no pages left."
+        return "You have used all of your free scans, or this network has reached today's limit."
+    if decision.reason == "policy_unavailable":
+        return "Usage limits cannot be checked right now."
+    return f"This {action} is not allowed."
 
 
 def store_of(request: Request) -> Store:
@@ -84,7 +97,7 @@ def read_pdf(data: bytes, password: str | None) -> tuple[bytes | None, int | Non
     if not looks_like_pdf(data):
         return None, None  # a password sent with an image is ignored
     try:
-        readable, pages = open_pdf(data, password)
+        readable, pages = open_pdf_isolated(data, password)  # in a child process: an untrusted PDF never grows the core
     except PdfError as e:
         if e.code == "corrupt_file":
             return None, None
@@ -132,6 +145,8 @@ def create_job(request: Request, file: UploadFile = File(...), party_id: str | N
     # Everything that can refuse the upload for the user's own mistake (type, party, locked PDF) runs before `authorize`:
     # the demo policy counts a scan when it allows one, so a wrong file, password or party must not use one up.
     word = word_kind(data)  # a Word file has no pages to count here: the ocr module estimates them and the worker enforces the limit
+    if word == "too_big":
+        raise ApiError(422, "too_much_text", TOO_BIG)
     if word in WORD_REFUSED:
         raise ApiError(415, "unsupported_type", WORD_REFUSED[word])
     if not (word or data.startswith(IMAGE_MAGIC) or looks_like_pdf(data)):
@@ -144,6 +159,14 @@ def create_job(request: Request, file: UploadFile = File(...), party_id: str | N
             raise ApiError(404, "not_found", "No such template.")
         if template["party_id"] and template["party_id"] != (party_id or None):
             raise ApiError(422, "template_party_mismatch", "That template belongs to another party.")
+    # Before the PDF is parsed and before `authorize`: a refused upload costs no scan and no hold. Failed jobs keep their file
+    # (History download), so they count. ponytail: read then insert, so two parallel uploads can pass the cap together by one
+    # file each (MAX_CONCURRENT_UPLOADS bounds that); a count inside create_job's transaction if the cap must be exact.
+    config = request.app.state.config
+    stored_jobs, stored_bytes = store.stored_usage(who.client_id, who.user_id)
+    if stored_jobs >= config.max_stored_jobs or stored_bytes + len(data) > config.max_stored_mb * 1024 * 1024:
+        raise ApiError(429, "storage_limit", f"You have reached the limit of stored files ({config.max_stored_jobs} files or "
+                                             f"{config.max_stored_mb} MB). Delete some from History and try again.")
     name = (file.filename or "upload").replace("\\", "/").rsplit("/", 1)[-1][:255] or "upload"
     decrypted, pages = read_pdf_guarded(request, who, name, data, password)
     decision = authorize(request, who, "scan", pages)

@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { FORBIDDEN, checkOut } from './check-out.mjs';
 
-const CSP = "default-src 'self'; script-src 'self' 'unsafe-inline'; connect-src 'self' http://localhost:8000";
+const CSP = "default-src 'self'; script-src 'self' 'unsafe-inline'; connect-src 'self' https://api.example.org";
 const HEAD_LINKS =
   '<meta property="og:image" content="https://x.test/base/og.png"/><link rel="icon" href="/base/icon.svg" type="image/svg+xml"/>' +
   '<link rel="icon" href="/base/icon-32.png" type="image/png" sizes="32x32"/><link rel="apple-touch-icon" href="/base/apple-touch-icon.png"/>';
@@ -28,7 +28,7 @@ const site = () => {
   dir = mkdtempSync(join(tmpdir(), 'check-out-'));
   put('index.html', page('Home', CSP, HEAD_LINKS + LD));
   put('404.html', page('Not found'));
-  put('config.json', '{"apiBase":"http://localhost:8000"}');
+  put('config.json', '{"apiBase":"https://api.example.org"}');
   put('workspace/job/index.html', page('Job'));
   put('workspace/index.html', page('Workspace', CSP, NOINDEX));
   put('login/index.html', page('Sign in', CSP, NOINDEX));
@@ -112,8 +112,8 @@ describe('checkOut', () => {
 
   it('fails when the CSP does not allow the apiBase origin, or allows eval', () => {
     site();
-    put('config.json', '{"apiBase":"https://api.example.org"}');
-    expect(checkOut(dir).join('\n')).toMatch(/connect-src.*api\.example\.org.*NEXT_PUBLIC_API_ORIGIN/);
+    put('config.json', '{"apiBase":"https://other.example.org"}');
+    expect(checkOut(dir).join('\n')).toMatch(/connect-src.*other\.example\.org.*NEXT_PUBLIC_API_ORIGIN/);
     site();
     put('index.html', page('Home', `${CSP}; script-src 'unsafe-eval'`));
     expect(checkOut(dir).join('\n')).toMatch(/unsafe-eval/);
@@ -121,19 +121,31 @@ describe('checkOut', () => {
 
   it('fails when config.json holds more than apiBase and contactEmail', () => {
     site();
-    put('config.json', '{"apiBase":"http://localhost:8000","googleClientId":"x"}');
+    put('config.json', '{"apiBase":"https://api.example.org","googleClientId":"x"}');
     expect(checkOut(dir).join('\n')).toMatch(/only apiBase/);
   });
 
   it('allows an empty or plain contactEmail, and rejects anything else in it', () => {
     site();
-    put('config.json', '{"apiBase":"http://localhost:8000","contactEmail":""}');
+    put('config.json', '{"apiBase":"https://api.example.org","contactEmail":""}');
     expect(checkOut(dir)).toEqual([]);
-    put('config.json', '{"apiBase":"http://localhost:8000","contactEmail":"hello@example.org"}');
+    put('config.json', '{"apiBase":"https://api.example.org","contactEmail":"hello@example.org"}');
     expect(checkOut(dir)).toEqual([]);
-    put('config.json', '{"apiBase":"http://localhost:8000","contactEmail":"a@b.org?cc=x@y.org"}');
+    put('config.json', '{"apiBase":"https://api.example.org","contactEmail":"a@b.org?cc=x@y.org"}');
     expect(checkOut(dir).join('\n')).toMatch(/contactEmail/);
   });
+
+  it.each(['http://localhost:8000', 'https://localhost', 'http://127.0.0.1:8000', 'https://127.1.2.3', 'https://[::1]:8000', 'http://api.example.org', 'https://0.0.0.0'])(
+    'fails a deploy build when apiBase is %s, unless the dev override is set',
+    (apiBase) => {
+      site();
+      const origin = new URL(apiBase).origin;
+      put('config.json', JSON.stringify({ apiBase }));
+      put('index.html', page('Home', CSP.replace('https://api.example.org', origin), HEAD_LINKS + LD)); // the CSP matches, so only the new rule fires
+      expect(checkOut(dir).join('\n')).toMatch(/apiBase .* must be an https URL on a public host/);
+      expect(checkOut(dir, { allowLocalApi: true })).toEqual([]);
+    },
+  );
 
   it.each([
     ['client_secret', 'var a = "client_secret";'],

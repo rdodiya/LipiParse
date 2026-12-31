@@ -18,7 +18,7 @@ The response body is the file; `Content-Type` is `application/vnd.openxmlformats
 | | xlsx | csv | md |
 |---|---|---|---|
 | Header | bold row, frozen (`A2`) | first record | `\| Date \| ... \|` then `\| --- \| ... \|` |
-| Cells | strings stay strings: format `@` (text), never converted to numbers or dates. `2,13,530.00` and `007` arrive as typed. JSON numbers stay numbers | stdlib `csv`, CRLF record ends, quotes when needed (commas, quotes, line breaks inside a cell are safe) | `\|` and `\` escaped, line breaks become `<br>` |
+| Cells | strings stay strings: format `@` (text), never converted to numbers or dates. `2,13,530.00` and `007` arrive as typed. JSON numbers stay numbers | stdlib `csv`, CRLF record ends, every field quoted (`QUOTE_ALL`; commas, quotes, line breaks inside a cell are safe) | `<` `>` `&` become entities; `\` `\|` `[` `]` `!` and backtick are backslash-escaped (no HTML, links or images from cell text); line breaks become `<br>` |
 | Encoding | UTF-8 inside the zip | **UTF-8 with BOM**, so Excel reads Gujarati and Hindi correctly | UTF-8, no BOM |
 | Column widths | from the longest line of header or cell, 8 to 60 characters | n/a | n/a |
 | `null` | empty cell | empty field | empty cell |
@@ -59,13 +59,16 @@ total is refused (`too_many_images`).
 
 A string cell that a spreadsheet could read as a formula gets a single quote **in front of it**:
 
-- starts with `=`, `+`, `@`, a tab or a carriage return, or
+- starts with `=`, `+`, `@`, a tab, a carriage return, a line feed or a full-width `＝ ＋ － ＠` (U+FF1D, FF0B, FF0D, FF20), or
 - starts with `-` and is **not** a plain negative amount (`-`, an optional `$ € £ ₹ ¥`, digits, commas, optional `.digits`;
   Rand amounts such as `-R2 000.00` need both decimals) or a lone `-` (how some statements print an empty cell).
 
 So `=1+1` becomes `'=1+1`, `-cmd|' /C calc'!A0` becomes `'-cmd|...`, but `-980.50`, `-2,13,530.00`, `-$4,465.35`, `-`, `(980.50)`, `980.50-`,
 dates and ordinary text are left alone. The quote is part of the cell text (the escape OWASP prescribes); in xlsx every
 string cell is also stored as a string, never as a formula. `md` output is not a spreadsheet and is not guarded.
+
+csv also applies the same guard to every part of a value that follows a `;` or a tab (`a;=1+1` becomes `a;'=1+1`), because
+a spreadsheet with `;` as list separator splits the cell there. Xlsx cells are never split, so that extra step is csv only.
 
 xlsx also drops characters XML cannot hold (control characters `\x00` to `\x08`, `\x0b`, `\x0c`, `\x0e` to `\x1f`, and `\ufffe`, `\uffff`).
 A carriage return inside an xlsx cell is read back as a line feed (XML normalises it).

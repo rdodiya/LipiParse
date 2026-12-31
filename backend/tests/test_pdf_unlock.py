@@ -2,7 +2,7 @@
 import pytest
 
 from core.pdf_unlock import PdfError, open_pdf, unlock_pdf
-from tests.pdfs import ALGORITHMS, make_pdf, page_texts
+from tests.pdfs import ALGORITHMS, make_pdf, objstm_bomb_pdf, page_texts
 
 PASSWORD = "s3cret-Pass"
 
@@ -64,6 +64,21 @@ def test_not_a_readable_pdf_is_corrupt_file(data):
 def test_truncated_locked_pdf_is_corrupt_file_not_a_crash():
     locked = make_pdf(2, PASSWORD)
     assert code_of(unlock_pdf, locked[: len(locked) // 2], PASSWORD) in ("corrupt_file", "password_wrong", "password_required")
+
+
+def test_a_pdf_with_more_pages_than_the_ceiling_is_refused_before_a_copy_is_built():
+    assert code_of(open_pdf, make_pdf(51), "") == "page_limit"  # the default ceiling is the OCR module's 50
+    assert open_pdf(make_pdf(50), "")[1] == 50
+    assert code_of(open_pdf, make_pdf(10), "", 9) == "page_limit"  # the ceiling is a parameter
+    assert open_pdf(make_pdf(10), "", 10)[1] == 10
+    locked = make_pdf(10, PASSWORD)
+    assert code_of(open_pdf, locked, PASSWORD, 9) == "page_limit"  # after the password, before the decrypted copy is built
+
+
+def test_a_small_pdf_that_inflates_far_past_the_memory_budget_is_refused_not_expanded():
+    bomb = objstm_bomb_pdf(40)  # 40 MB once inflated, about 40 KB on disk: pypdf's own limit is 75 MB
+    assert len(bomb) < 100_000
+    assert code_of(open_pdf, bomb, "") == "pdf_too_complex"
 
 
 def test_errors_never_carry_the_password():

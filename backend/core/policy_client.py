@@ -53,8 +53,8 @@ class PolicyClient:
         return Decision(False, str(data.get("reason") or "denied"), limits)
 
     def balance(self, client_id: str, user_id: str) -> dict:
-        """What this user has left, from the policy's optional `GET /balance` (for `GET /me/plan`). Only the three known
-        fields with well-formed values are passed on. `{}` when there is nothing to show: no policy, a policy without
+        """What this user has used and left, from the policy's optional `GET /balance` (for `GET /me/plan`). Only the known
+        fields (non-negative integers, and `annual_until` text) with well-formed values are passed on. `{}` when there is nothing to show: no policy, a policy without
         `/balance` (404), down, refused or answering nonsense. Informational, so never raises and never denies."""
         try:
             url = self.registry.url("policy")
@@ -71,7 +71,7 @@ class PolicyClient:
         if not isinstance(data, dict):
             return {}
         out: dict = {}
-        for key in ("trial_pages_left", "pages_left"):
+        for key in ("trial_pages_left", "pages_left", "pages_used", "scans_used", "scans_left", "max_pages_per_scan"):
             value = data.get(key)
             if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
                 out[key] = value

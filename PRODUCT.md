@@ -53,7 +53,7 @@ Preview, edit, search, then export. Jobs belong to a party (a client workspace, 
 - Split view of the original (PDF in the browser viewer, images, csv and md previews; anything else is download only), with the row selected in the grid highlighted in text previews.
 - History (list, reopen, download the original, delete at once), parties, saved column-mapping templates, Audit Ledger compare of two jobs (matched, only in one, only in the other, amount differs, period mismatch warning only when a document module supplies periods, which the generic table module does not), plans screen with the user's balance.
 - Optional screens (Templates, Compare ledgers, Plans) are off unless the service lists them in `public-config.screens`; the example clients leave them off, and the public site still labels templates, ledger compare and audit ledger as "Planned".
-- Public site: landing page with a step-by-step walkthrough, sample documents in three scripts, content pages (bank statements, invoices as planned, audit ledger as planned, PDF to Excel, how-to, pricing that says prices are not set, privacy), a firms contact form that opens an email (no server endpoint), light and dark mode, sign-in header that shows the user's picture and email on public pages for a signed-in user and hides "Upload a file" for them, footer "Made with love by Indian Raj". Site metadata is English only.
+- Public site: landing page with a step-by-step walkthrough, sample documents in three scripts, content pages (bank statements, invoices as planned, audit ledger as planned, PDF to Excel, how-to, pricing that says prices are not set, privacy), a firms contact form that opens an email (no server endpoint), light and dark mode, sign-in header that shows the user's picture and email on public pages for a signed-in user and hides "Upload a file" for them, footer line "Built by rdodiya" with Email and (once an address is set in lib/site.ts) LinkedIn links, on every page including the workspace. Site metadata is English only.
 - Security: Google ID-token verification on every request, one allowed browser origin (CORS), tenant scoping on every query with cross-tenant tests, CSP set as a meta tag (Pages cannot send headers), no cookies, no document content in logs, API behind Caddy with security headers and zstd/gzip compression.
 
 **In progress**
@@ -76,7 +76,7 @@ Preview, edit, search, then export. Jobs belong to a party (a client workspace, 
 
 ## Brand Commitments
 
-Name: LipiParse ("Lipi" = script or writing; "parse"). Domain and trademark not yet checked. Drive folder `LipiParse/`. Must read well for Gujarati and Hindi users (Devanagari and Gujarati script must render in the interface; the site loads Noto Sans for both). Footer line: "Made with love by Indian Raj". The product itself speaks to a worldwide audience.
+Name: LipiParse ("Lipi" = script or writing; "parse"). Domain and trademark not yet checked. Drive folder `LipiParse/`. Must read well for Gujarati and Hindi users (Devanagari and Gujarati script must render in the interface; the site loads Noto Sans for both). Footer line: "Built by rdodiya", with Email and LinkedIn links only. The product itself speaks to a worldwide audience.
 
 ## Evidence on Hand
 

@@ -38,6 +38,13 @@ def allowed(policy, pages, at=NOW, user="u1"):
 
 # ---- trial cap ------------------------------------------------------------------------------------------------------
 
+def test_a_denial_says_how_many_pages_are_left(policy):
+    assert policy.authorize(who(), "scan", 8, NOW)["allow"]  # the trial is 10 pages
+    assert policy.authorize(who(), "scan", 3, NOW) == {"allow": False, "reason": "trial_exhausted", "limits": {"pages_left": 2}}
+    assert policy.authorize(who(), "scan", 2, NOW)["allow"]
+    assert policy.authorize(who(), "scan", None, NOW)["limits"] == {"pages_left": 0}
+
+
 def test_trial_cap_denies_with_trial_exhausted_when_pages_do_not_fit(policy):
     assert allowed(policy, 6)
     denied = policy.authorize(who(), "scan", 5, NOW)

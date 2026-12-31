@@ -4,11 +4,12 @@ Rules shared by all formats:
  - Cells are written exactly as given. A string such as "2,13,530.00" or "007" stays a string: xlsx cells get the text
    number format "@", so Excel never turns them into numbers, dates or scientific notation. Only real JSON numbers
    (int, float) become numbers. `null` is an empty cell.
- - Formula-injection guard (xlsx and csv, headers and cells): a string starting with `=`, `+`, `@`, a tab or a CR, or with
-   `-` unless the whole string is a plain negative amount (`-980.50`, `-2,13,530.00`, `-$4,465.35`) or a lone `-`, gets
+ - Formula-injection guard (xlsx and csv, headers and cells): a string starting with `=`, `+`, `@`, a tab, a CR or LF, their
+   full-width forms (U+FF1D, FF0B, FF20, FF0D), or with `-` unless the whole string is a plain negative amount (`-980.50`, `-2,13,530.00`, `-$4,465.35`) or a lone `-`, gets
    a single quote in front.
    `(980.50)`, `980.50-`, dates and ordinary text are never touched. The quote is part of the cell text; it is the
    escape the OWASP CSV-injection guidance prescribes. xlsx cells are also always stored as strings, never as formulas.
+   csv also guards each part after a `;` or tab inside a value (a spreadsheet may split there) and quotes every field.
  - `max_rows` limits data rows (the header is extra). More than MAX_ROWS rows or MAX_COLUMNS columns is refused.
  - `watermark` (the policy module's text): xlsx gets a bold-italic note row above the header (the header is then row 2 and
    the freeze pane follows it); csv has no comments, so the text is a last record (first cell, the rest empty);
@@ -72,9 +73,17 @@ def load_manifest(path: Path = MANIFEST_PATH) -> Manifest:
 
 def guard(value):
     """Escape a string that a spreadsheet could read as a formula (see the module docstring)."""
-    if isinstance(value, str) and value and (value[0] in "=+@\t\r" or (value[0] == "-" and not PLAIN_NEGATIVE.fullmatch(value))):
+    if isinstance(value, str) and value and (value[0] in "=+@\t\r\n＝＋＠－" or (value[0] == "-" and not PLAIN_NEGATIVE.fullmatch(value))):
         return "'" + value
     return value
+
+
+def guard_csv(value):
+    """guard() for the start and for every part after a ';' or tab: a spreadsheet may split the cell there."""
+    if not isinstance(value, str):
+        return value
+    out = "".join(p if i % 2 else guard(p) for i, p in enumerate(re.split(r"([;\t])", value)))
+    return "'" + out if value[:1] == "\t" else out  # a leading tab is a delimiter, so the split left no first part to guard
 
 
 def render(columns: list[dict], rows: list[dict], fmt: str, max_rows: int | None = None, watermark: str | None = None,
@@ -99,16 +108,18 @@ def render(columns: list[dict], rows: list[dict], fmt: str, max_rows: int | None
 
 def to_csv(headers, table, watermark) -> bytes:
     out = io.StringIO()
-    writer = csv.writer(out, lineterminator="\r\n")
-    writer.writerow(guard(h) for h in headers)
-    writer.writerows([guard(c) for c in row] for row in table)
+    writer = csv.writer(out, lineterminator="\r\n", quoting=csv.QUOTE_ALL)
+    writer.writerow(guard_csv(h) for h in headers)
+    writer.writerows([guard_csv(c) for c in row] for row in table)
     if watermark:
-        writer.writerow([guard(watermark)] + [""] * (len(headers) - 1))
+        writer.writerow([guard_csv(watermark)] + [""] * (len(headers) - 1))
     return out.getvalue().encode("utf-8-sig")  # the BOM makes Excel read Gujarati and Hindi as UTF-8
 
 
 def md_cell(value) -> str:
-    return re.sub(r"\r\n|\r|\n", "<br>", str(value).replace("\\", "\\\\").replace("|", "\\|"))
+    text = str(value).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")  # no raw HTML
+    text = re.sub(r"[\\|\[\]!`]", lambda m: "\\" + m.group(), text)  # no links, images or code spans
+    return re.sub(r"\r\n|\r|\n", "<br>", text)
 
 
 def to_md(headers, table, watermark) -> bytes:

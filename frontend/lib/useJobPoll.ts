@@ -1,9 +1,10 @@
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
-import { useMemo } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useMemo, useRef } from 'react';
 import { useAuth } from '@/lib/auth';
 import { ApiError } from '@/lib/api';
+import { PLAN_KEY } from '@/lib/usePlan';
 
 export interface Job {
   id: string;
@@ -38,6 +39,17 @@ export function useJobPoll(jobId: string | null, intervalMs = 1500): { job: Job 
       return status === 'done' || status === 'failed' ? false : intervalMs;
     },
   });
+  // The service counts the scan and its pages when the job finishes, so the usage shown in the profile is stale from then on.
+  // Only a job seen running or queued counts: opening one that was already finished changes nothing.
+  const queryClient = useQueryClient();
+  const seen = useRef<{ id: string | null; active: boolean }>({ id: null, active: false });
+  const status = job?.status;
+  useEffect(() => {
+    if (!status) return;
+    const active = status === 'queued' || status === 'running';
+    if (seen.current.id === jobId && seen.current.active && !active) void queryClient.invalidateQueries({ queryKey: PLAN_KEY });
+    seen.current = { id: jobId, active };
+  }, [status, jobId, queryClient]);
   const failed = useMemo(
     () => (job?.status === 'failed' && job.error ? new ApiError(job.error.code, job.error.message, false, 200) : null),
     [job?.status, job?.error],

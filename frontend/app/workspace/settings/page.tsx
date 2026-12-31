@@ -5,6 +5,7 @@ import { useEffect, useId, useState } from 'react';
 import Avatar from '@/components/Avatar';
 import Icon from '@/components/Icon';
 import Mark from '@/components/Mark';
+import Usage from '@/components/Usage';
 import { ApiError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { driveLive } from '@/lib/config';
@@ -148,6 +149,7 @@ export default function SettingsPage() {
           <p className="strong" style={{ overflowWrap: 'anywhere' }}>{user.email}</p>
           <p className="small muted">Signed in with Google. Your photo and email come from your Google account.</p>
         </div>
+        <Usage className="usage-wide" />
       </div>
     </section>
   );

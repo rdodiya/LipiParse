@@ -11,7 +11,7 @@ Deployment instructions: [`deploy/DEPLOYMENT.md`](../deploy/DEPLOYMENT.md) and [
 
 ## 1. Completed
 
-### Backend & Product Code (on `main` at `06109ec`)
+### Backend & Product Code (on `main`; the VM runs `06109ec`)
 - Core API, worker, retention timer, encrypted file storage (`AES-256-GCM`), and encrypted SQLite database (`SQLCipher`), all derived from `FILE_KEY`.
 - Request/body limits, upload auth-before-read, concurrent upload cap, worker retry ceiling, OCR pixel/picture/text bounds, and `doc_table` block/column/cell limits (PR #5).
 - Document details & embedded pictures (`docs/superpowers/plans/2026-12-25-document-details.md`): all 10 tasks complete — details above/below the table and pictures in Excel export, details shown in result editor.
@@ -73,7 +73,8 @@ Deployment instructions: [`deploy/DEPLOYMENT.md`](../deploy/DEPLOYMENT.md) and [
 - [ ] Update Google OAuth consent screen to **In production** (otherwise only test users can sign in).
 - [ ] Update `frontend/public/config.json` (`apiBase` and role `contactEmail`) and GitHub Actions variable `NEXT_PUBLIC_API_ORIGIN=https://<api-host>`, then re-run `.github/workflows/pages.yml`.
 - [x] Put **Cloudflare** proxy in front of the API hostname (configured via DNS proxy; still configure WAF/rate-limiting rules and bot logging).
-- [ ] Add `fail2ban` on the VM, external uptime monitoring on `https://<api-host>/status`, and an automated encrypted backup + tested restore for `core.db` (`+ core.db-wal`/`core.db-shm`).
+- [ ] Add `fail2ban` on the VM and external uptime monitoring on `https://<api-host>/status`.
+- [x] Encrypted backup and restore scripts with a systemd timer (`af49d58`, `deploy/backup_client.sh`, `deploy/restore_client.sh`). Still open: enable the timer on the VM and do one real restore on a second machine.
 - [ ] Switch `contactEmail` from a personal address to a role address (`<contact-email>`) across `config.json`, `terms.md`, and `privacy.md`.
 
 ### D. Custom Domain, SEO, Analytics & Legal (After Domain Purchase)
@@ -116,4 +117,4 @@ Options, firm-wide limits, extra work, sign-in methods and firm package dimensio
 - [ ] **Raise `maxFileMb` to `30`** if needed: update `public-config.json` (`30`), `OCR_MAX_FILE_MB=32`, Caddy `max_size 32MB`, `MAX_CONCURRENT_UPLOADS=1`, and `MemoryMax` on `core`/`worker` (e.g., `256M`).
 - [ ] **Additional OCR languages** (code change in `ocr_liteparse/service.py` + `.traineddata` files with verified SHA-256).
 - [ ] **Optional VM monitoring panel (Gocker):** install on the VM **without Docker** on an alternate loopback port with HTTPS disabled behind WireGuard for mobile CPU/RAM/disk charts, alerts, terminal, and file browser — without conflicting with Caddy on ports 80/443.
-- [ ] **Rate limiting on locked-PDF password attempts** and general API rate limiting inside core or Caddy (complementing Cloudflare).
+- [x] **Rate limiting** on locked-PDF password attempts and general API requests inside core (`bd53960`, in-process, per IP and per user). Still open: Cloudflare WAF rules in front of it.

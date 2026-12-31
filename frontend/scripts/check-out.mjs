@@ -23,8 +23,14 @@ function cspOf(html) {
 
 export { FORBIDDEN }; // the test builds its company-name case from this, so the name is spelled out only above
 
-/** Returns a list of problems with the site in `out` (empty when it is fine). */
-export function checkOut(out) {
+const LOOPBACK = /^(localhost|.*\.localhost|127(\.\d+){3}|0\.0\.0\.0|\[?::1?\]?|\[::ffff:7f[0-9a-f:]*\])$/i;
+const ALLOW_LOCAL_API_ENV = 'CHECK_OUT_ALLOW_LOCAL_API';
+
+/**
+ * Returns a list of problems with the site in `out` (empty when it is fine).
+ * `allowLocalApi` (env CHECK_OUT_ALLOW_LOCAL_API=1 on the command line) lets a dev build point at http or loopback.
+ */
+export function checkOut(out, { allowLocalApi = false } = {}) {
   const errors = [];
   const read = (f) => (existsSync(join(out, f)) ? readFileSync(join(out, f), 'utf8') : '');
 
@@ -113,7 +119,13 @@ export function checkOut(out) {
     if (rel === 'index.html' && typeof apiBase === 'string') {
       const connect = /(?:^|;)\s*connect-src ([^;]*)/.exec(csp)?.[1].split(/\s+/) ?? [];
       let origin;
-      try { origin = new URL(apiBase).origin; } catch { errors.push(`config.json apiBase is not a URL: ${apiBase}`); }
+      try {
+        const url = new URL(apiBase);
+        origin = url.origin;
+        if (!allowLocalApi && (url.protocol !== 'https:' || LOOPBACK.test(url.hostname))) {
+          errors.push(`config.json apiBase ${apiBase} must be an https URL on a public host (set ${ALLOW_LOCAL_API_ENV}=1 for a development build)`);
+        }
+      } catch { errors.push(`config.json apiBase is not a URL: ${apiBase}`); }
       if (origin && !connect.includes(origin)) {
         errors.push(`CSP connect-src does not allow apiBase ${origin}; build with NEXT_PUBLIC_API_ORIGIN=${origin}`);
       }
@@ -144,7 +156,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     console.error('FAIL: out/ is missing (run `npm run build` first)');
     process.exit(1);
   }
-  const errors = checkOut(out);
+  const errors = checkOut(out, { allowLocalApi: process.env[ALLOW_LOCAL_API_ENV] === '1' });
   if (errors.length) {
     console.error('FAIL:\n- ' + errors.join('\n- '));
     process.exit(1);
