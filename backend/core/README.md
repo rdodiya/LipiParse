@@ -12,7 +12,7 @@ types or business rules and never imports `modules/`; it reaches modules over HT
 | `store.py` | `Store` and `Job`: the only code that touches the database and (through `storage.py`) the tenant files; `connect()` opens `core.db` with SQLCipher under a key derived from `FILE_KEY` (`db_keys`); every tenant query takes `client_id` |
 | `parties.py` | `GET /parties`, `POST /parties {name}`: a tenant's client workspaces; `clean_name` holds the name rules |
 | `templates.py` | `/templates` routes, `apply_mapping(columns, rows, mapping)` and `use_template(...)` (the worker's call): saved column mappings, see Templates below |
-| `pdf_unlock.py` | `unlock_pdf(data, password) -> bytes` and `open_pdf(...) -> (bytes, pages)`: opens a locked PDF in memory with pypdf; `PdfError` `password_required` / `password_wrong` / `corrupt_file` |
+| `pdf_unlock.py` | `unlock_pdf(data, password) -> bytes` and `open_pdf(...) -> (bytes, pages)`: opens a locked PDF in memory with pypdf; `PdfError` `password_required` / `password_wrong` / `corrupt_file` / `pdf_too_complex`. `open_pdf_isolated` (what `POST /jobs` calls) does the same in a child process with a timeout and a memory limit |
 | `word.py` | `word_kind(data) -> "docx" \| "too_big" \| "macro" \| "legacy" \| None`: is an upload a Word .docx, by its zip directory (nothing unpacked); `too_big` is a docx whose declared parts pass the OCR module's limits (500 parts, 64 MB unpacked, 8 MB per XML part) |
 | `storage.py` | `Storage` protocol (`put/get/delete/list`) and `LocalStorage(root, file_key)`: gzip then AES-256-GCM at rest (`FILE_KEY`), strict keys `<client_id>/<job_id>` |
 | `encrypt_files.py` | `python -m core.encrypt_files`: converts files written before encryption (`.gz` or raw) to `.enc`; see Storage |
@@ -512,10 +512,19 @@ shows, not something the core enforces). The core has one hard ceiling of its ow
 a PDF with more pages is refused `422 page_limit` while it is read at upload, before a decrypted copy is built and before
 `authorize`.
 
-Reading a PDF at upload runs inside the core, before `authorize`, so pypdf is held to limits that fit the core's memory
-(`core/pdf_unlock.py` `_limits`: 16 MB per decoded stream and 10,000 array items, dictionary pairs or page-tree entries,
-instead of 75 MB and 100,000). A PDF that hits one (a small file that inflates far beyond the file size limit) is refused
-`422 pdf_too_complex`, never a 500.
+Reading a PDF at upload happens before `authorize`, so it is isolated and bounded twice. First, the work (open, page count,
+decrypt) runs in a short-lived child process of the core (`open_pdf_isolated`: `python -m core.pdf_unlock`, one at a time),
+not in the core: it gets the file and the password on its stdin (never a command line), none of the core's environment
+(no `FILE_KEY`), a wall-clock timeout (`CHILD_TIMEOUT`, 20 s) and, on Linux, a memory limit (`RLIMIT_AS`,
+`CHILD_MEMORY_MB`, 768 MB: the interpreter, pypdf and `cryptography` map about 250 MB; Windows has no such limit and keeps
+the other two). Only the page count and the decrypted copy come back. A child that times out, dies (memory limit, OOM
+kill) or answers nothing readable is `422 pdf_too_complex` for that upload alone; the core is untouched. Second, pypdf is
+held to limits that fit the core's memory (`_limits`: 16 MB per decoded stream and 10,000 array items, dictionary pairs or
+page-tree entries, instead of 75 MB and 100,000). A PDF that hits one (a small file that inflates far beyond the file size
+limit) is also `422 pdf_too_complex`, never a 500. The cost is about half a second of start-up per PDF upload.
+The child lives in the core unit's cgroup, so it counts against `MemoryMax` with the core: `deploy/lipiparse-core@.service`
+sets `OOMPolicy=continue` so a child killed for memory fails only its own upload. If uploads near the file size limit hit
+`MemoryMax=128M` on the VM, raise it to `192M` (not measured on Linux).
 
 ## Pipeline and worker
 

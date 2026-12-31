@@ -8,7 +8,7 @@ from fastapi.responses import Response
 
 from .config import max_file_mb
 from .identity import AuthError, Caller, caller_from_header, client_ip
-from .pdf_unlock import PdfError, looks_like_pdf, open_pdf
+from .pdf_unlock import PdfError, looks_like_pdf, open_pdf_isolated
 from .policy_client import Decision
 from .ratelimit import PASSWORD_WINDOW, RateLimited, password_keys
 from .storage import StorageError
@@ -97,7 +97,7 @@ def read_pdf(data: bytes, password: str | None) -> tuple[bytes | None, int | Non
     if not looks_like_pdf(data):
         return None, None  # a password sent with an image is ignored
     try:
-        readable, pages = open_pdf(data, password)
+        readable, pages = open_pdf_isolated(data, password)  # in a child process: an untrusted PDF never grows the core
     except PdfError as e:
         if e.code == "corrupt_file":
             return None, None
