@@ -95,6 +95,15 @@ class DemoPolicy:
             db.execute("INSERT INTO usage (client_id, user_id, action, pages, job_id, at) VALUES (?, ?, ?, ?, ?, ?)",
                        (caller["client_id"], caller["user_id"], action, pages, job_id, now.isoformat()))
 
+    def balance(self, caller: dict) -> dict:
+        """What this user has used and has left of the lifetime scans, for GET /balance. The per-IP daily limit is not shown:
+        it depends on the network, not on the user."""
+        with self._db() as db:
+            used = db.execute("SELECT COUNT(*) FROM scans WHERE client_id = ? AND user_id = ?",
+                              (caller["client_id"], caller["user_id"])).fetchone()[0]
+        return {"scans_used": used, "scans_left": max(LIFETIME_SCANS - used, 0), "pages_used": self.pages_used(caller),
+                "max_pages_per_scan": MAX_PAGES}
+
     def pages_used(self, caller: dict) -> int:
         with self._db() as db:
             return db.execute("SELECT COALESCE(SUM(pages), 0) FROM usage WHERE client_id = ? AND user_id = ?",

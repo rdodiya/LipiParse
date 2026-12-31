@@ -65,8 +65,15 @@ def test_me_plan_passes_on_the_three_known_fields_and_nothing_else(tmp_path):
                                                               "annual_until": "2027-01-01T00:00:00+00:00"}
 
 
+def test_me_plan_passes_on_the_usage_figures_of_the_demo_policy(tmp_path):
+    app, _ = policy_stub({"scans_used": 8, "scans_left": 2, "pages_used": 31, "max_pages_per_scan": 5, "internal_note": "x"})
+    with serve_in_thread(app) as url, core(tmp_path, {"policy": url}) as client:
+        assert client.get("/me/plan", headers=H1).json() == {"scans_used": 8, "scans_left": 2, "pages_used": 31, "max_pages_per_scan": 5}
+
+
 def test_me_plan_drops_malformed_values(tmp_path):
-    app, _ = policy_stub({"trial_pages_left": True, "pages_left": -4, "annual_until": 20270101})
+    app, _ = policy_stub({"trial_pages_left": True, "pages_left": -4, "annual_until": 20270101,
+                          "scans_used": "8", "scans_left": -1, "pages_used": 2.5, "max_pages_per_scan": False})
     with serve_in_thread(app) as url, core(tmp_path, {"policy": url}) as client:
         assert client.get("/me/plan", headers=H1).json() == {}
 

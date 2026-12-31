@@ -6,13 +6,13 @@ State: the SQLite file at POLICY_DEMO_DB (default data/policy_demo.db).
 import os
 from datetime import datetime, timezone
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
 from . import service
-from .schemas import AuthorizeRequest, AuthorizeResult, Error, Health, Manifest, UsageRequest, UsageResult
+from .schemas import AuthorizeRequest, AuthorizeResult, BalanceResult, Error, Health, Manifest, UsageRequest, UsageResult
 
 
 class ModuleError(Exception):
@@ -59,5 +59,9 @@ def create_app(db_path: str | None = None) -> FastAPI:
     def usage(req: UsageRequest):
         policy.usage(req.caller.model_dump(), req.action, req.pages, req.job_id, datetime.now(timezone.utc))
         return UsageResult()
+
+    @app.get("/balance", response_model=BalanceResult)
+    def balance(client_id: str = Query(min_length=1, max_length=256), user_id: str = Query(min_length=1, max_length=256)):
+        return policy.balance({"client_id": client_id, "user_id": user_id})
 
     return app
