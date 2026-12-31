@@ -232,6 +232,25 @@ def test_policy_databases_only_with_the_flag(vm):
 
 
 @needs_sh
+def test_two_restores_in_the_same_second_do_not_collide(vm, tmp_path):
+    archive = backup(vm)
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    fake_date = bin_dir / "date"
+    fake_date.write_text('#!/bin/sh\necho "20261230T151323Z"\n', "utf-8")
+    fake_date.chmod(fake_date.stat().st_mode | stat.S_IXUSR)
+    r1 = run("restore_client.sh", CLIENT, str(archive), vm=vm, path_first=bin_dir)
+    assert r1.returncode == 0, r1.stdout + r1.stderr
+    r2 = run("restore_client.sh", "--with-modules", CLIENT, str(archive), vm=vm, path_first=bin_dir)
+    assert r2.returncode == 0, r2.stdout + r2.stderr
+    assert len(list(vm.var.glob("restore-acme-20261230T151323Z-*"))) == 2
+    assert len(list((vm.var / CLIENT).glob("core.db.pre-restore-*"))) == 2
+    file_backups = sorted((vm.var / CLIENT).glob("files.pre-restore-*"))
+    assert len(file_backups) == 2
+    assert not (file_backups[0] / "files").exists()  # second restore did not nest files/ inside the first backup
+
+
+@needs_sh
 def test_restore_refuses_a_damaged_archive_a_wrong_passphrase_and_a_wrong_key(vm):
     archive = backup(vm)
     before = (vm.var / CLIENT / "core.db").read_bytes()

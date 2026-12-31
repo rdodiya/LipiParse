@@ -28,7 +28,7 @@ export default defineConfig({
       reuseExistingServer: false,
     },
     {
-      command: `node scripts/serve-out.mjs --port ${PORT} --base ${BASE}`,
+      command: `node scripts/serve-out.mjs --port ${PORT} --base "${BASE}"`,
       url: `http://localhost:${PORT}${BASE}/`,
       reuseExistingServer: false,
     },

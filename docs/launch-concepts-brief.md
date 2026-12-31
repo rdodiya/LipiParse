@@ -20,14 +20,14 @@ This brief checks what the repository actually supports today, compares three na
 
 | Area | Current repo reality | Risk if launched publicly now |
 |---|---|---|
-| **Deployment only partly exercised** | `deploy/install_client.sh` and the systemd units were run once on the Oracle VM on 29-30 Dec 2026 (see the roadmap). Google sign-in end-to-end, the public cutover (DNS, HTTPS hostname, OAuth in production) and backup/restore have not been done (`PRODUCT.md`, `deploy/DEPLOYMENT.md`). | Outages or lost data on first external users. |
+| **Deployment only partly exercised** | `deploy/install_client.sh` and the systemd units were run once on a Linux VM on 29-30 Dec 2026 (see the roadmap). Google sign-in end-to-end, the public cutover (DNS, HTTPS hostname, OAuth in production) and backup/restore have not been done (`PRODUCT.md`, `deploy/DEPLOYMENT.md`). | Outages or lost data on first external users. |
 | **Extraction & export gaps** | Of 121 public example bank statements (run locally), 73 read cleanly, 28 have extra rows and 15 read wrong, by the share of rows carrying an amount (a heuristic, see the roadmap); the two layouts once named as failing (Barclays, Bank of America) improved but are not perfect. Hindi, Gujarati, and scanned samples are untested on real files. Excel writes **amounts as text** (cannot sum in Excel). | First paying users churn during trial. |
 | **Missing server-side checks** | No balance, GSTIN, or totals check on the server. The browser running-balance check is an editor hint that reads formatted numbers like `2,13,530.00` and stays silent when unsure; it is not a verification claim. | Cannot claim automated verification; must keep copy strictly review-first. |
 | **Billing & licensing missing** | `policy_plans` has no payment gateway (grants happen only via loopback `POST /grant`). **No remote API-key/license check exists** for on-prem firm installs. | Cannot accept self-serve payments or enforce remote firm limits without building new code. |
-| **Abuse & ops gaps** | Single 951 MB RAM Oracle VM, single OCR worker, no request rate limiting, no WAF/CDN, no fail2ban, no uptime alerts, no automated backup script or tested restore (`deploy/DEPLOYMENT.md` §4.3, §5). | One script or large burst knocks the server offline. |
+| **Abuse & ops gaps** | Single ~1 GB RAM VM, single OCR worker, no request rate limiting, no WAF/CDN, no fail2ban, no uptime alerts, no automated backup script or tested restore (`deploy/DEPLOYMENT.md` §4.3, §5). | One script or large burst knocks the server offline. |
 | **Privacy promise vs tracking** | `frontend/content/privacy.md` states *"LipiParse sets no cookies and has no analytics or advertising."* `frontend/lib/csp.ts` blocks third-party scripts and `connect-src` hosts. | Adding GA4/PostHog/Hotjar silently breaks your own privacy statement and gets blocked by CSP. |
 | **Legal drafts** | `privacy.md` and `terms.md` have no legal entity name, address, governing law, processor/controller clauses, GDPR/DPDP rights, or retention rule for `policy_demo` IP/account rows (nothing deletes them). | Liability exposure for international / EU / UK users handling financial data. |
-| **Static config placeholders** | `frontend/public/config.json` still has `http://localhost:8000` and `rdodiya2601@gmail.com`. `frontend/lib/site.ts` defaults to `https://rdodiya.github.io`. | Built site cannot reach production API until updated and redeployed. |
+| **Static config placeholders** | `frontend/public/config.json` still has placeholder `localhost` / personal-email values. `frontend/lib/site.ts` defaults to the GitHub Pages origin. | Built site cannot reach production API until updated and redeployed. |
 | **Search & AI crawler gaps** | `app/robots.ts` has no AI-crawler rules and is ignored on `github.io/<repo>/`. No JSON-LD structured data, no `llms.txt`, no Search Console verification tag/file, no `hreflang` (English site only). | Weak organic and AI-agent discovery after domain launch. |
 
 ---
@@ -84,7 +84,7 @@ The stated plan says: *"CA firms have their own backend with some api or key che
 
 - **Problem:** Calling home to your SaaS API on every scan creates a contradiction:
   1. Firms buy on-prem specifically so documents/ops stay independent and private.
-  2. If your single 951 MB VM goes down or hits maintenance, every paying firm's scanner breaks.
+  2. If your single ~1 GB VM goes down or hits maintenance, every paying firm's scanner breaks.
 - **Alternative 1 (Simpler for first 1–5 firms — YAGNI):** Annual contract + `policy_plans` YAML configured on install, no phone-home DRM. Spend engineering time on extraction accuracy instead of anti-piracy for firms you onboard by hand.
 - **Alternative 2 (Offline signed license token, later):** Issue an Ed25519-signed license file containing `{client_id, expires_at, max_pages_per_month, max_users}` embedded in `core.env`. The firm's backend verifies the signature locally with zero outbound network call; renewal = sending a new license string.
 
@@ -93,13 +93,12 @@ The stated plan says: *"CA firms have their own backend with some api or key che
 ## 5. Complete Pre-Launch Checklist (Domain, SEO, Analytics, Bots, AI Search, Security)
 
 ### A. Domain, Hosting & Backend Cutover
-- [ ] Buy domain (e.g. `lipiparse.rdodiya.online` or a root `.com`/`.io` — root domain avoids `github.io` project-path limits and builds stronger international trust than a subdomain).
-- [ ] Point DNS `A` record for `api.<domain>` → `129.225.76.254` and `CNAME` / `A` for `<domain>` → GitHub Pages (or Cloudflare Pages).
-- [ ] Open Oracle VCN ingress TCP **80 & 443**.
-- [ ] Set `GOOGLE_CLIENT_ID` on VM, back up `FILE_KEY` off-server, run `sudo sh deploy/install_client.sh ~/clients/alpha`, reload Caddy, verify `/status`, `/public-config`, `403 forbidden_origin`, `401 unauthorized`, and `413` oversize check (`deploy/RUNBOOK.md` §11).
-- [ ] Put **Cloudflare (free tier)** in front of `<api-host>` for basic DDoS protection, bot mitigation, edge rate limiting, and caching static checks — compensating for Caddy/core lacking rate limits.
+- [x] Buy domain and add DNS records: `A` record for `api.<domain>` → `<vm-public-ip>` (Cloudflare proxied) and `CNAME` for `<domain>` → GitHub Pages (DNS only).
+- [x] Open cloud firewall / security-list ingress TCP **80 & 443** (plus optional UDP **443**).
+- [ ] Set `GOOGLE_CLIENT_ID` on the VM, back up `FILE_KEY` off-server, run `sudo sh deploy/install_client.sh <client-dir>`, configure Caddy for the final `<api-host>` (with Cloudflare `trusted_proxies` and SSL mode **Full (strict)**), reload Caddy, and verify `/status`, `/public-config`, `403 forbidden_origin`, `401 unauthorized`, and `413` oversize check (`deploy/RUNBOOK.md` §11).
+- [x] Put **Cloudflare** proxy in front of `<api-host>` (still configure WAF/rate-limiting rules and bot/crawler logs).
 - [ ] Update `frontend/public/config.json` (`apiBase`, `contactEmail`), GitHub var `NEXT_PUBLIC_API_ORIGIN`, `pages.yml` (`NEXT_PUBLIC_BASE_PATH=""`, `NEXT_PUBLIC_SITE_ORIGIN="https://<domain>"`), `CORS_ORIGIN`, and Google OAuth origin (plus publish consent screen out of "Testing").
-- [ ] Replace personal email (`rdodiya2601@gmail.com`) with role email (`info.lipiparse@...` or `support@...`) across `config.json`, `terms.md`, `privacy.md`, and Google OAuth consent screen.
+- [ ] Replace any personal email with a role email (`<contact-email>`) across `config.json`, `terms.md`, `privacy.md`, and Google OAuth consent screen.
 - [ ] Set up automated encrypted off-VM backup of `core.db` (+ `-wal`/`-shm`) and run one test restore; add an external uptime check on `https://api.<domain>/status` (e.g., UptimeRobot / BetterStack free tier).
 - [ ] Fix `policy_demo` IP-row retention gap (add periodic pruning or state retention period in `privacy.md`).
 
@@ -147,9 +146,9 @@ Status 30 Dec 2026: **a plan only; no per-bank page exists** (the site has bank 
 
 ### D. User Tracking, Analytics & Bot/Agent Tracking (Updated 30 Dec 2026)
 - **Selected direction (added to PRD Q38):**
-  - **OpenAnalytics (`every-app/open-analytics`, `everyapp.com/docs/apps/analytics`):** Cookie-free, no stored IPs or raw user agents, daily-rotated hashed visitor counts, ~3 KB tracker with goals, funnels, custom events, live view, AI-assistant referral sources, and bot filtering. Runs on **EveryApp (Cloudflare Workers/D1, $5/mo plan)** — zero load on the 951 MB Oracle VM.
+  - **OpenAnalytics (`every-app/open-analytics`, `everyapp.com/docs/apps/analytics`):** Cookie-free, no stored IPs or raw user agents, daily-rotated hashed visitor counts, ~3 KB tracker with goals, funnels, custom events, live view, AI-assistant referral sources, and bot filtering. Runs on **EveryApp (Cloudflare Workers/D1, $5/mo plan)** — zero load on the ~1 GB VM.
   - **Cloudflare Web Analytics:** Free cookie-less edge analytics (no Workers plan needed). Avoid running both OpenAnalytics and Cloudflare Web Analytics for identical pageviews unless you specifically want both dashboards.
-  - **OpenSEO (`every-app/open-seo`, MIT):** Internal **operator** tool (keyword research, rank tracking, backlinks, site audits, **AI Visibility**, MCP server) powered by a pay-as-you-go **DataForSEO API key**. Visitors never load it (zero `privacy.md` or CSP impact). Host on EveryApp/Cloudflare or a separate machine — **not** via Docker on the 951 MB VM.
+  - **OpenSEO (`every-app/open-seo`, MIT):** Internal **operator** tool (keyword research, rank tracking, backlinks, site audits, **AI Visibility**, MCP server) powered by a pay-as-you-go **DataForSEO API key**. Visitors never load it (zero `privacy.md` or CSP impact). Host on EveryApp/Cloudflare or a separate machine — **not** via Docker on the ~1 GB VM.
 - **Required updates when adding the analytics tag (not before):**
   - Add the analytics endpoint/script origin to `frontend/lib/csp.ts` (`script-src` and `connect-src`).
   - Update `frontend/content/privacy.md` in the same commit to replace *"no analytics"* with exact facts (cookie-free, no stored IP/raw UA, city-level location, provider name, link to docs).
