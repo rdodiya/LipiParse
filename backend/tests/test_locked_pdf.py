@@ -354,6 +354,30 @@ def test_a_pdf_over_the_hard_ceiling_or_a_decompression_bomb_is_a_clean_422_befo
         assert upload(client, make_pdf(50)).status_code == 200
 
 
+def test_a_policy_denial_gets_a_clear_message(tmp_path):
+    policy = create_stub("policy")
+    answer = {}
+
+    @policy.middleware("http")
+    async def decide(request, call_next):
+        if request.url.path == "/authorize":
+            return JSONResponse(answer)
+        return await call_next(request)
+
+    cases = [({"allow": False, "reason": "trial_exhausted", "limits": {"pages_left": 2}}, make_pdf(3), 402, "This file has 3 pages but you have 2 pages left."),
+             ({"allow": False, "reason": "trial_exhausted", "limits": {"pages_left": 1}}, make_pdf(3), 402, "This file has 3 pages but you have 1 page left."),
+             ({"allow": False, "reason": "trial_exhausted", "limits": {"pages_left": 0}}, b"\xff\xd8\xff image", 402, "You have no pages left."),
+             ({"allow": False, "reason": "trial_exhausted", "limits": {"max_pages": 5}}, make_pdf(1), 402,
+              "You have used all of your free scans, or this network has reached today's limit.")]
+    with system(tmp_path, policy=policy) as (client, store, registry, _):
+        for body, data, status, message in cases:
+            answer.clear(), answer.update(body)
+            assert assert_error(upload(client, data, name="f.pdf" if data.startswith(b"%PDF") else "f.jpg"), status, "trial_exhausted")["message"] == message
+        answer.clear(), answer.update({"allow": False, "reason": "policy_unavailable", "limits": {}})
+        down = upload(client, make_pdf(1)).json()
+        assert down["code"] == "policy_unavailable" and "not allowed" not in down["message"]
+
+
 def test_no_policy_means_no_page_ceiling_at_upload(tmp_path):
     with system(tmp_path) as (client, store, registry, _):
         assert upload(client, make_pdf(8)).status_code == 200

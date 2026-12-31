@@ -55,12 +55,24 @@ def authorize(request: Request, who: Caller, action: str, pages: int | None = No
     decision = request.app.state.policy.authorize(who.client_id, who.user_id, action, pages, email=who.email, ip=ip)
     if not decision.allow:
         status = {"trial_exhausted": 402, "page_limit": 422, "policy_unavailable": 503}.get(decision.reason, 403)
-        message = f"This {action} is not allowed."
-        limit = decision.limits.get("max_pages")
-        if decision.reason == "page_limit" and pages and isinstance(limit, int):
-            message = f"This file has {pages} pages; the limit is {limit}."
-        raise ApiError(status, decision.reason, message, retryable=status == 503)
+        raise ApiError(status, decision.reason, denial_message(action, decision, pages), retryable=status == 503)
     return decision
+
+
+def denial_message(action: str, decision: Decision, pages: int | None) -> str:
+    """What the user reads when the policy says no: what is left, not just that it is refused."""
+    limit, left = decision.limits.get("max_pages"), decision.limits.get("pages_left")
+    if decision.reason == "page_limit" and pages and isinstance(limit, int):
+        return f"This file has {pages} pages; the limit is {limit}."
+    if decision.reason == "trial_exhausted" and action == "scan":
+        if isinstance(left, int) and not isinstance(left, bool) and left >= 0:  # a page balance (policy_plans)
+            if pages and pages > left:
+                return f"This file has {pages} page{'s' * (pages != 1)} but you have {left} page{'s' * (left != 1)} left."
+            return "You have no pages left."
+        return "You have used all of your free scans, or this network has reached today's limit."
+    if decision.reason == "policy_unavailable":
+        return "Usage limits cannot be checked right now."
+    return f"This {action} is not allowed."
 
 
 def store_of(request: Request) -> Store:

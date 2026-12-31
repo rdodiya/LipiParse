@@ -242,10 +242,12 @@ def test_trial_page_cap_refuses_with_trial_exhausted(tmp_path):
         assert upload(client, pages=3).status_code == 200
         refused = upload(client, pages=3)  # 3 + 3 > 5 trial pages
         assert refused.status_code == 402
-        assert refused.json() == {"code": "trial_exhausted", "message": "This scan is not allowed.", "retryable": False}
+        # updated: the message used to be the generic "This scan is not allowed."; it now says what is left
+        assert refused.json() == {"code": "trial_exhausted", "message": "This file has 3 pages but you have 2 pages left.", "retryable": False}
         assert len(client.get("/jobs", headers=h("u1")).json()) == 1  # the refused upload stored nothing
         assert upload(client, pages=2).status_code == 200  # the pages that are left still work
-        assert upload(client, pages=1).status_code == 402
+        none_left = upload(client, pages=1)
+        assert none_left.status_code == 402 and none_left.json()["message"] == "This file has 1 page but you have 0 pages left."
         assert upload(client, user="u2", pages=5).status_code == 200  # another user has their own trial
 
 

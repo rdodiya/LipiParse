@@ -99,7 +99,7 @@ components:
         reason: { type: [string, "null"], description: "Required when allow is false: a code such as trial_exhausted" }
         limits:
           type: object
-          description: "For example max_pages, max_rows, watermark; the core passes them to the other modules"
+          description: "For example max_pages, max_rows, watermark; the core passes them to the other modules. A trial_exhausted denial may carry pages_left (an integer): the core then says how many pages are left"
       if:
         properties: { allow: { const: false } }
       then:

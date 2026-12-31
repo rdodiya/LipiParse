@@ -241,7 +241,7 @@ class PlansPolicy:
             available = self.config.trial_pages + packs - used - held
             need = max(pages, 1) if pages is not None else 1
             if available < need:
-                return {"allow": False, "reason": "trial_exhausted", "limits": {}}
+                return {"allow": False, "reason": "trial_exhausted", "limits": {"pages_left": max(available, 0)}}  # for the core's message
             expires = stamp(now + timedelta(minutes=self.config.hold_minutes))
             db.execute("INSERT INTO holds (client_id, user_id, pages, expires_at) VALUES (?, ?, ?, ?)", (client, user, need, expires))
         return {"allow": True, "reason": None, "limits": {"max_pages": need if pages is not None else available}}

@@ -12,7 +12,7 @@ them, minus the pages their finished jobs used. Pages are spent trial first, the
 | Situation | `/authorize` (action `scan`) |
 |---|---|
 | Pages known (a readable PDF) and the balance covers them | allow; `limits.max_pages` = the pages held, so the core's worker fails a longer file (`page_limit`) |
-| Pages known and the balance does not cover them | deny, reason `trial_exhausted` (core: 402, the frontend then offers "See plans") |
+| Pages known and the balance does not cover them | deny, reason `trial_exhausted`, `limits.pages_left` = what is left (core: 402 with "This file has 7 pages but you have 3 pages left.", the frontend then offers "See plans") |
 | Pages unknown (an image, an unreadable PDF) and the balance is above 0 | allow; 1 page is held and `limits.max_pages` is the whole balance, enforced by the worker after OCR |
 | Annual plan running | allow, no limits, no pages spent |
 | Any other action (`export`, `compare`) | allow, no limits |
