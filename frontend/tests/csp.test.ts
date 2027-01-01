@@ -6,10 +6,11 @@ const directive = (csp: string, name: string) => csp.split(';').map((d) => d.tri
 describe('buildCsp', () => {
   const csp = buildCsp({ apiOrigin: 'https://api.example.org', dev: false });
 
-  it('lets the page talk to itself, the API origin and Google sign-in, and nothing else', () => {
+  it('lets the page talk to itself, the API origin, Google sign-in, and Cloudflare Web Analytics, and nothing else', () => {
     expect(directive(csp, 'default-src')).toBe("default-src 'self'");
-    expect(directive(csp, 'connect-src')).toBe("connect-src 'self' https://api.example.org https://accounts.google.com/gsi/");
+    expect(directive(csp, 'connect-src')).toBe("connect-src 'self' https://api.example.org https://accounts.google.com/gsi/ https://cloudflareinsights.com");
     expect(directive(csp, 'script-src')).toContain('https://accounts.google.com/gsi/client');
+    expect(directive(csp, 'script-src')).toContain('https://static.cloudflareinsights.com/beacon.min.js');
     expect(directive(csp, 'frame-src')).toContain('https://accounts.google.com/gsi/');
   });
 

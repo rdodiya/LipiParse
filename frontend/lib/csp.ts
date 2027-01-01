@@ -5,6 +5,8 @@
 // theme pre-paint script, and a static host cannot issue per-request nonces. Tighten with hashes if the build ever emits them.
 
 const GOOGLE_SIGN_IN = 'https://accounts.google.com/gsi/';
+const CF_BEACON_SCRIPT = 'https://static.cloudflareinsights.com/beacon.min.js';
+const CF_BEACON_CONNECT = 'https://cloudflareinsights.com';
 /** Where Google account photos (the ID token's `picture` claim) are served. lib/auth.tsx shows a photo only from this host.
  * Ceiling: an account whose photo is on another Google host shows its initial instead. */
 export const GOOGLE_PHOTO_HOST = 'lh3.googleusercontent.com';
@@ -20,11 +22,11 @@ export function buildCsp({ apiOrigin, dev }: { apiOrigin: string; dev: boolean }
   }
   const directives: Record<string, string[]> = {
     'default-src': ["'self'"],
-    'script-src': ["'self'", "'unsafe-inline'", `${GOOGLE_SIGN_IN}client`, ...(dev ? ["'unsafe-eval'"] : [])],
+    'script-src': ["'self'", "'unsafe-inline'", `${GOOGLE_SIGN_IN}client`, CF_BEACON_SCRIPT, ...(dev ? ["'unsafe-eval'"] : [])],
     'style-src': ["'self'", "'unsafe-inline'", `${GOOGLE_SIGN_IN}style`],
     'font-src': ["'self'"],
     'img-src': ["'self'", 'blob:', 'data:', `https://${GOOGLE_PHOTO_HOST}`],
-    'connect-src': ["'self'", api, GOOGLE_SIGN_IN, ...(dev ? ['ws://localhost:*'] : [])],
+    'connect-src': ["'self'", api, GOOGLE_SIGN_IN, CF_BEACON_CONNECT, ...(dev ? ['ws://localhost:*'] : [])],
     'frame-src': ['blob:', GOOGLE_SIGN_IN],
     'object-src': ["'none'"],
     'base-uri': ["'self'"],

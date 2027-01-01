@@ -82,7 +82,7 @@ Deployment instructions: [`deploy/DEPLOYMENT.md`](../deploy/DEPLOYMENT.md) and [
   - Edit `.github/workflows/pages.yml` (`NEXT_PUBLIC_BASE_PATH` empty, `NEXT_PUBLIC_SITE_ORIGIN=<site-origin>`).
   - Update `CORS_ORIGIN=<site-origin>` in `<client-dir>/core.env` and restart `lipiparse-core@<id>`.
   - Update Google OAuth authorised JavaScript origin to `<site-origin>`.
-- [ ] Add **OpenAnalytics** (`every-app/open-analytics`, EveryApp/Cloudflare Workers & D1) and/or **Cloudflare Web Analytics**; in the **same commit**, update `frontend/lib/csp.ts` and `frontend/content/privacy.md` (PRD Q38).
+- [x] Add **Cloudflare Web Analytics** (beacon wired in `frontend/app/layout.tsx`, CSP updated in `frontend/lib/csp.ts`, and `frontend/content/privacy.md` updated in the same commit); optional **OpenAnalytics** / **OpenSEO** remain open.
 - [ ] Set up **OpenSEO** (`every-app/open-seo` + DataForSEO API key) on EveryApp/Cloudflare or a separate machine (**not** Docker on the ~1 GB VM).
 - [ ] Per-bank pages: original ICICI, SBI, Bank of Baroda, HDFC, and PNB bank statements are tested and their per-bank pages are added (`frontend/content/banks/`); other bank statements and a general sharemarket Profit & Loss report page (tested on an original P&L statement) will be added in future updates.
 - [x] Verify root `robots.txt` & `sitemap.xml`, add `WebPage` JSON-LD on content pages and `/llms.txt`; still open: register Google Search Console (Domain property) and Bing Webmaster Tools, and decide AI-crawler rules in `frontend/app/robots.ts`.

@@ -3,7 +3,7 @@ title: Privacy
 description: What LipiParse does with your files, in plain words. Your file and everything read from it are stored encrypted, and files are kept for 30 days.
 ---
 
-Last updated: 26 December 2026.
+Last updated: 1 January 2027.
 
 This page says what LipiParse keeps, for how long, and who else is involved. If something here is unclear, write to [rdodiya2601@gmail.com](mailto:rdodiya2601@gmail.com).
 
@@ -67,7 +67,7 @@ Our own logs record technical events, such as a job being finished or failing, b
 
 ## Cookies, tracking and fonts
 
-LipiParse sets no cookies and has no analytics or advertising. Your browser stores your light or dark choice, whether the sidebar is collapsed and how you view a job, so that they are there next time.
+LipiParse sets no cookies and has no advertising. We use **Cloudflare Web Analytics** for aggregate page-view and performance counts; it is cookie-free and does not store IP addresses or personal profiles. Your browser stores your light or dark choice, whether the sidebar is collapsed and how you view a job, so that they are there next time.
 
 The fonts are served from this site. Your browser makes no request to a font service.
 
@@ -75,6 +75,7 @@ The fonts are served from this site. Your browser makes no request to a font ser
 
 - **Google** runs the sign-in. The sign-in page loads Google's sign-in button from Google, and your Google picture, if you have one, is shown in the workspace and loaded from Google by your browser. Google's own privacy policy applies to what Google handles.
 - **GitHub** serves the pages of this website (GitHub Pages), so GitHub handles those page requests under its own privacy statement.
+- **Cloudflare** serves the API proxy and runs cookie-free Web Analytics (`cloudflareinsights.com`) under Cloudflare's privacy policy.
 
 ## Your own Google Drive
 
