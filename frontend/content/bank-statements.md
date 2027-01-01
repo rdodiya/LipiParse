@@ -22,4 +22,12 @@ status: First release
 
 Table extraction is in the first release.
 
+Per-bank guides tested on original statements:
+
+- [ICICI Bank statement to Excel](/banks/icici-bank/)
+- [SBI bank statement to Excel](/banks/sbi/)
+- [Bank of Baroda statement to Excel](/banks/bank-of-baroda/)
+- [HDFC Bank statement to Excel](/banks/hdfc-bank/)
+- [PNB bank statement to Excel](/banks/pnb/)
+
 For the steps, see [how to convert a bank statement to Excel](/how-to/bank-statement-to-excel/).

@@ -79,6 +79,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             </div>
           </footer>
         </Providers>
+        <script
+          type="module"
+          src="https://static.cloudflareinsights.com/beacon.min.js"
+          data-cf-beacon='{"token": "2a30b31f8fb247779d195529ba471096"}'
+        />
       </body>
     </html>
   );

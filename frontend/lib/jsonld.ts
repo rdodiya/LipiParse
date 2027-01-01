@@ -26,5 +26,17 @@ export function softwareApplicationLd(description: string) {
   };
 }
 
+export function webPageLd({ title, description, path }: { title: string; description: string; path: string }) {
+  const url = absUrl(path);
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'WebPage',
+    name: title,
+    description,
+    url,
+    isPartOf: { '@type': 'WebSite', name: NAME, url: absUrl('/') },
+  };
+}
+
 /** The script body: JSON with `<` escaped, so no value can close the tag early. */
 export const jsonLdText = (data: object) => JSON.stringify(data).replace(/</g, '\\u003c');

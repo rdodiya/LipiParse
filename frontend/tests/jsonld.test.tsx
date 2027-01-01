@@ -1,7 +1,7 @@
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import Landing from '@/app/page';
-import { jsonLdText, organizationLd, softwareApplicationLd } from '@/lib/jsonld';
+import { jsonLdText, organizationLd, softwareApplicationLd, webPageLd } from '@/lib/jsonld';
 import { SITE_ORIGIN } from '@/lib/site';
 
 afterEach(cleanup);
@@ -32,5 +32,17 @@ describe('structured data', () => {
     render(<Landing />);
     const blocks = [...document.querySelectorAll('script[type="application/ld+json"]')].map((s) => JSON.parse(s.textContent ?? ''));
     expect(blocks.map((b) => b['@type'])).toEqual(['SoftwareApplication', 'Organization']);
+  });
+
+  it('builds WebPage structured data with absolute URLs for content pages', () => {
+    const d = webPageLd({ title: 'Privacy', description: 'Privacy notes.', path: '/privacy/' }) as Record<string, unknown>;
+    expect(d).toMatchObject({
+      '@context': 'https://schema.org',
+      '@type': 'WebPage',
+      name: 'Privacy',
+      description: 'Privacy notes.',
+    });
+    expect(String(d.url)).toMatch(/^https?:\/\/.+\/privacy\/$/);
+    expect(Object.keys(d).join()).not.toMatch(/offers|aggregateRating|review/i);
   });
 });

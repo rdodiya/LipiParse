@@ -11,7 +11,7 @@ Deployment instructions: [`deploy/DEPLOYMENT.md`](../deploy/DEPLOYMENT.md) and [
 
 ## 1. Completed
 
-### Backend & Product Code (on `main`; the VM runs `06109ec`)
+### Backend & Product Code (on `main`; the VM runs `c97ada4`)
 - Core API, worker, retention timer, encrypted file storage (`AES-256-GCM`), and encrypted SQLite database (`SQLCipher`), all derived from `FILE_KEY`.
 - Request/body limits, upload auth-before-read, concurrent upload cap, worker retry ceiling, OCR pixel/picture/text bounds, and `doc_table` block/column/cell limits (PR #5).
 - Document details & embedded pictures (`docs/superpowers/plans/2026-12-25-document-details.md`): all 10 tasks complete — details above/below the table and pictures in Excel export, details shown in result editor.
@@ -69,10 +69,10 @@ Deployment instructions: [`deploy/DEPLOYMENT.md`](../deploy/DEPLOYMENT.md) and [
 - [ ] **Back up `FILE_KEY`** from `<client-dir>/core.env` into a password manager separate from server backups.
 - [x] Add DNS `A` record: `<api-host>` → `<vm-public-ip>` (Cloudflare proxied).
 - [x] Open ingress TCP ports **80** and **443** (plus optional UDP **443**) in the cloud firewall / security list.
-- [ ] Update Caddyfile to match the final `<api-host>`, add Cloudflare `trusted_proxies` (so `X-Forwarded-For` carries the real visitor IP through Cloudflare's proxy), set Cloudflare SSL/TLS mode to **Full (strict)**, reload Caddy (`sudo systemctl reload caddy`), and verify `https://<api-host>/public-config`, `403`, `401`, and `413` (`RUNBOOK.md` §11).
+- [x] Update Caddyfile to match the final `<api-host>`, add Cloudflare `trusted_proxies` (so `X-Forwarded-For` carries the real visitor IP through Cloudflare's proxy), set Cloudflare SSL/TLS mode to **Full (strict)** (plus Minimum TLS 1.2 and Always Use HTTPS on Cloudflare), reload Caddy (`sudo systemctl reload caddy`), and verify `https://<api-host>/public-config`, `403`, `401`, and `413` (`RUNBOOK.md` §11).
 - [ ] Update Google OAuth consent screen to **In production** (otherwise only test users can sign in).
 - [ ] Update `frontend/public/config.json` (`apiBase` and role `contactEmail`) and GitHub Actions variable `NEXT_PUBLIC_API_ORIGIN=https://<api-host>`, then re-run `.github/workflows/pages.yml`.
-- [x] Put **Cloudflare** proxy in front of the API hostname (configured via DNS proxy; still configure WAF/rate-limiting rules and bot logging).
+- [x] Put **Cloudflare** proxy in front of the API hostname (configured via DNS proxy, Full (strict), TLS 1.2, Always Use HTTPS; still configure custom WAF/rate-limiting rules and bot logging).
 - [ ] Add `fail2ban` on the VM and external uptime monitoring on `https://<api-host>/status`.
 - [x] Encrypted backup and restore scripts with a systemd timer (`af49d58`, `deploy/backup_client.sh`, `deploy/restore_client.sh`). Still open: enable the timer on the VM and do one real restore on a second machine.
 - [ ] Switch `contactEmail` from a personal address to a role address (`<contact-email>`) across `config.json`, `terms.md`, and `privacy.md`.
@@ -82,10 +82,10 @@ Deployment instructions: [`deploy/DEPLOYMENT.md`](../deploy/DEPLOYMENT.md) and [
   - Edit `.github/workflows/pages.yml` (`NEXT_PUBLIC_BASE_PATH` empty, `NEXT_PUBLIC_SITE_ORIGIN=<site-origin>`).
   - Update `CORS_ORIGIN=<site-origin>` in `<client-dir>/core.env` and restart `lipiparse-core@<id>`.
   - Update Google OAuth authorised JavaScript origin to `<site-origin>`.
-- [ ] Add **OpenAnalytics** (`every-app/open-analytics`, EveryApp/Cloudflare Workers & D1) and/or **Cloudflare Web Analytics**; in the **same commit**, update `frontend/lib/csp.ts` and `frontend/content/privacy.md` (PRD Q38).
+- [x] Add **Cloudflare Web Analytics** (beacon wired in `frontend/app/layout.tsx`, CSP updated in `frontend/lib/csp.ts`, and `frontend/content/privacy.md` updated in the same commit); optional **OpenAnalytics** / **OpenSEO** remain open.
 - [ ] Set up **OpenSEO** (`every-app/open-seo` + DataForSEO API key) on EveryApp/Cloudflare or a separate machine (**not** Docker on the ~1 GB VM).
-- [ ] Per-bank pages: only for banks whose sample statements were actually run and read correctly; the rule, candidate list and page template are in [`launch-concepts-brief.md`](launch-concepts-brief.md#per-bank-pages-plan). Not built.
-- [ ] Verify root `robots.txt` & `sitemap.xml`, register Google Search Console (Domain property) and Bing Webmaster Tools, add JSON-LD (`SoftwareApplication`, `FAQPage`, `Organization`), decide AI-crawler rules in `frontend/app/robots.ts`, and consider adding `/llms.txt`.
+- [ ] Per-bank pages: original ICICI, SBI, Bank of Baroda, HDFC, and PNB bank statements are tested and their per-bank pages are added (`frontend/content/banks/`); other bank statements and a general sharemarket Profit & Loss report page (tested on an original P&L statement) will be added in future updates.
+- [x] Verify root `robots.txt` & `sitemap.xml`, add `WebPage` JSON-LD on content pages and `/llms.txt`; still open: register Google Search Console (Domain property) and Bing Webmaster Tools, and decide AI-crawler rules in `frontend/app/robots.ts`.
 - [ ] Set up bot/AI-crawler traffic tracking via Cloudflare edge logs or Caddy access log parsing (`Googlebot`, `Bingbot`, `OAI-SearchBot`, `GPTBot`, `ClaudeBot`, `PerplexityBot`).
 - [ ] Legal review of `frontend/content/terms.md` and `frontend/content/privacy.md` (legal entity name, postal address, governing law, data-protection rights for international/EU/UK/India users).
 

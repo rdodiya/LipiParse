@@ -115,7 +115,7 @@ The stated plan says: *"CA firms have their own backend with some api or key che
 
 #### Per-bank pages: plan
 
-Status 30 Dec 2026: **a plan only; no per-bank page exists** (the site has bank statements, invoices, audit ledger, PDF to Excel, one how-to, pricing, privacy and terms). Programmatic SEO here means a handful of honest pages, not a generated catalogue.
+Status 1 Jan 2027: **Original ICICI, SBI, Bank of Baroda, HDFC, and PNB bank statements are added** (`frontend/content/banks/icici-bank.md`, `sbi.md`, `bank-of-baroda.md`, `hdfc-bank.md`, `pnb.md`), verified end-to-end against exported Excel files; a general sharemarket Profit & Loss report was also tested (general page to be added later), and other bank statements will be added in future updates.
 
 **Rule.** A bank gets a page **only if statements from that bank were actually run through LipiParse and the rows were checked by hand against the original and found correct.** The sample runner's class is a screen, not that check. No page for a bank we have not run, and no claim about a bank's layout we have not seen.
 
