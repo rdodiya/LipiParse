@@ -25,5 +25,5 @@ Tested on an original multi-page digital ICICI Bank statement:
 ## Honest limits for this bank
 
 - On some ICICI Bank layouts, the `MODE` column is blank in the source table and remains empty in the output.
-- Numeric amounts are currently exported as text strings in Excel rather than native number cells.
-- Review the extracted rows and balances against the original before exporting.
+- Monetary columns (`DEPOSITS`, `WITHDRAWALS`, `BALANCE`) are exported as numeric cells in Excel (`#,##0.00`) so totals can be summed directly; dates and details stay text.
+- Supported layouts run a server-side running-balance check; always review extracted rows and balances against the original before exporting.

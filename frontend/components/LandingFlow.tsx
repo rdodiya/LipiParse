@@ -120,7 +120,7 @@ const STEPS: Step[] = [
   {
     title: 'Export',
     icon: 'download',
-    text: 'Excel, CSV or Markdown, from the latest saved revision. Gujarati and Hindi narrations stay in their own script in the file.',
+    text: 'Excel, CSV or Markdown, from the latest saved revision. Monetary columns export as numbers in Excel so totals sum directly; Gujarati and Hindi narrations stay in their own script.',
     proof: 'Nothing is exported until you have seen it',
     fig: (
       <>

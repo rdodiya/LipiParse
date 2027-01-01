@@ -24,4 +24,4 @@ Tested on an original multi-page digital SBI statement:
 
 - **Multi-section statements:** When an SBI statement includes both Savings and Loan sections, opening-balance lines or an extra unnamed column between `Credit` and `Debit` can appear in the extracted table, and metadata lines (such as MICR code) may land as a row.
 - **Source `null` tokens:** Where the SBI document prints `null` or `0` placeholders, they appear verbatim in the extracted cells until edited.
-- Numeric amounts are currently exported as text strings in Excel. Review and edit cells against the original in the workspace before exporting.
+- Monetary columns (`Credit`, `Debit`, `Balance`) are exported as numeric cells in Excel (`#,##0.00`) so totals can be summed directly, and supported layouts run a server-side running-balance check. Review and edit cells against the original in the workspace before exporting.

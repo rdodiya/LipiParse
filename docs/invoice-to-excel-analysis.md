@@ -24,7 +24,7 @@ The scanned image had a few misread words ("Item" read as "wom", "Price" as "Pre
 | Footer note read as a table row | Extra row to delete | Open |
 | Side-by-side seller and buyer paired line by line | Values are kept, but not tagged seller or buyer | Open |
 | Invoice number, date, seller, buyer are not named fields | Only free label/value text | Open |
-| Amounts are written to Excel as text | Totals cannot be summed in Excel (bank statements too) | Open |
+| Amounts are written to Excel as text | Totals cannot be summed in Excel (bank statements too) | Fixed on `feat/bank-ready-exports` (`export_xlsx` writes monetary columns as numeric cells `#,##0.00`) |
 | The only checks are empty table, uneven row, blank row | Wrong totals are not flagged | Open |
 | No document-type choice at upload | Every file runs the same table pipeline | Open |
 | Public site says invoices are "Planned" (`frontend/content/invoices.md`, landing card) | Out of date for what works today | Open |

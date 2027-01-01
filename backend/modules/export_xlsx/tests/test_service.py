@@ -73,10 +73,38 @@ def test_xlsx_gujarati_hindi_round_trip_and_media_type():
     assert grid_of("xlsx", data) == [["તારીખ", "विवरण"], ["૦૭/૦૪/૨૦૨૬", "वेतन जमा"]]
 
 
-def test_xlsx_amounts_stay_text_exactly_as_given():
+def test_xlsx_amounts_become_numbers_while_codes_stay_text():
     ws = sheet(render("xlsx", [{"date": "1", "narration": "n", "amount": "2,13,530.00"}, {"date": "2", "narration": "n", "amount": "007"}])[0])
-    for coordinate, value in (("C2", "2,13,530.00"), ("C3", "007"), ("A2", "1")):
-        assert ws[coordinate].value == value and ws[coordinate].data_type == "s" and ws[coordinate].number_format == "@"
+    assert ws["C2"].value == 213530.0 and ws["C2"].data_type == "n" and ws["C2"].number_format == "#,##0.00"
+    assert ws["C3"].value == "007" and ws["C3"].data_type == "s" and ws["C3"].number_format == "@"
+    assert ws["A2"].value == "1" and ws["A2"].data_type == "s" and ws["A2"].number_format == "@"
+
+
+def test_xlsx_parses_bank_amount_formats_and_keeps_non_money_columns_as_text():
+    cols = [
+        {"field": "value_dt", "header": "Value Dt"},
+        {"field": "chq_no", "header": "Chq./Ref.No."},
+        {"field": "withdrawal", "header": "Withdrawal Amt."},
+        {"field": "deposit", "header": "Deposit Amt."},
+        {"field": "balance", "header": "Closing Balance"},
+    ]
+    rows = [
+        {"value_dt": "01/04/2026", "chq_no": "000123", "withdrawal": "1,200.50", "deposit": "", "balance": "₹48,750.00 Cr"},
+        {"value_dt": "02/04/2026", "chq_no": "9876543210123", "withdrawal": "(980.25)", "deposit": "2,500.00", "balance": "50,269.75"},
+        {"value_dt": "03/04/2026", "chq_no": "007", "withdrawal": "980.00-", "deposit": "1,000.00", "balance": "50,289.75 Dr"},
+    ]
+    ws = sheet(render("xlsx", rows, cols)[0])
+    assert ws["A2"].data_type == "s" and ws["A2"].value == "01/04/2026"
+    assert ws["B2"].data_type == "s" and ws["B2"].value == "000123"
+    assert ws["B3"].data_type == "s" and ws["B3"].value == "9876543210123"
+    assert ws["C2"].value == 1200.5 and ws["C2"].data_type == "n" and ws["C2"].number_format == "#,##0.00"
+    assert ws["D2"].value is None
+    assert ws["E2"].value == 48750.0 and ws["E2"].data_type == "n"
+    assert ws["C3"].value == -980.25 and ws["C3"].data_type == "n"
+    assert ws["D3"].value == 2500.0 and ws["D3"].data_type == "n"
+    assert ws["C4"].value == -980.0 and ws["C4"].data_type == "n"
+    assert ws["E4"].value == -50289.75 and ws["E4"].data_type == "n"
+    assert sum(ws[f"D{r}"].value or 0 for r in range(2, 5)) == 3500.0
 
 
 def test_real_json_numbers_stay_numbers_and_null_is_empty():
@@ -105,7 +133,7 @@ def test_formula_injection_is_escaped_with_a_leading_quote(fmt):
     # csv also guards the part after a tab, so "\t=1" becomes "'\t'=1" there
     assert got == ["'=BAD()", *("'" + (v.replace("\t=", "\t'=") if fmt == "csv" else v) for v in HOSTILE)]
     if fmt == "xlsx":  # never a formula cell, whatever the text
-        assert {c.data_type for r in sheet(data).iter_rows() for c in r} == {"s"}
+        assert {c.data_type for r in sheet(data).iter_rows() for c in r if c.column == 1} == {"s"}
 
 
 @pytest.mark.parametrize("fmt", ["xlsx", "csv"])
@@ -131,7 +159,10 @@ def test_csv_quotes_every_field():
 @pytest.mark.parametrize("fmt", ["xlsx", "csv"])
 def test_amounts_and_dates_are_not_mangled_by_the_injection_guard(fmt):
     data, _ = render(fmt, [{"date": v, "narration": "n", "amount": v} for v in SAFE])
-    assert [r[2] for r in grid_of(fmt, data)[1:]] == SAFE
+    if fmt == "csv":
+        assert [r[2] for r in grid_of(fmt, data)[1:]] == SAFE
+    else:
+        assert [r[0] for r in grid_of(fmt, data)[1:]] == SAFE  # non-money column keeps strings verbatim
 
 
 def test_illegal_xml_control_characters_do_not_break_xlsx():
@@ -270,7 +301,7 @@ def test_truncated_huge_and_unsupported_pictures_are_skipped_the_rest_renders():
     data = render("xlsx", images=[b"", PNG[:60], huge, picture((50, 50), "BMP"), PNG])[0]
     ws = sheet(data)
     assert len(ws._images) == 1 and shown(ws._images[0]) == (240, 60)
-    assert grid_of("xlsx", data)[-1] == ["08/04/2026", "Row 8", "8,000.50"]  # the table is still there
+    assert grid_of("xlsx", data)[-1] == ["08/04/2026", "Row 8", 8000.5]  # the table is still there
 
 
 def test_more_than_20_images_is_refused():

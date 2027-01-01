@@ -33,7 +33,7 @@ def test_content_types_and_a_real_workbook():
     assert render("csv").headers["content-type"].startswith("text/csv")
     assert render("md").headers["content-type"].startswith("text/markdown")
     ws = load_workbook(io.BytesIO(render("xlsx").content)).active
-    assert ws["B2"].value == "1,000.00" and ws.max_row == 9
+    assert ws["B2"].value == 1000.0 and ws["B2"].number_format == "#,##0.00" and ws.max_row == 9
 
 
 def test_options_are_optional_and_max_rows_over_http():

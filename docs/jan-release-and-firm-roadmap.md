@@ -47,8 +47,8 @@ Deployment instructions: [`deploy/DEPLOYMENT.md`](../deploy/DEPLOYMENT.md) and [
 ### A. Bank Statement Module & Core Extraction Quality
 - [ ] **Partly done:** the 2 failing bank statement layouts (Barclays, Bank of America) are improved, not fixed: Barclays 47 to 30 rows, balances agree on 27 of 27 checked; Bank of America 54 to 35 rows, about nine extra rows remain. Across the 121 example statements, 73 read cleanly, 28 have extra rows and 15 read wrong (details in section 1, "Built since"). Still open: the 15 wrong and 28 extra-row layouts, and classing the five formerly refused.
 - [ ] Test and verify **real redacted scanned, Hindi, and Gujarati** bank statements (not yet tested on real samples; the 121 examples are public English-language and a few other-language statements, not real client files).
-- [ ] Write **amounts as real numbers** (not text) in `export_xlsx` so totals can be summed in Excel (`docs/invoice-to-excel-analysis.md`). Unchanged: cells are still exported as text.
-- [x] The browser running-balance check reads comma-formatted numbers (`2,13,530.00`, thousands grouping, CR/DR, parentheses); checked in `frontend/lib/results.ts` and its tests. Still open: a real **server-side balance / totals check** before making any verification claims publicly (the browser check is an editor hint only).
+- [x] Write **amounts as real numbers** (not text) in `export_xlsx` so totals can be summed in Excel (`docs/invoice-to-excel-analysis.md`). Done on `feat/bank-ready-exports`: monetary columns write native numeric cells (`#,##0.00`) while codes, dates, details and formulas stay text (`@`).
+- [x] Server-side and browser running-balance check: `doc_table` now runs a deterministic `Decimal` `running_balance` check on supported bank-statement layouts (`debit`/`withdrawal` + `credit`/`deposit` + `balance`, and `amount` + `type` + `balance`), and Templates & Compare ledgers are enabled by default in `DEFAULT_PUBLIC_CONFIG` and example client configs.
 - [ ] Address known `doc_table` limits as real samples hit them:
   - Very tight column gutters merging.
   - Multiple tables in one document.

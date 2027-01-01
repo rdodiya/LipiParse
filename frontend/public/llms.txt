@@ -6,10 +6,10 @@
 
 - **Supported inputs:** Digital PDFs, scanned PDFs, images (JPG, PNG, TIFF), and Word files (`.docx` text and tables; pictures inside `.docx` are not read). Password-protected PDFs prompt once and never store the password.
 - **Languages:** English, Gujarati, and Hindi. Gujarati and Hindi narrations stay in their own script.
-- **Outputs:** Excel (`.xlsx`), CSV, and Markdown (`.md`).
-- **Workflow:** Upload → side-by-side original preview and editable grid → search and inline cell/detail edits (every save creates a new revision without overwriting revision 1) → export.
+- **Outputs:** Excel (`.xlsx`, with numeric monetary columns formatted `#,##0.00`), CSV, and Markdown (`.md`).
+- **Workflow:** Upload → side-by-side original preview and editable grid → structural and bank-statement running-balance checks → search and inline cell/detail edits (every save creates a new revision without overwriting revision 1) → export.
 - **Privacy & storage:** Uploaded files and extracted data are stored encrypted on the server and kept for 30 days (7 days if history is turned off).
-- **Current status:** Table extraction (such as bank statements) is in the first release. Invoices, investment statements, saved templates, ledger compare, and saving to Google Drive are planned.
+- **Current status:** Table extraction (such as bank statements with server-side running-balance checks on supported layouts), saved templates, and audit ledger compare are in the first release. Invoices, investment statements, and saving to Google Drive are planned.
 
 ## Public Pages
 
@@ -23,7 +23,7 @@
 - [How to convert a bank statement to Excel](https://lipiparse.rajdodiya.site/how-to/bank-statement-to-excel/)
 - [Convert PDF to Excel](https://lipiparse.rajdodiya.site/convert/pdf-to-excel/)
 - [Invoices (Planned)](https://lipiparse.rajdodiya.site/invoices/)
-- [Audit ledger (Planned)](https://lipiparse.rajdodiya.site/audit-ledger/)
+- [Audit ledger compare](https://lipiparse.rajdodiya.site/audit-ledger/)
 - [Pricing](https://lipiparse.rajdodiya.site/pricing/)
 - [Privacy](https://lipiparse.rajdodiya.site/privacy/)
 - [Terms](https://lipiparse.rajdodiya.site/terms/)

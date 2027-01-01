@@ -82,6 +82,7 @@ each `{id, ok, message, row?, field?}`. Every rule is reported on every call so 
 | `empty_table` | `empty_table`, "The table has N rows." | `empty_table`, "The table has no rows." |
 | `ragged_row` | `ragged_row`, one entry | one per row whose cells are not exactly the columns (a cell missing or one that belongs to no column): id `ragged_row-<row number from 1>`, `row` (0-based), `field` (the first missing cell) |
 | `blank_row` | `blank_row`, one entry | one per row where every cell is empty or whitespace: id `blank_row-<n>`, `row`, `field` (the first column) |
+| `running_balance` | `running_balance`, one entry (only when columns unambiguously form a bank-statement balance layout) | one per mismatched row (`balance-<n>`, `row`, `field`) plus one failing `running_balance` summary; auto-detects oldest-first vs newest-first and uses exact `Decimal` arithmetic; supports `debit`/`withdrawal` + `credit`/`deposit` + `balance` and `amount` + `type` (`DR`/`CR`) + `balance`; silent on non-bank, ambiguous, or comma-decimal tables |
 
 Failing ids carry the row number because the UI keys its checks list by `id`. `row` is the 0-based index the UI uses. Messages hold
 counts and row numbers only, never cell content. `parse` always returns complete rows, so `ragged_row` catches rows edited or

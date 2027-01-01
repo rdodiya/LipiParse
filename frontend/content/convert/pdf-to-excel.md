@@ -15,7 +15,7 @@ Most converters hand you a spreadsheet and ask you to trust it. LipiParse shows 
 - **Word files.** Text and tables are read directly. Pictures inside a Word file are not read. Old .doc, macro-enabled .docm and password-protected Word files are not accepted.
 - **Preview.** The original on one side, the extracted table on the other. Select a row to find its line in the original.
 - **Edit.** Fix any cell. The original reading is never overwritten: your changes are saved as a new revision, and you can restore the original.
-- **Output.** Excel (.xlsx), CSV or Markdown, from the latest revision.
+- **Output.** Excel (.xlsx), CSV or Markdown, from the latest revision. Monetary columns export as numeric cells in Excel (`#,##0.00`); CSV and Markdown stay text-exact.
 
 ## Languages
 

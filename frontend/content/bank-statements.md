@@ -16,7 +16,8 @@ status: First release
 
 - **Columns.** Date, narration, debit, credit, balance.
 - **Review.** The original page sits beside the rows, so you can compare them and fix any cell. Every save is a new revision.
-- **Output.** Excel (.xlsx), CSV or Markdown, from the latest revision.
+- **Checks.** Supported bank-statement layouts (debit/credit/balance, withdrawal/deposit/balance, or amount/type/balance) run a server-side running-balance check in addition to structural table checks.
+- **Output.** Excel (.xlsx), CSV or Markdown, from the latest revision. Monetary columns export as numeric cells in Excel (`#,##0.00`) so totals sum directly; CSV and Markdown stay text-exact.
 
 ## Where this stands
 

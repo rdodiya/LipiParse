@@ -24,6 +24,7 @@ Rules shared by all formats:
 import csv
 import io
 import re
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 import yaml
@@ -57,6 +58,69 @@ MEDIA = {
 }
 # A lone dash (an empty cell) holds no formula either. Rand amounts need both decimals: "-R200" alone is a cell reference.
 PLAIN_NEGATIVE = re.compile(r"-|-[$€£₹¥]?\d[\d,]*(\.\d+)?|-R\d{1,3}([ ,]?\d{3})*\.\d{2}")
+
+MONEY_HEADER_RE = re.compile(
+    r"\b(amount|amt|debit|credit|withdrawal|withdrawals|deposit|deposits|balance|closing|opening|total|subtotal|tax|gst|price|fee|fees|charge|charges|dr|cr)\b",
+    re.IGNORECASE,
+)
+NON_MONEY_HEADER_RE = re.compile(
+    r"\b(date|dt|ref|chq|cheque|check|instrument|id|code|account|acct|ifsc|micr|pan|gstin|phone|mobile|pin|zip|narration|description|particulars|remarks|mode|type|sr|sno|sl)\b",
+    re.IGNORECASE,
+)
+GROUPED_AMOUNT_RE = re.compile(r"^(\d+|\d{1,3}(,\d{3})+|\d{1,2}(,\d{2})*,\d{3})(\.\d{1,2})?$")
+CURRENCY_PREFIX_RE = re.compile(r"(?:[₹$£€¥]|\bRs\.?|\bINR\b)", re.IGNORECASE)
+DR_CR_SUFFIX_RE = re.compile(r"\s*\(?(cr|dr)\.?\)?$", re.IGNORECASE)
+COMMA_DECIMAL_RE = re.compile(r",\d{1,2}$|\.\d{3},")
+
+
+def is_money_column(header: str, field: str = "") -> bool:
+    """True when the column header/field unambiguously names a monetary amount (excluding dates, IDs, and text columns)."""
+    label = f"{header} {field}".replace("_", " ")
+    if NON_MONEY_HEADER_RE.search(label):
+        return False
+    return bool(MONEY_HEADER_RE.search(label))
+
+
+def parse_excel_amount(value) -> float | None:
+    """Parse a printed money string into a float for Excel numeric cells, or return None to keep it as text.
+
+    Rejects formulas, leading-zero codes (e.g. "007"), comma-decimal European strings, ambiguous signs, and >12 integer digits.
+    """
+    if not isinstance(value, str):
+        return None
+    raw = value.strip()
+    if not raw or raw[0] in "=+@\t\r\n＝＋＠－":
+        return None
+    s = CURRENCY_PREFIX_RE.sub("", raw).replace("\u2212", "-").strip()
+    sfx = DR_CR_SUFFIX_RE.search(s)
+    suffix_kind = sfx.group(1).lower() if sfx else None
+    if sfx:
+        s = s[: sfx.start()].strip()
+    marks = 1 if suffix_kind == "dr" else 0
+    if s.startswith("(") and s.endswith(")"):
+        s = s[1:-1].strip()
+        marks += 1
+    if s.startswith("-"):
+        s = s[1:].strip()
+        marks += 1
+    elif s.endswith("-"):
+        s = s[:-1].strip()
+        marks += 1
+    if COMMA_DECIMAL_RE.search(s) or not GROUPED_AMOUNT_RE.fullmatch(s):
+        return None
+    if marks > 1 or (marks and suffix_kind == "cr"):
+        return None
+    digits = s.replace(",", "")
+    int_part = digits.split(".", 1)[0]
+    if (len(int_part) > 1 and int_part.startswith("0")) or len(int_part) > 12:
+        return None
+    try:
+        dec = Decimal(digits)
+    except InvalidOperation:
+        return None
+    if marks:
+        dec = -dec
+    return float(dec)
 
 
 class RenderError(Exception):
@@ -100,9 +164,10 @@ def render(columns: list[dict], rows: list[dict], fmt: str, max_rows: int | None
     if len(rows) > MAX_ROWS:
         raise RenderError("too_many_rows", f"more than {MAX_ROWS} rows")
     headers = [c["header"] for c in columns]
+    money_cols = [is_money_column(c["header"], c["field"]) for c in columns]
     table = [["" if row.get(c["field"]) is None else row[c["field"]] for c in columns] for row in rows]
     if fmt == "xlsx":
-        return to_xlsx(headers, table, watermark or None, details or [], images or []), MEDIA[fmt]
+        return to_xlsx(headers, table, watermark or None, details or [], images or [], money_cols), MEDIA[fmt]
     return {"csv": to_csv, "md": to_md}[fmt](headers, table, watermark or None), MEDIA[fmt]
 
 
@@ -153,7 +218,7 @@ def fit_picture(data: bytes) -> XlImage | None:
     return img
 
 
-def to_xlsx(headers, table, watermark, details=(), images=()) -> bytes:
+def to_xlsx(headers, table, watermark, details=(), images=(), money_cols=()) -> bytes:
     clean = lambda v: NONCHARS_RE.sub("", ILLEGAL_CHARACTERS_RE.sub("", v)) if isinstance(v, str) else v  # noqa: E731
     if len(images) > MAX_IMAGES or sum(len(b) for b in images) > MAX_IMAGE_BYTES:
         raise RenderError("too_many_images", f"more than {MAX_IMAGES} pictures or {MAX_IMAGE_BYTES // 1024 // 1024} MB of them")
@@ -174,10 +239,22 @@ def to_xlsx(headers, table, watermark, details=(), images=()) -> bytes:
         longest = max((len(line) for t in texts for line in str(t).split("\n")), default=0)
         ws.column_dimensions[get_column_letter(i + 1)].width = min(MAX_WIDTH, max(8, longest + 2))
 
-    def cell(value, font=None):
-        c = WriteOnlyCell(ws, value=guard(value) if value != "" else None)
-        if isinstance(c.value, str):
-            c.data_type, c.number_format = "s", "@"  # text, exactly as given
+    def cell(value, font=None, numeric=False):
+        if value == "":
+            c = WriteOnlyCell(ws, value=None)
+        elif numeric:
+            parsed = value if isinstance(value, (int, float)) and not isinstance(value, bool) else parse_excel_amount(value)
+            if parsed is not None:
+                c = WriteOnlyCell(ws, value=parsed)
+                c.number_format = "#,##0.00"
+            else:
+                c = WriteOnlyCell(ws, value=guard(value))
+                if isinstance(c.value, str):
+                    c.data_type, c.number_format = "s", "@"
+        else:
+            c = WriteOnlyCell(ws, value=guard(value))
+            if isinstance(c.value, str):
+                c.data_type, c.number_format = "s", "@"  # text, exactly as given
         if font:
             c.font = font
         return c
@@ -210,7 +287,7 @@ def to_xlsx(headers, table, watermark, details=(), images=()) -> bytes:
             put([])
         put([cell(h, Font(bold=True)) for h in headers])
         for row in table:
-            put([cell(v) for v in row])
+            put([cell(v, numeric=money_cols[i] if i < len(money_cols) else False) for i, v in enumerate(row)])
         gap = True
     if after:
         if gap:

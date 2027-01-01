@@ -4,5 +4,5 @@
   "documentTypes": ["table"],
   "limits": { "maxPages": 5, "maxFileMb": 10 },
   "trial": { "scans": 10, "pages": 5 },
-  "screens": ["upload", "history", "settings"]
+  "screens": ["upload", "history", "templates", "compare", "settings"]
 }
