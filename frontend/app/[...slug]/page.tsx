@@ -2,8 +2,10 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import Icon from '@/components/Icon';
+import JsonLd from '@/components/JsonLd';
 import Markdown from '@/components/Markdown';
 import { allPages, getPage } from '@/lib/content';
+import { webPageLd } from '@/lib/jsonld';
 import { OG_IMAGE, absUrl } from '@/lib/site';
 
 // Static export: only the markdown files under content/ exist as pages; anything else is the 404 page.
@@ -39,6 +41,7 @@ export default async function ContentPage({ params }: Props) {
   const here = `/${page.slug.join('/')}/`;
   return (
     <div className="wrap content">
+      <JsonLd data={webPageLd({ title: page.title, description: page.description, path: here })} />
       <header className="content-head">
         {page.status && <span className={page.status === 'Planned' ? 'badge badge-outline' : 'badge'}>{page.status}</span>}
         <h1>{page.title}</h1>

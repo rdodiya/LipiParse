@@ -20,4 +20,4 @@ Your changes are saved as a new revision called "Edited by you". The original re
 
 - Narrations in Gujarati and Hindi stay in their own script.
 - Files are kept for 30 days. See [privacy](/privacy/).
-- Table extraction is in the first release. See [bank statements](/bank-statements/).
+- Table extraction is in the first release. See [bank statements](/bank-statements/), or view bank-specific guides for [ICICI Bank](/banks/icici-bank/), [SBI](/banks/sbi/), [Bank of Baroda](/banks/bank-of-baroda/), [HDFC Bank](/banks/hdfc-bank/), and [PNB](/banks/pnb/).
