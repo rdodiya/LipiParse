@@ -573,3 +573,90 @@ def test_parse_then_validate_of_a_good_statement_is_all_green():
     columns, rows = parse(s.ocr(s.statement_page()))
     checks = rules.validate([Column(**c) for c in columns], rows)
     assert all(c["ok"] for c in checks)
+
+
+def test_running_balance_passes_on_hdfc_and_bob_style_headers():
+    cols = [
+        Column(field="date", header="Date"),
+        Column(field="narration", header="Narration"),
+        Column(field="withdrawal", header="Withdrawal Amt."),
+        Column(field="deposit", header="Deposit Amt."),
+        Column(field="balance", header="Closing Balance"),
+    ]
+    rows = [
+        {"date": "01/04/2026", "narration": "Opening", "withdrawal": "", "deposit": "", "balance": "₹2,00,000.00 Cr"},
+        {"date": "02/04/2026", "narration": "Rent", "withdrawal": "25,000.00", "deposit": "", "balance": "1,75,000.00"},
+        {"date": "03/04/2026", "narration": "Salary", "withdrawal": "", "deposit": "50,500.50", "balance": "2,25,500.50"},
+    ]
+    checks = by_rule(rules.validate(cols, rows), "running_balance")
+    assert len(checks) == 1 and checks[0]["ok"] is True
+    assert "2 of 2" in checks[0]["message"]
+
+
+def test_running_balance_flags_single_mismatch_without_cascading_or_leaking_content():
+    cols = [
+        Column(field="date", header="Date"),
+        Column(field="debit", header="Debit"),
+        Column(field="credit", header="Credit"),
+        Column(field="balance", header="Balance"),
+    ]
+    rows = [
+        {"date": "01/04/2026", "debit": "", "credit": "", "balance": "100.00"},
+        {"date": "02/04/2026", "debit": "10.00", "credit": "", "balance": "90.00"},
+        {"date": "03/04/2026", "debit": "10.00", "credit": "", "balance": "99999.00"},  # misread
+        {"date": "04/04/2026", "debit": "10.00", "credit": "", "balance": "70.00"},     # agrees with expected 80 - 10
+    ]
+    all_checks = rules.validate(cols, rows)
+    bad = [c for c in all_checks if c["id"].startswith("balance-")]
+    assert len(bad) == 1 and bad[0]["row"] == 2 and bad[0]["field"] == "balance"
+    assert "99999" not in bad[0]["message"]
+    summary = [c for c in all_checks if c["id"] == "running_balance"][0]
+    assert summary["ok"] is False and "2 of 3" in summary["message"]
+
+
+def test_running_balance_handles_newest_first_order():
+    cols = [
+        Column(field="date", header="Date"),
+        Column(field="debit", header="Debit"),
+        Column(field="credit", header="Credit"),
+        Column(field="balance", header="Balance"),
+    ]
+    rows = [
+        {"date": "03/04/2026", "debit": "", "credit": "50.00", "balance": "140.00"},
+        {"date": "02/04/2026", "debit": "10.00", "credit": "", "balance": "90.00"},
+        {"date": "01/04/2026", "debit": "", "credit": "", "balance": "100.00"},
+    ]
+    checks = by_rule(rules.validate(cols, rows), "running_balance")
+    assert len(checks) == 1 and checks[0]["ok"] is True
+
+
+def test_running_balance_supports_pnb_amount_type_layout():
+    cols = [
+        Column(field="date", header="Date"),
+        Column(field="amount", header="Amount"),
+        Column(field="type", header="Type"),
+        Column(field="balance", header="Balance"),
+    ]
+    rows = [
+        {"date": "01/04/2026", "amount": "500.00", "type": "CR", "balance": "1,500.00"},
+        {"date": "02/04/2026", "amount": "200.00", "type": "DR", "balance": "1,300.00"},
+        {"date": "03/04/2026", "amount": "300.00", "type": "CR", "balance": "1,600.00"},
+    ]
+    checks = by_rule(rules.validate(cols, rows), "running_balance")
+    assert len(checks) == 1 and checks[0]["ok"] is True
+
+
+def test_running_balance_stays_silent_for_comma_decimal_and_ambiguous_headers():
+    comma_cols = [Column(field="debit", header="Debit"), Column(field="credit", header="Credit"), Column(field="balance", header="Balance")]
+    comma_rows = [{"debit": "10,00", "credit": "", "balance": "90,00"}, {"debit": "5,00", "credit": "", "balance": "85,00"}]
+    assert by_rule(rules.validate(comma_cols, comma_rows), "running_balance") == []
+
+    amb_cols = [
+        Column(field="debit", header="Debit"),
+        Column(field="credit", header="Credit"),
+        Column(field="opening", header="Opening Balance"),
+        Column(field="closing", header="Closing Balance"),
+    ]
+    amb_rows = [{"debit": "10", "credit": "", "opening": "100", "closing": "90"}, {"debit": "10", "credit": "", "opening": "90", "closing": "80"}]
+    assert by_rule(rules.validate(amb_cols, amb_rows), "running_balance") == []
+

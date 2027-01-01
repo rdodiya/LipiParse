@@ -17,7 +17,7 @@ DEFAULT_PUBLIC_CONFIG = {
     "brand": {"name": "LipiParse"},
     "documentTypes": ["bank_statement"],
     "limits": {"maxPages": 5, "maxFileMb": 10},
-    "screens": ["upload", "history", "settings"],
+    "screens": ["upload", "history", "templates", "compare", "settings"],
 }
 
 
