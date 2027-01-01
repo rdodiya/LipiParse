@@ -61,7 +61,7 @@ The target server is small: one VM with 1 GB RAM, no database server, no Docker,
   rows with its balances agreeing on 27 of 27 checked; Bank of America 54 to 35 rows, about nine extra rows left) and
   neither is perfect. On 121 public example statements (run locally), 73 read cleanly, 28 have extra rows and 15 read
   wrong, by the share of rows carrying an amount (a heuristic, not a hand check).
-- The app does not yet check that running balances add up, so it can show a wrong table without a warning.
+- *(Updated 1 Jan 2027)* The app now runs a server-side `running_balance` check in `doc_table` for supported bank-statement layouts (`debit`/`withdrawal` + `credit`/`deposit` + `balance`, and `amount` + `type` + `balance`) and exports monetary columns as numeric cells in Excel.
 
 ## 2. The question: where should the parsed data live?
 

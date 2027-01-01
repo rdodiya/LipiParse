@@ -226,8 +226,8 @@ describe('how a job runs (DESIGN.md Motion 12)', () => {
   });
 });
 
-describe('no balance or totals check is claimed (the app does not do one)', () => {
-  const CLAIM = /\bcheck(s|ed|ing)?\b|\bflag|needs review|\btotals?\b|agrees?\b|validat|running balance|does not match/i;
+describe('no unbuilt GSTIN or accuracy claims are made', () => {
+  const CLAIM = /\bgstin\b|\baccuracy\b|\d+\s?%|100%\s*accurate|zero errors/i;
 
   it('on the landing page, outside the contact form', () => {
     reducedMotion(false);

@@ -27,8 +27,8 @@ LipiParse turns PDFs, scans and Word documents into checked Excel, CSV or Markdo
 | Module | Kind | Port | Purpose |
 |---|---|---|---|
 | `ocr_liteparse` | ocr | 8101 | PDF text layer and Tesseract OCR; English, Hindi, Gujarati |
-| `doc_table` | document | 8102 | Rebuilds rows and columns from OCR boxes, with table checks |
-| `export_xlsx` | export | 8103 | xlsx, csv and md output |
+| `doc_table` | document | 8102 | Rebuilds rows and columns from OCR boxes, with table and running-balance checks |
+| `export_xlsx` | export | 8103 | xlsx (numeric monetary columns), csv and md output |
 | `policy_demo` | policy | 8104 | Free demo limits |
 | `compare_ledger` | compare | 8105 | Audit Ledger compare of two ledgers |
 | `policy_plans` | policy | 8107 | Trial page cap, page packs, annual plan, from a plans YAML |
@@ -84,7 +84,7 @@ python -m pytest -q             # everything; takes several minutes
 - The demo export's row cap (`DEMO_EXPORT_MAX_ROWS`, default 100 for the January 2027 alpha) is a placeholder; the PRD says "limited to the first rows" without a number.
 - The table reader's row and column thresholds are fixed heuristics, not tuned on real scans.
 - No payments. Packs and the annual plan are granted by an operator; the plans screen has no buy button, and no prices are set in this repository.
-- The Templates, Compare and Plans screens are off unless `public-config.screens` lists them.
+- Templates and Compare ledgers are enabled by default in `DEFAULT_PUBLIC_CONFIG` and the example clients; Plans is off unless `public-config.screens` lists it.
 
 ## Docs
 

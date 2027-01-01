@@ -21,7 +21,7 @@ export const metadata: Metadata = {
 };
 
 const TYPES = [
-  { name: 'Bank statements', text: 'Date, narration, debit, credit and balance, one row per transaction. Gujarati and Hindi narrations stay in their own script.', status: 'First release', href: '/bank-statements/' },
+  { name: 'Bank statements', text: 'Date, narration, debit, credit and balance, one row per transaction. Gujarati and Hindi narrations stay in their own script. Supported layouts run a server-side running-balance check, and Excel exports monetary columns as numbers.', status: 'First release', href: '/bank-statements/' },
   { name: 'Invoices', text: 'Vendor, invoice number, date, line items and tax.', status: 'Planned', href: '/invoices/' },
   { name: 'Investment statements', text: 'Holdings, quantity, price and value.', status: 'Planned' },
 ];
@@ -130,8 +130,8 @@ export default function Landing() {
             <ul className="firm-list">
               <li><Mark kind="ok" /><span><strong>Parties.</strong> Each client is a party, so their jobs and history stay apart.</span></li>
               <li><Mark kind="ok" /><span><strong>Search across documents.</strong> Find a word inside any job from the last 30 days, in any script.</span></li>
-              <li><Icon name="templates" className="mk" /><span><strong>Saved templates</strong> for a client&rsquo;s recurring layout.<span className="badge badge-outline">Planned</span></span></li>
-              <li><Icon name="compare" className="mk" /><span><strong>Ledger compare</strong> against the other party&rsquo;s books.<span className="badge badge-outline">Planned</span></span></li>
+              <li><Mark kind="ok" /><span><strong>Saved templates</strong> for a client&rsquo;s recurring layout.</span></li>
+              <li><Mark kind="ok" /><span><strong>Ledger compare</strong> against the other party&rsquo;s books.</span></li>
               <li><Icon name="building" className="mk" /><span><strong>A firm workspace</strong> with its own parties and history.<span className="badge badge-outline">Planned</span></span></li>
             </ul>
           </div>

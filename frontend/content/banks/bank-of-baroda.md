@@ -23,5 +23,5 @@ Tested on an original multi-page digital Bank of Baroda statement:
 
 ## Honest limits for this bank
 
-- `BALANCE` cells retain their `Cr`/`Dr` suffix as printed, and amounts are exported as text strings in Excel rather than native numbers.
-- Review the extracted rows and balances against the original before exporting.
+- Monetary columns (`WITHDRAWAL (DR)`, `DEPOSIT (CR)`, `BALANCE`) are exported as numeric cells in Excel (`#,##0.00`) so totals can be summed directly (`Dr` values are signed negative), while CSV and Markdown preserve the printed `Cr`/`Dr` suffix.
+- Supported layouts run a server-side running-balance check; always review extracted rows and balances against the original before exporting.

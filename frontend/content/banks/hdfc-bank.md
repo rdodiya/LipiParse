@@ -23,5 +23,5 @@ Tested on an original multi-page digital HDFC Bank statement:
 
 ## Honest limits for this bank
 
-- Numeric amounts are currently exported as text strings in Excel rather than native number cells.
-- Review the extracted rows and balances against the original before exporting.
+- Monetary columns (`Withdrawal Amt.`, `Deposit Amt.`, `Closing Balance`) are exported as numeric cells in Excel (`#,##0.00`) so totals can be summed directly; dates, reference numbers and details stay text.
+- Supported layouts run a server-side running-balance check; always review extracted rows and balances against the original before exporting.
