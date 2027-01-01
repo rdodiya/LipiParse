@@ -11,7 +11,7 @@ Deployment instructions: [`deploy/DEPLOYMENT.md`](../deploy/DEPLOYMENT.md) and [
 
 ## 1. Completed
 
-### Backend & Product Code (on `main`; the VM runs `06109ec`)
+### Backend & Product Code (on `main`; the VM runs `c97ada4`)
 - Core API, worker, retention timer, encrypted file storage (`AES-256-GCM`), and encrypted SQLite database (`SQLCipher`), all derived from `FILE_KEY`.
 - Request/body limits, upload auth-before-read, concurrent upload cap, worker retry ceiling, OCR pixel/picture/text bounds, and `doc_table` block/column/cell limits (PR #5).
 - Document details & embedded pictures (`docs/superpowers/plans/2026-12-25-document-details.md`): all 10 tasks complete — details above/below the table and pictures in Excel export, details shown in result editor.
