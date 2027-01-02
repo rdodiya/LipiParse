@@ -108,7 +108,7 @@ describe('content route', () => {
     for (const slug of ['terms', 'privacy']) {
       const { container } = render(await ContentPage(params(slug)));
       const text = container.textContent ?? '';
-      expect(container.querySelector('a[href="mailto:rdodiya2601@gmail.com"]'), slug).toBeTruthy();
+      expect(container.querySelector('a[href="mailto:info@rajdodiya.site"]'), slug).toBeTruthy();
       // no algorithm or engine names, no statement about what is not encrypted, no tax or country words, no totals claims, no company
       expect(text, slug).not.toMatch(/\bAES\b|GCM|SQLCipher|Fernet|OCR|tesseract|ocria|llama|paddle/i);
       expect(text, slug).not.toMatch(/not (yet )?encrypted|unencrypted|in the clear/i);

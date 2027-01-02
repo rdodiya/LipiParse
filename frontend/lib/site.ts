@@ -12,7 +12,7 @@ export const OG_IMAGE = { url: absUrl('/og.png'), width: 1200, height: 630, alt:
 
 /** The footer's "Built by" links (components/BuiltBy.tsx). Paste the LinkedIn profile address here; while it is empty the LinkedIn link is not shown. */
 export const LINKEDIN_URL = 'https://www.linkedin.com/in/rdodiya/';
-export const AUTHOR_EMAIL = 'rdodiya2601@gmail.com';
+export const AUTHOR_EMAIL = 'info@rajdodiya.site';
 
 /** The public links in the header and footer (DESIGN.md Navigation). Contact is the firms enquiry form on the landing page. */
 export const PUBLIC_NAV = [

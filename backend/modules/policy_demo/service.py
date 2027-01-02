@@ -42,6 +42,9 @@ CREATE TABLE IF NOT EXISTS usage (
     job_id TEXT,
     at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS refunded_jobs (
+    job_id TEXT PRIMARY KEY
+);
 """
 
 
@@ -77,6 +80,7 @@ class DemoPolicy:
         with self._db() as db:
             db.execute("BEGIN IMMEDIATE")  # one writer at a time: two parallel uploads cannot both take the last scan
             try:
+                db.execute("UPDATE scans SET ip = NULL WHERE ip IS NOT NULL AND day < ?", (day,))
                 used = db.execute("SELECT COUNT(*) FROM scans WHERE client_id = ? AND user_id = ?", (client, user)).fetchone()[0]
                 from_ip = db.execute("SELECT COUNT(*) FROM scans WHERE ip = ? AND day = ?", (ip, day)).fetchone()[0] if ip else 0
                 if used >= LIFETIME_SCANS or from_ip >= SCANS_PER_IP_PER_DAY:
@@ -92,8 +96,19 @@ class DemoPolicy:
 
     def usage(self, caller: dict, action: str, pages: int, job_id: str | None, now: datetime) -> None:
         with self._db() as db:
-            db.execute("INSERT INTO usage (client_id, user_id, action, pages, job_id, at) VALUES (?, ?, ?, ?, ?, ?)",
-                       (caller["client_id"], caller["user_id"], action, pages, job_id, now.isoformat()))
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                db.execute("INSERT INTO usage (client_id, user_id, action, pages, job_id, at) VALUES (?, ?, ?, ?, ?, ?)",
+                           (caller["client_id"], caller["user_id"], action, pages, job_id, now.isoformat()))
+                if action == "scan" and pages == 0 and job_id:
+                    cur = db.execute("INSERT OR IGNORE INTO refunded_jobs (job_id) VALUES (?)", (job_id,))
+                    if cur.rowcount == 1:
+                        db.execute("DELETE FROM scans WHERE seq = (SELECT MAX(seq) FROM scans WHERE client_id = ? AND user_id = ?)",
+                                   (caller["client_id"], caller["user_id"]))
+                db.execute("COMMIT")
+            except BaseException:
+                db.execute("ROLLBACK")
+                raise
 
     def balance(self, caller: dict) -> dict:
         """What this user has used and has left of the lifetime scans, for GET /balance. The per-IP daily limit is not shown:

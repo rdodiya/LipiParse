@@ -116,7 +116,7 @@ def clean_details(raw) -> list[dict]:
 
 
 def run_pipeline(job: Job, steps: list[Step], data: bytes, *, document_type: str = "table", attempts: int = 3,
-                 backoff: float = 0.5, sleep=time.sleep, timeout: float = 120.0, template: dict | None = None,
+                 backoff: float = 0.5, sleep=time.sleep, timeout: float = 180.0, template: dict | None = None,
                  max_bytes: int = MAX_RESPONSE) -> JobResult:
     """The result (revision 1) of running `steps` over the job's file bytes, with `pages` set to the OCR page count.
     A file with more pages than `job.max_pages` (the policy's limit at upload) fails with `page_limit`.

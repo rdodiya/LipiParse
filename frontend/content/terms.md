@@ -69,4 +69,4 @@ If any part of these terms cannot be enforced, the rest still applies.
 
 ## Contact
 
-Questions about these terms: [rdodiya2601@gmail.com](mailto:rdodiya2601@gmail.com).
+Questions about these terms: [info@rajdodiya.site](mailto:info@rajdodiya.site).

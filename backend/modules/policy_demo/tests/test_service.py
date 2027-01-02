@@ -87,6 +87,23 @@ def test_usage_is_recorded(policy):
     assert policy.pages_used(who()) == 2
 
 
+def test_failed_job_refunds_scan_once(policy):
+    assert policy.authorize(who(), "scan", None, NOW)["allow"] is True
+    assert policy.balance(who())["scans_used"] == 1
+    policy.usage(who(), "scan", 0, "failed-job-1", NOW)
+    policy.usage(who(), "scan", 0, "failed-job-1", NOW)  # idempotent
+    assert policy.balance(who())["scans_used"] == 0
+
+
+def test_old_ip_addresses_are_cleared_on_next_utc_day(policy):
+    assert policy.authorize(who(), "scan", None, NOW)["allow"] is True
+    assert policy.authorize(who("u2"), "scan", None, NOW + timedelta(days=1))["allow"] is True
+    with policy._db() as db:
+        old_ips = db.execute("SELECT ip FROM scans WHERE user_id = 'u1'").fetchall()
+    assert old_ips == [(None,)]
+    assert policy.balance(who())["scans_used"] == 1
+
+
 def test_sql_is_parameterised(policy):
     evil = who(user="x'); DROP TABLE scans; --", ip="'; DROP TABLE scans; --")
     for _ in range(10):

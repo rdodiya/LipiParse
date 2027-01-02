@@ -5,7 +5,7 @@ description: What LipiParse does with your files, in plain words. Your file and 
 
 Last updated: 1 January 2027.
 
-This page says what LipiParse keeps, for how long, and who else is involved. If something here is unclear, write to [rdodiya2601@gmail.com](mailto:rdodiya2601@gmail.com).
+This page says what LipiParse keeps, for how long, and who else is involved. If something here is unclear, write to [info@rajdodiya.site](mailto:info@rajdodiya.site).
 
 ## Signing in
 
@@ -57,7 +57,7 @@ Party names and saved templates are not removed when a job is deleted. They stay
 
 ## Free trial limits and IP addresses
 
-The free trial has limits on scans and pages. To apply them, for each scan we record your account ID, the IP address the upload came from, the date and time, and, when the job finishes, how many pages it used. This record is not removed when you delete a job.
+The free trial has limits on scans and pages. To apply them, for each scan we record your account ID, the IP address the upload came from, the date and time, and, when the job finishes, how many pages it used. IP addresses are cleared after the UTC day ends; the scan and page counts stay to enforce the trial limit.
 
 ## Logs
 
@@ -87,4 +87,4 @@ The contact form for firms does not send anything to a server. When you press th
 
 ## Changes and questions
 
-If this page changes, the date at the top changes with it. To ask a question, or to ask us to delete something, write to [rdodiya2601@gmail.com](mailto:rdodiya2601@gmail.com).
+If this page changes, the date at the top changes with it. To ask a question, or to ask us to delete something, write to [info@rajdodiya.site](mailto:info@rajdodiya.site).

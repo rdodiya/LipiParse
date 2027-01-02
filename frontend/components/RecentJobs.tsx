@@ -15,7 +15,7 @@ export const date = (iso?: string) =>
 /** A job's state in words, with a tick or ringed cross when it has finished (a clock while it waits). */
 export function StatusCell({ status }: { status: Job['status'] }) {
   return (
-    <span className="nowrap">
+    <span className="status-cell">
       {status === 'done' && <Mark kind="ok" />}
       {status === 'failed' && <Mark kind="fail" />}
       {status === 'queued' && <Icon name="clock" className="mk muted" />}

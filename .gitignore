@@ -13,4 +13,6 @@ clients/*/secrets/
 clients/alpha/
 # Third-party sample statements for local testing (backend/ci/run_samples.py): never committed
 backend/samples/
+# Internal strategy, plans, specs, and QA docs (stored locally & on Google Drive, never on GitHub)
+private-docs/
 tsconfig.tsbuildinfo

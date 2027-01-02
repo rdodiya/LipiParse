@@ -10,7 +10,7 @@ describe('Built by line', () => {
     render(<BuiltBy linkedin="" />);
     expect(screen.getByText(/Built by rdodiya/)).toBeTruthy();
     const mail = screen.getByRole('link', { name: 'Email' });
-    expect(mail.getAttribute('href')).toBe('mailto:rdodiya2601@gmail.com');
+    expect(mail.getAttribute('href')).toBe('mailto:info@rajdodiya.site');
     expect(screen.queryByRole('link', { name: 'LinkedIn' })).toBeNull();
     expect(screen.getAllByRole('link')).toHaveLength(1);
   });
